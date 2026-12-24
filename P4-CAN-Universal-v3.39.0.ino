@@ -79,7 +79,7 @@
 #include "text_format_arduino.h"
 #include "json_writer_arduino.h"
 
-#define FW_VERSION "v3.39.0"
+#define FW_VERSION "v3.39.0-fsd-lite.1"
 
 
 #include "p4can_core_state.h"
@@ -95,12 +95,6 @@
 
 #include "preheat_runtime.h"
 #include "lighting/lighting_runtime.h"
-#include "eap_anti_restart.h"
-#include "door_hazard.h"
-#include "hardcore_summon.h"
-#include "summon_test.h"
-#include "seat_control.h"
-#include "summon_range_unlock.h"
 #include "web_api.h"
 #include "can_runtime.h"
 #include "can_usb_logger_task.h"
@@ -232,24 +226,13 @@ void setup() {
   nvsSchemaRead();
   (void)(featureConfigMigrateToSchema2() && featureConfigMigrateToSchema3());
   featureCfgLoad();
-  dcasLoad();
+  // Capture buffers are available without the retired LAB settings page.
+  labMenuEnabled = true;
   gearShiftConfigLoad();
-  serviceSettingsLoad();
-  eapNrLoad();
-  seatLoad();
-  sruLoad();
   lightingSettingsLoad();
-  doorHazardConfigLoad();
 
   nagCfgLoad();
-  summonCfgLoad();
-  ulcCfgLoadAndMigrate();
   retiredLabSpeedSettingsCleanup();
-  autoLaneChangeLabCfgLoadAndMigrate();
-  countryOverrideCfgLoad();
-  r79CfgLoad();
-  hcEchoLoad();
-  summonTestLoad();
   s3xyAutoLoadConfig();
   nvsSchemaFinalize();
   canBusOffPersistenceLoad();
@@ -265,16 +248,7 @@ void setup() {
   P4CAN_SERIAL_PRINTF("Nag mode=%u id=0x%03X torqueCount=%u enabled=%u\n",
     nagCfg.mode, nagCfg.targetId, nagCfg.torqueCount, nagCfg.enabled);
   P4CAN_SERIAL_PRINTLN("Summon Monitor=ALWAYS_ON (state/capture/priority only)");
-  P4CAN_SERIAL_PRINTF("TLSSC enabled=%s highwayGate=%s (0x3FD mux0 bit38/39)\n",
-                tlsscEnabled ? "true" : "false",
-                tlsscHighwayGateEnabled ? "true" : "false");
-  P4CAN_SERIAL_PRINTF("LAB enabled=%s ULC alcOff=%u blind=%u ulcOff=%u confirmTiming=%u legacyGate=AUTOSTEER policyGate=AP_ACTIVE\n",
-                labMenuEnabled ? "ON" : "OFF",
-                (unsigned)lab3f8AlcMode, (unsigned)lab3f8UlcBlindMode,
-                (unsigned)lab3f8UlcOffHighwayMode, (unsigned)ulcNoConfirmTimingMode);
-  P4CAN_SERIAL_PRINTF("R79 mode=1 bit19=0 bit47=%s bit18Mode=%u mode1WaitMode=%u mode1DelayMs=%u policy=DEFAULT_ON_MANUAL_DR_SUSPEND\n",
-                r79Hw3Active() ? "STOCK" : "1", (unsigned)r79Bit18Policy,
-                (unsigned)r79Mode1TxWaitMode, (unsigned)r79Mode1DelayMs);
+  P4CAN_SERIAL_PRINTLN("FSD Lite: regional, lane and summon overrides excluded");
   P4CAN_SERIAL_PRINTF("S3XY bluetooth=%s auto-connect=%s registry=%u/%u\n",
                 s3xyBluetoothEnabled ? "ON" : "OFF",
                 s3xyAutoEnabled ? "true" : "false",
@@ -315,10 +289,6 @@ void setup() {
   if (!recoveryStartCanTasks()) restartP4CanSafely();
   if(xTaskCreatePinnedToCore(gearShiftTask,"autoShift",12288,nullptr,2,nullptr,0)!=pdPASS)restartP4CanSafely();
   if(xTaskCreatePinnedToCore(lightingTask,"lighting",4096,nullptr,1,nullptr,0)!=pdPASS)restartP4CanSafely();
-  if(xTaskCreatePinnedToCore(seatControlTask,"seatCtl",5120,nullptr,1,nullptr,0)!=pdPASS)
-    P4CAN_SERIAL_PRINTLN("Seat control task creation failed");
-  if(xTaskCreatePinnedToCore(sruTask,"summon",4096,nullptr,1,nullptr,0)!=pdPASS)
-    P4CAN_SERIAL_PRINTLN("Unlimited summon task creation failed");
   bootCaptureMarkOnce(&bootCapCanTasksStartedMs);
 
   BaseType_t retSup = xTaskCreatePinnedToCore(canSupervisorTask, "canSup", 6144, nullptr, 3, &canSupervisorHandle, 0);

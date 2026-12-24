@@ -18,7 +18,7 @@ if ($sketchFiles.Count -ne 1) {
 }
 $cli = (Get-Command $ArduinoCli -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $python = (Get-Command python -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
-foreach ($html in @('dashboard_source.html', 'zh-CN/dashboard_source.zh-CN.html', 'zh-TW/dashboard_source.zh-TW.html')) {
+foreach ($html in @('zh-CN/dashboard_source.zh-CN.html')) {
     if (!(Test-Path -LiteralPath (Join-Path $sketch $html) -PathType Leaf)) { throw "Missing $html" }
 }
 $output = [System.IO.Path]::GetFullPath($OutputRoot)
@@ -44,7 +44,7 @@ foreach ($variant in $Variants) {
         $prepared = & $python (Join-Path $sketch 'tools/prepare_dashboard_build.py') --project $sketch --destination (Join-Path $destination 'work') --output-root $output
         if ($LASTEXITCODE -ne 0) {
             $failed += $buildId
-            Write-Host "FAILED: $buildId preparing multilingual dashboards" -ForegroundColor Red
+            Write-Host "FAILED: $buildId preparing fsd-lite dashboards" -ForegroundColor Red
             continue
         }
         $compileSketch = [string]($prepared | Select-Object -Last 1)
@@ -58,7 +58,7 @@ foreach ($variant in $Variants) {
     Write-Host "Final OTA: $(Join-Path $finalBuild "$releaseName.OTA.$revision.bin")"
     Write-Host "Final fullflash: $(Join-Path $finalBuild "$releaseName.FULLFLASH.$revision.merged.bin")"
     if ($DryRun) {
-        Write-Host 'Plan: copy sketch into isolated work folder, regenerate EN + zh-CN + zh-TW gzip headers, compile that copy.'
+        Write-Host 'Plan: copy sketch into isolated work folder, regenerate zh-CN gzip headers, compile that copy.'
         Write-Host ('Command: "{0}" {1}' -f $cli, (($cliArgs | ForEach-Object { '"' + $_ + '"' }) -join ' '))
         continue
     }

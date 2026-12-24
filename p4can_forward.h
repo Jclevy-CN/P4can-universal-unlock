@@ -249,7 +249,6 @@ static bool injectUlcSnooze3fdMux1(const twai_message_t &src);
 static R79RuntimeStatus r79RuntimeStatusSnapshot(uint32_t now);
 static bool r79LabTransmitShadow(const uint8_t *stock, uint32_t now, uint8_t txKind);
 static void r79LabRetryTick();
-static void injectTLSSC(const twai_message_t &src);
 static void featureCfgLoad();
 static bool featureCfgSave();
 static bool featureCfgPersistLab(bool enabled);

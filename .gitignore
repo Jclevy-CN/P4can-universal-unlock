@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+/build/
+/build_variants/
+/Final-Build/
+/.pio/
+/node_modules/

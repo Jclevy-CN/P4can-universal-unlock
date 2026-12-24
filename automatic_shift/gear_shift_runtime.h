@@ -6,6 +6,16 @@
 // Manual stalk yield: after a real 0x229 edge, give the driver's request the
 // bus for a bounded window before SmartShift resumes emitting 0x229/0x678.
 static constexpr uint32_t kGearStalkYieldMs = 8000u;
+// Single CAN-A reader. Track real driver requests without the removed EAP task.
+static inline void gearShiftObserveStalk(const uint8_t *data, uint32_t now) {
+  static uint8_t lastRequest = 0;
+  const uint8_t code = (data[1] >> 4) & 7u;
+  const uint8_t request = code ? code : ((data[2] & 1u) ? 3u : 0u);
+  if (request && request != lastRequest)
+    gearStalkActionMs = now ? now : 1u;
+  lastRequest = request;
+}
+
 static inline bool gearStalkYieldActive() {
   const uint32_t seen = gearStalkActionMs;
   if (seen == 0u) return false;
@@ -212,7 +222,7 @@ static inline void gearShiftConfigLoad() {
       prefs.getBytes(key, bytes, length) == length;
   gearShiftConfigReadOk = opened && (!present || (read && gearShiftDeserializeConfig(bytes, length, loaded)));
   prefs.end();
-  if (!gearShiftConfigReadOk) loaded.enabled = false;
+  loaded.enabled = false; // Lite never arms an active gear request from NVS at boot.
   portENTER_CRITICAL(&gearShiftMux);
   gearShiftConfig = loaded;
   if (!gearShiftConfigReadOk) gearShiftEngine.reset();

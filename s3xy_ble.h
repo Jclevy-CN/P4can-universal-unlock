@@ -248,7 +248,6 @@ static volatile uint16_t s3xyLogHead = 0;
 static volatile uint16_t s3xyLogCount = 0;
 static volatile uint32_t s3xyLogDropped = 0;
 #endif
-static volatile uint32_t s3xyActionPending = 0;
 static volatile uint32_t s3xyAccelActionPending = 0;
 static volatile uint32_t s3xyPerformanceActionPending = 0;
 static volatile uint32_t s3xyResearchCaptureAPending = 0;
@@ -256,12 +255,6 @@ static volatile uint32_t s3xyResearchCaptureBPending = 0;
 static volatile uint32_t s3xyResearchCaptureCPending = 0;
 static volatile uint32_t s3xyResearchCaptureDPending = 0;
 static volatile uint32_t s3xyResearchCaptureResetPending = 0;
-static volatile uint32_t s3xyTlsscActionPending = 0;
-static volatile uint32_t s3xyAutoBlinkerActionPending = 0;
-static volatile uint32_t s3xyLeftBlinkerActionPending = 0;
-static volatile uint32_t s3xyApLeftActionPending = 0;
-static volatile uint32_t s3xyRightBlinkerActionPending = 0;
-static volatile uint32_t s3xyApRightActionPending = 0;
 static volatile uint32_t s3xyPreheatActionPending = 0;
 
 enum S3xyPendingClearScope : uint8_t {
@@ -271,7 +264,6 @@ enum S3xyPendingClearScope : uint8_t {
 
 // Caller must hold s3xyMux; scope preserves each established reset boundary.
 static void s3xyClearPendingActionsLocked(S3xyPendingClearScope scope) {
-  s3xyActionPending = 0;
   s3xyAccelActionPending = 0;
   s3xyPerformanceActionPending = 0;
   s3xyResearchCaptureAPending = 0;
@@ -279,14 +271,8 @@ static void s3xyClearPendingActionsLocked(S3xyPendingClearScope scope) {
   s3xyResearchCaptureCPending = 0;
   s3xyResearchCaptureDPending = 0;
   s3xyResearchCaptureResetPending = 0;
-  s3xyTlsscActionPending = 0;
-  s3xyAutoBlinkerActionPending = 0;
   s3xyPreheatActionPending = 0;
   if (scope == S3XY_PENDING_ALL) {
-    s3xyLeftBlinkerActionPending = 0;
-    s3xyApLeftActionPending = 0;
-    s3xyRightBlinkerActionPending = 0;
-    s3xyApRightActionPending = 0;
   }
 }
 
@@ -350,7 +336,6 @@ static const char *s3xyStateName(uint8_t st) {
 }
 
 static const char *s3xyActionCode(uint8_t action) {
-  if (action == S3XY_ACTION_NOA_CANCEL) return "noa_cancel";
   if (action == S3XY_ACTION_ACCEL_MODE_TOGGLE) return "accel_mode_toggle";
   if (action == S3XY_ACTION_PERFORMANCE_MODE) return "performance_mode";
   if (action == S3XY_ACTION_RESEARCH_CAPTURE_A) return "research_capture_a";
@@ -358,18 +343,11 @@ static const char *s3xyActionCode(uint8_t action) {
   if (action == S3XY_ACTION_RESEARCH_CAPTURE_C) return "research_capture_c";
   if (action == S3XY_ACTION_RESEARCH_CAPTURE_D) return "research_capture_d";
   if (action == S3XY_ACTION_RESEARCH_CAPTURE_RESET) return "research_capture_reset";
-  if (action == S3XY_ACTION_TLSSC_TOGGLE) return "tlssc_toggle";
-  if (action == S3XY_ACTION_AUTO_BLINKER_TOGGLE) return "auto_blinker_toggle";
-  if (action == S3XY_ACTION_LEFT_BLINKER) return "left_blinker";
-  if (action == S3XY_ACTION_AP_LEFT_LANE_CHANGE) return "ap_left_lane_change";
-  if (action == S3XY_ACTION_RIGHT_BLINKER) return "right_blinker";
-  if (action == S3XY_ACTION_AP_RIGHT_LANE_CHANGE) return "ap_right_lane_change";
   if (action == S3XY_ACTION_BATTERY_PREHEAT) return "battery_preheat";
   return "none";
 }
 
 static const char *s3xyActionLabel(uint8_t action) {
-  if (action == S3XY_ACTION_NOA_CANCEL) return "NOA Lane Change Cancel";
   if (action == S3XY_ACTION_ACCEL_MODE_TOGGLE) return "Acceleration Mode Toggle";
   if (action == S3XY_ACTION_PERFORMANCE_MODE) return "Performance Mode";
   if (action == S3XY_ACTION_RESEARCH_CAPTURE_A) return "Research Capture A";
@@ -377,32 +355,38 @@ static const char *s3xyActionLabel(uint8_t action) {
   if (action == S3XY_ACTION_RESEARCH_CAPTURE_C) return "Research Capture C";
   if (action == S3XY_ACTION_RESEARCH_CAPTURE_D) return "Research Capture D";
   if (action == S3XY_ACTION_RESEARCH_CAPTURE_RESET) return "Research Capture Reset";
-  if (action == S3XY_ACTION_TLSSC_TOGGLE) return "TLSSC Toggle";
-  if (action == S3XY_ACTION_AUTO_BLINKER_TOGGLE) return "Auto Blinker Toggle";
-  if (action == S3XY_ACTION_LEFT_BLINKER) return "Left Blinker";
-  if (action == S3XY_ACTION_AP_LEFT_LANE_CHANGE) return "AP Left Lane Change";
-  if (action == S3XY_ACTION_RIGHT_BLINKER) return "Right Blinker";
-  if (action == S3XY_ACTION_AP_RIGHT_LANE_CHANGE) return "AP Right Lane Change";
   if (action == S3XY_ACTION_BATTERY_PREHEAT) return "Battery Preheating";
   return "None";
 }
 
+// Never turn a retired saved action into a different gesture after upgrade.
+static uint8_t s3xyLiteStoredAction(uint8_t action) {
+  switch (action) {
+    case S3XY_ACTION_ACCEL_MODE_TOGGLE:
+    case S3XY_ACTION_PERFORMANCE_MODE:
+    case S3XY_ACTION_RESEARCH_CAPTURE_A:
+    case S3XY_ACTION_RESEARCH_CAPTURE_B:
+    case S3XY_ACTION_RESEARCH_CAPTURE_C:
+    case S3XY_ACTION_RESEARCH_CAPTURE_D:
+    case S3XY_ACTION_RESEARCH_CAPTURE_RESET:
+    case S3XY_ACTION_BATTERY_PREHEAT:
+      return action;
+    default:
+      return S3XY_ACTION_NONE;
+  }
+}
+
 static bool s3xyActionSupportedForCurrentProfile(uint8_t action) {
-  if (action == S3XY_ACTION_AP_RIGHT_LANE_CHANGE || action == S3XY_ACTION_AP_LEFT_LANE_CHANGE) return activeTurnSignalVariant == TURN_SIGNAL_STALK;
-  if (action == S3XY_ACTION_ACCEL_MODE_TOGGLE) return activeProfilePedalMapSupported();
-  if (action == S3XY_ACTION_PERFORMANCE_MODE) return activeProfilePedalMapSupported();
-  if (action == S3XY_ACTION_AUTO_BLINKER_TOGGLE) return activeProfileAdvancedEapSupported();
-  if (action == S3XY_ACTION_LEFT_BLINKER || action == S3XY_ACTION_RIGHT_BLINKER)
-    return activeTurnSignalVariant != TURN_SIGNAL_UNSET;
-  if (action == S3XY_ACTION_BATTERY_PREHEAT) return activeProfilePreheatSupported() && !canMaintenanceActive();
+  if (s3xyLiteStoredAction(action) != action) return false;
+  if (action == S3XY_ACTION_ACCEL_MODE_TOGGLE || action == S3XY_ACTION_PERFORMANCE_MODE)
+    return activeProfilePedalMapSupported();
+  if (action == S3XY_ACTION_BATTERY_PREHEAT)
+    return activeProfilePreheatSupported() && !canMaintenanceActive();
   return true;
 }
 
 static bool s3xyActionParseKnown(const String &s, uint8_t &out) {
-  if (s == "ap_left_lane_change" || s == "AP Left Lane Change") { out = S3XY_ACTION_AP_LEFT_LANE_CHANGE; return true; }
-  if (s == "ap_right_lane_change" || s == "AP Right Lane Change") { out = S3XY_ACTION_AP_RIGHT_LANE_CHANGE; return true; }
   if (s == "none" || s == "None") { out = S3XY_ACTION_NONE; return true; }
-  if (s == "noa_cancel" || s == "NOA Lane Change Cancel") { out = S3XY_ACTION_NOA_CANCEL; return true; }
   if (s == "accel_mode_toggle" || s == "Acceleration Mode Toggle") { out = S3XY_ACTION_ACCEL_MODE_TOGGLE; return true; }
   if (s == "performance_mode" || s == "Performance Mode") { out = S3XY_ACTION_PERFORMANCE_MODE; return true; }
   if (s == "research_capture_a" || s == "Research Capture A" || s == "alc_capture_left_open" || s == "CAN Research Capture - LEFT OPEN") { out = S3XY_ACTION_RESEARCH_CAPTURE_A; return true; }
@@ -410,10 +394,6 @@ static bool s3xyActionParseKnown(const String &s, uint8_t &out) {
   if (s == "research_capture_c" || s == "Research Capture C" || s == "alc_capture" || s == "CAN Research Capture (Unlabeled)") { out = S3XY_ACTION_RESEARCH_CAPTURE_C; return true; }
   if (s == "research_capture_d" || s == "Research Capture D") { out = S3XY_ACTION_RESEARCH_CAPTURE_D; return true; }
   if (s == "research_capture_reset" || s == "Research Capture Reset") { out = S3XY_ACTION_RESEARCH_CAPTURE_RESET; return true; }
-  if (s == "tlssc_toggle" || s == "TLSSC Toggle") { out = S3XY_ACTION_TLSSC_TOGGLE; return true; }
-  if (s == "auto_blinker_toggle" || s == "Auto Blinker Toggle") { out = S3XY_ACTION_AUTO_BLINKER_TOGGLE; return true; }
-  if (s == "left_blinker" || s == "Left Blinker") { out = S3XY_ACTION_LEFT_BLINKER; return true; }
-  if (s == "right_blinker" || s == "Right Blinker") { out = S3XY_ACTION_RIGHT_BLINKER; return true; }
   if (s == "battery_preheat" || s == "Battery Preheating") { out = S3XY_ACTION_BATTERY_PREHEAT; return true; }
   return false;
 }
@@ -991,9 +971,9 @@ static void s3xyAutoLoadConfig() {
       s3xyDevices[i].identityPersistVerified = peerIdLen > 0;
       s3xyDevices[i].addressType = addressType;
       s3xyDevices[i].addressTypeKnown = addressTypeKnown;
-      s3xyDevices[i].singleAction = s;
-      s3xyDevices[i].doubleAction = d;
-      s3xyDevices[i].longAction = l;
+      s3xyDevices[i].singleAction = s3xyLiteStoredAction(s);
+      s3xyDevices[i].doubleAction = s3xyLiteStoredAction(d);
+      s3xyDevices[i].longAction = s3xyLiteStoredAction(l);
       s3xyDevices[i].autoConnect = c;
       s3xyDevices[i].state = bluetoothEnabled ? S3XY_MAP_IDLE : S3XY_MAP_OFF;
       s3xyDevices[i].rssi = -127;
@@ -1025,7 +1005,7 @@ static void s3xyAutoLoadConfig() {
     memset(s3xyDevices[0].peerId, 0, sizeof(s3xyDevices[0].peerId));
     s3xyDevices[0].peerIdLen = 0;
     s3xyDevices[0].identityPersistVerified = false;
-    s3xyDevices[0].singleAction = S3XY_ACTION_NOA_CANCEL;
+    s3xyDevices[0].singleAction = S3XY_ACTION_NONE;
     s3xyDevices[0].doubleAction = S3XY_ACTION_NONE;
     s3xyDevices[0].longAction = S3XY_ACTION_NONE;
     s3xyDevices[0].autoConnect = true;
@@ -1230,20 +1210,13 @@ static void s3xyRunMappedAction(uint8_t slot, uint8_t action, const char *gestur
     return;
   }
   portENTER_CRITICAL(&s3xyMux);
-  if (action == S3XY_ACTION_NOA_CANCEL) s3xyActionPending++;
-  else if (action == S3XY_ACTION_ACCEL_MODE_TOGGLE) s3xyAccelActionPending++;
+  if (action == S3XY_ACTION_ACCEL_MODE_TOGGLE) s3xyAccelActionPending++;
   else if (action == S3XY_ACTION_PERFORMANCE_MODE) s3xyPerformanceActionPending++;
   else if (action == S3XY_ACTION_RESEARCH_CAPTURE_A) s3xyResearchCaptureAPending++;
   else if (action == S3XY_ACTION_RESEARCH_CAPTURE_B) s3xyResearchCaptureBPending++;
   else if (action == S3XY_ACTION_RESEARCH_CAPTURE_C) s3xyResearchCaptureCPending++;
   else if (action == S3XY_ACTION_RESEARCH_CAPTURE_D) s3xyResearchCaptureDPending++;
   else if (action == S3XY_ACTION_RESEARCH_CAPTURE_RESET) s3xyResearchCaptureResetPending++;
-  else if (action == S3XY_ACTION_TLSSC_TOGGLE) s3xyTlsscActionPending++;
-  else if (action == S3XY_ACTION_AUTO_BLINKER_TOGGLE) s3xyAutoBlinkerActionPending++;
-  else if (action == S3XY_ACTION_AP_LEFT_LANE_CHANGE) s3xyApLeftActionPending++;
-  else if (action == S3XY_ACTION_LEFT_BLINKER) s3xyLeftBlinkerActionPending++;
-  else if (action == S3XY_ACTION_AP_RIGHT_LANE_CHANGE) s3xyApRightActionPending++;
-  else if (action == S3XY_ACTION_RIGHT_BLINKER) s3xyRightBlinkerActionPending++;
   else if (action == S3XY_ACTION_BATTERY_PREHEAT) s3xyPreheatActionPending++;
   else {
     portEXIT_CRITICAL(&s3xyMux);
@@ -3209,15 +3182,10 @@ static void s3xyMapperTask(void *arg) {
       }
     }
 
-    bool runAction = false, runAccel = false, runPerformance = false, runResearchCapture = false, runResearchReset = false;
-    bool runTlsscToggle = false, runAutoBlinkerToggle = false;
-    bool runApRight = false;
-    bool runApLeft = false;
-    bool runLeftBlinker = false, runRightBlinker = false;
+    bool runAccel = false, runPerformance = false, runResearchCapture = false, runResearchReset = false;
     bool runPreheatToggle = false;
     uint8_t researchCaptureLabelSlot = RESEARCH_CAPTURE_LABEL_NONE;
     portENTER_CRITICAL(&s3xyMux);
-    if (s3xyActionPending > 0) { s3xyActionPending--; runAction = true; }
     if (s3xyAccelActionPending > 0) { s3xyAccelActionPending--; runAccel = true; }
     if (s3xyPerformanceActionPending > 0) { s3xyPerformanceActionPending--; runPerformance = true; }
     if (s3xyResearchCaptureAPending > 0) {
@@ -3232,23 +3200,10 @@ static void s3xyMapperTask(void *arg) {
     if (s3xyResearchCaptureResetPending > 0) {
       s3xyResearchCaptureResetPending--; runResearchReset = true;
     }
-    if (s3xyTlsscActionPending > 0) { s3xyTlsscActionPending--; runTlsscToggle = true; }
-    if (s3xyAutoBlinkerActionPending > 0) { s3xyAutoBlinkerActionPending--; runAutoBlinkerToggle = true; }
-    if (s3xyApLeftActionPending > 0) { s3xyApLeftActionPending--; runApLeft = true; }
-    if (s3xyLeftBlinkerActionPending > 0) { s3xyLeftBlinkerActionPending--; runLeftBlinker = true; }
-    if (s3xyApRightActionPending > 0) { s3xyApRightActionPending--; runApRight = true; }
-    if (s3xyRightBlinkerActionPending > 0) { s3xyRightBlinkerActionPending--; runRightBlinker = true; }
     if (s3xyPreheatActionPending > 0) { s3xyPreheatActionPending--; runPreheatToggle = true; }
     portEXIT_CRITICAL(&s3xyMux);
-    if (runAction) handleS3xySingleAction();
     if (runAccel) requestPedalMapToggleFromButton();
     if (runPerformance) requestPedalMapPerformanceFromButton();
-    if (runTlsscToggle) toggleTlsscEnabledFromButton();
-    if (runAutoBlinkerToggle) toggleAutoBlinkerEnabledFromButton();
-    if (runApRight && !requestApLaneChangeFromButton(2)) s3xyLogPush(S3XY_LOG_INFO, "AP Right Lane Change unavailable");
-    if (runApLeft && !requestApLaneChangeFromButton(1)) s3xyLogPush(S3XY_LOG_INFO, "AP Left Lane Change unavailable");
-    if (runLeftBlinker && !requestTurnSignalPulseFromButton(1)) s3xyLogPush(S3XY_LOG_INFO, "Left Blinker unavailable");
-    if (runRightBlinker && !requestTurnSignalPulseFromButton(2)) s3xyLogPush(S3XY_LOG_INFO, "Right Blinker unavailable");
     if (runPreheatToggle) togglePreheatEnabledFromButton();
     if (runResearchReset) {
       researchCaptureReset();

@@ -23,7 +23,8 @@ struct CanFrame{uint32_t can_id=0;uint8_t can_dlc=0,bus=0,data[8]={};};
 std::vector<CanFrame> sent;bool txSuccess=true;
 int p4CanSendFrame(const CanFrame*f){assert(held);sent.push_back(*f);return txSuccess?0:-1;}
 uint32_t savedConfig=0;bool writeOk=true;
-struct Preferences{bool begin(const char*,bool){return true;}uint32_t getUInt(const char*,uint32_t){return savedConfig;}size_t putUInt(const char*,uint32_t v){if(!writeOk)return 0;savedConfig=v;return 4;}void end(){}};
+volatile bool eapNrPriorityHold=false;
+struct Preferences{size_t putUChar(const char*,uint8_t){return 1;}uint8_t getUChar(const char*,uint8_t v){return v;}bool begin(const char*,bool){return true;}uint32_t getUInt(const char*,uint32_t){return savedConfig;}size_t putUInt(const char*,uint32_t v){if(!writeOk)return 0;savedConfig=v;return 4;}void end(){}};
 #include "runtime_gate_pure.h"
 #include "lighting/lighting_runtime.h"
 struct String:std::string{using std::string::string;String(std::string s):std::string(s){}int toInt()const{return std::stoi(*this);}};

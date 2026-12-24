@@ -107,15 +107,20 @@ constexpr uint8_t RESEARCH_CAPTURE_LABEL_NONE=0,RESEARCH_CAPTURE_LABEL_A=1,RESEA
 void researchCaptureReset(){}bool researchCaptureRequest(int){return true;}
 '''
 s3xy+=function(ble,'enum S3xyAction :')+';\n'
-s3xy+=ble[ble.index('static volatile uint32_t s3xyActionPending ='):ble.index('static volatile bool s3xyAutoEnabled =')]
-for marker in ['static const char *s3xyActionCode(', 'static const char *s3xyActionLabel(', 'static bool s3xyActionSupportedForCurrentProfile(', 'static bool s3xyActionParseKnown(', 'static void s3xyRunMappedAction(']:
+s3xy+=ble[ble.index('static volatile uint32_t s3xyAccelActionPending ='):ble.index('static volatile bool s3xyAutoEnabled =')]
+for marker in ['static uint8_t s3xyLiteStoredAction(', 'static const char *s3xyActionCode(', 'static const char *s3xyActionLabel(', 'static bool s3xyActionSupportedForCurrentProfile(', 'static bool s3xyActionParseKnown(', 'static void s3xyRunMappedAction(']:
  s3xy+='\n'+function(ble,marker)+'\n'
-begin=ble.index('    bool runAction = false, runAccel = false,');end=ble.index('    static uint32_t lastRssiMs =',begin)
+begin=ble.index('    bool runAccel = false,');end=ble.index('    static uint32_t lastRssiMs =',begin)
 s3xy+='\nvoid ownerDispatch(){\n'+ble[begin:end]+'}\n'
 s3xy+=r'''
 int main(){
  preheatMenuLoad();
  static_assert(S3XY_ACTION_BATTERY_PREHEAT==13,"stored action ID remains original");
+ for(unsigned i=0;i<256;i++) {
+   bool retained=(i>=2&&i<=7)||i==10||i==13;
+   assert(s3xyLiteStoredAction(i)==(retained?i:0));
+   if(!retained && i)assert(!s3xyActionSupportedForCurrentProfile(i));
+ }
  uint8_t action=0;assert(s3xyActionParseKnown("battery_preheat",action)&&action==13);
  assert(s3xyActionParseKnown("Battery Preheating",action)&&action==13);
  assert(std::string(s3xyActionCode(13))=="battery_preheat"&&std::string(s3xyActionLabel(13))=="Battery Preheating");
@@ -136,7 +141,7 @@ run(s3xy)
 
 # Integration call sites complement executable runtime/API checks: a complete
 # helper without a startup, RX, owner or HTTP binding must not silently ship.
-ino=(ROOT/(ROOT.name+'.ino')).read_text()
+ino=next(ROOT.glob('*.ino')).read_text()
 runtime=(ROOT/'can_runtime.h').read_text()
 assert ino.index('#include "preheat_runtime.h"')<ino.index('#include "web_api.h"')<ino.index('#include "can_runtime.h"')
 assert '  preheatMenuLoad();' in ino

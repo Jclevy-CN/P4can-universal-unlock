@@ -1,4 +1,4 @@
-"""Create an isolated sketch and regenerate all three embedded dashboard languages."""
+"""Create an isolated sketch and regenerate the Chinese dashboard."""
 import argparse
 from pathlib import Path
 import shutil
@@ -14,7 +14,7 @@ def main():
     parser.add_argument('--output-root', type=Path, required=True)
     args = parser.parse_args()
     project = args.project.resolve()
-    for name in ['dashboard_source.html', 'zh-CN/dashboard_source.zh-CN.html', 'zh-TW/dashboard_source.zh-TW.html']:
+    for name in ['zh-CN/dashboard_source.zh-CN.html']:
         if not (project / name).is_file():
             raise SystemExit(f'Missing dashboard source: {project / name}')
     sketches = list(project.glob('*.ino'))
@@ -28,7 +28,7 @@ def main():
         } or (Path(directory) / name).resolve() in excluded]
 
     args.destination.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix='multilingual-', dir=args.destination.resolve()))
+    work = Path(tempfile.mkdtemp(prefix='fsd-lite-', dir=args.destination.resolve()))
     sketch = work / sketches[0].stem
     shutil.copytree(project, sketch, ignore=ignore)
     subprocess.run([sys.executable, str(sketch / 'tools/build_dashboard.py')],

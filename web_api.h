@@ -3483,9 +3483,9 @@ static void writeProfileCapabilityJson(JsonWriterArduino &jw) {
   jw.boolean("nagSupported", activeProfileNagSupported());
   jw.boolean("nagTorqueSupported", activeProfileNagTorqueSupported());
   jw.boolean("nagTsl9Supported", activeProfileNagTsl9Supported());
-  jw.boolean("advancedEapSupported", activeProfileAdvancedEapSupported());
+  jw.boolean("advancedEapSupported", false);
   jw.boolean("pedalMapSupported", activeProfilePedalMapSupported());
-  jw.boolean("apDriveProfileSupported", activeProfileApDriveProfileSupported());
+  jw.boolean("apDriveProfileSupported", false);
   jw.boolean("preheatSupported", activeProfilePreheatSupported());
   jw.boolean("apDriveProfile", activeProfileApDriveProfileSupported() && apDriveProfileEnabled);
   jw.u32("apDriveProfileRegenRaw", apDriveProfileRegenRaw);
@@ -3553,126 +3553,6 @@ static bool httpDecimalU16InRange(const String &raw, uint16_t minimum,
   if (value < minimum) return false;
   out = (uint16_t)value;
   return true;
-}
-
-// ── Unlimited Summon / Seat Control ───────────────────────────
-// These endpoints are kept local to the v3.36 API instead of importing the
-// source project's Feifan API.  The runtime modules remain independently
-// gated by the normal CAN barrier, topology and passive-mode checks.
-static void httpSummonRangeStats() {
-  server.sendHeader("Cache-Control", "no-store");
-  server.send(200, "application/json", summonRangeUnlockJson());
-}
-
-static void httpSummonRangeUpdate() {
-  bool enabled = false;
-  if (!httpBoolArg("enabled", enabled)) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid-enabled\"}");
-    return;
-  }
-  const char *note = "applied";
-  if (!sruSet(enabled, note)) {
-    String j = "{\"ok\":false,\"error\":\"";
-    j += note;
-    j += "\"}";
-    server.send(502, "application/json", j);
-    return;
-  }
-  String j = "{\"ok\":true,\"enabled\":";
-  j += enabled ? "true" : "false";
-  j += ",\"supported\":";
-  j += activeCanBIsChassis() ? "true" : "false";
-  j += ",\"note\":\"";
-  j += note;
-  j += "\"}";
-  server.sendHeader("Cache-Control", "no-store");
-  server.send(200, "application/json", j);
-}
-
-static void httpSeatStats() {
-  server.sendHeader("Cache-Control", "no-store");
-  server.send(200, "application/json", seatControlJson());
-}
-
-static uint8_t httpSeatSideArg() {
-  if (!server.hasArg("side")) return SEAT_SIDE_R;
-  const String side = server.arg("side");
-  if (side.equalsIgnoreCase("L") || side.equalsIgnoreCase("left")) return SEAT_SIDE_L;
-  return SEAT_SIDE_R;
-}
-
-static bool httpSeatSlotArg() {
-  if (!server.hasArg("slot")) return true;
-  const String slot = server.arg("slot");
-  return !(slot.equalsIgnoreCase("unocc") ||
-           slot.equalsIgnoreCase("unoccupied") || slot == "0");
-}
-
-static void httpSeatAction() {
-  const String action = server.hasArg("action") ? server.arg("action") : String();
-  const uint8_t side = httpSeatSideArg();
-  const char *result = "unknown-action";
-  if (action == "move") {
-    const uint32_t mask = server.hasArg("mask")
-                              ? (uint32_t)strtoul(server.arg("mask").c_str(), nullptr, 0)
-                              : 0u;
-    result = seatManualStart(side, mask);
-  } else if (action == "stop" || action == "cancel") {
-    seatStopAll();
-    result = "ok";
-  } else if (action == "save") {
-    result = seatSaveSlot(side, httpSeatSlotArg());
-  } else if (action == "recall") {
-    result = seatRecallStart(side, httpSeatSlotArg());
-  } else if (action == "massage") {
-    const uint8_t mode = server.hasArg("mode")
-                             ? (uint8_t)strtoul(server.arg("mode").c_str(), nullptr, 0)
-                             : 0u;
-    result = seatMassageStart(side, mode);
-  }
-
-  const bool ok = strcmp(result, "ok") == 0;
-  String j;
-  j.reserve(160);
-  j = "{\"ok\":";
-  j += ok ? "true" : "false";
-  j += ",\"result\":\"";
-  j += result;
-  j += "\",\"seat\":";
-  j += seatControlJson();
-  j += "}";
-  server.sendHeader("Cache-Control", "no-store");
-  server.send(ok ? 200 : 409, "application/json", j);
-}
-
-static void httpSeatConfig() {
-  bool autoOn = false;
-  bool returnUnoccupied = false;
-  portENTER_CRITICAL(&seatMux);
-  autoOn = seatAutoEnabled;
-  returnUnoccupied = seatReturnUnocc;
-  portEXIT_CRITICAL(&seatMux);
-
-  if (server.hasArg("auto") && !httpBoolArg("auto", autoOn)) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid-auto\"}");
-    return;
-  }
-  if (server.hasArg("returnUnoccupied") &&
-      !httpBoolArg("returnUnoccupied", returnUnoccupied)) {
-    server.send(400, "application/json",
-                "{\"ok\":false,\"error\":\"invalid-returnUnoccupied\"}");
-    return;
-  }
-  if (!seatPersist(autoOn, returnUnoccupied)) {
-    server.send(503, "application/json", "{\"ok\":false,\"error\":\"nvs-write\"}");
-    return;
-  }
-  portENTER_CRITICAL(&seatMux);
-  seatAutoEnabled = autoOn;
-  seatReturnUnocc = returnUnoccupied;
-  portEXIT_CRITICAL(&seatMux);
-  server.sendHeader("Cache-Control", "no-store");
-  server.send(200, "application/json", seatControlJson());
 }
 
 static void httpProfileStatus() {
@@ -4277,13 +4157,8 @@ static void httpRebootP4Can() {
 static void httpRoot() {
   server.sendHeader("Content-Encoding", "gzip");
   server.sendHeader("Cache-Control", "no-store");
-  server.sendHeader("Content-Language", dashboardLanguageCode());
-  if(dashboardLanguage==2u)
-    server.send_P(200, "text/html", (const char*)INDEX_HTML_TW_GZ, INDEX_HTML_TW_GZ_LEN);
-  else if(dashboardLanguage==1u)
-    server.send_P(200, "text/html", (const char*)INDEX_HTML_ZH_GZ, INDEX_HTML_ZH_GZ_LEN);
-  else
-    server.send_P(200, "text/html", (const char*)INDEX_HTML_EN_GZ, INDEX_HTML_EN_GZ_LEN);
+  server.sendHeader("Content-Language", "zh-CN");
+  server.send_P(200, "text/html", (const char*)INDEX_HTML_GZ, INDEX_HTML_GZ_LEN);
 }
 static void httpAppleTouchIcon() {
   server.sendHeader("Cache-Control", "no-cache");
@@ -4703,43 +4578,16 @@ static void httpDasTelemetryStats() {
 
 
 static void httpServiceSettingsStats(){
-  portENTER_CRITICAL(&serviceSettingsMux);const bool enabled=chinaRestoreEnabled;const uint32_t ok=chinaRestoreTxOk,fail=chinaRestoreTxFail;portEXIT_CRITICAL(&serviceSettingsMux);
-  String json;JsonWriterArduino jw(json);jw.boolean("ok",true);jw.boolean("chinaRestore",enabled);jw.u32("restoreTxOk",ok);jw.u32("restoreTxFail",fail);
-  jw.boolean("canEnter",!canTxAdministrativeHold&&!canUsbPassive()&&p4CanAllRunning());eapNrStatsAppend(jw);jw.finish();server.send(200,"application/json",json);
+  String json;
+  JsonWriterArduino jw(json);
+  jw.boolean("ok", true);
+  jw.boolean("canEnter", !canTxAdministrativeHold && !canUsbPassive() && p4CanAllRunning());
+  jw.finish();
+  server.send(200, "application/json", json);
 }
 static void httpServiceSettingsEnter(){if(serviceSettingsEnter()!=ESP_OK){server.send(409,"application/json","{\"error\":\"tx-unavailable\"}");return;}httpServiceSettingsStats();}
-static void httpServiceSettingsRestore(){bool enabled;if(!httpBoolArg("enabled",enabled)){server.send(400,"application/json","{\"error\":\"invalid-enabled\"}");return;}if(!serviceSettingsSetRestore(enabled)){server.send(503,"application/json","{\"error\":\"save-failed-or-busy\"}");return;}httpServiceSettingsStats();}
-static void httpServiceSettingsAntiRestart(){bool enabled;if(!httpBoolArg("enabled",enabled)){server.send(400,"application/json","{\"error\":\"invalid-enabled\"}");return;}if(!eapNrSetEnabled(enabled)){server.send(503,"application/json","{\"error\":\"save-failed-or-busy\"}");return;}httpServiceSettingsStats();}
-
-
-
-
-
-
-
-
 #include "automatic_shift/gear_shift_web.h"
 #include "lighting/lighting_bridge.h"
-
-static bool dcasParseNumber(const String &s,uint16_t maximum,uint16_t &value){
-  if(s.length()==0u||s.length()>3u)return false;value=0u;
-  for(unsigned i=0;i<s.length();++i){if(s[i]<'0'||s[i]>'9')return false;value=uint16_t(value*10u+uint16_t(s[i]-'0'));if(value>maximum)return false;}return true;
-}
-static void httpMaxOffsetStats(){server.send(200,"application/json",dcasStatsJson());}
-static void httpMaxOffsetUpdate(){
-  if(!dcasSupported()){server.send(409,"application/json","{\"error\":\"unsupported-profile\"}");return;}
-  DcasConfig c=dcasSnapshot();unsigned count=0u;
-  for(const char *key:{"enabled","dcas","addw","percent","profile"})if(server.hasArg(key))++count;
-  if(count==0u||unsigned(server.args())!=count){server.send(400,"application/json","{\"error\":\"invalid-setting\"}");return;}
-  for(const char *key:{"enabled","dcas","addw"})if(server.hasArg(key)){
-    const String raw=server.arg(key);if(raw!="0"&&raw!="1"&&raw!="false"&&raw!="true"){server.send(400,"application/json","{\"error\":\"invalid-bool\"}");return;}
-    const bool enabled=raw=="1"||raw=="true";if(key[0]=='e')c.offsetEnabled=enabled;else if(key[0]=='a')c.addw=enabled;else c.clear=enabled;
-  }
-  if(server.hasArg("percent")){uint16_t v;if(!dcasParseNumber(server.arg("percent"),63u,v)||!maxOffsetPercentAllowedPure(uint8_t(v))){server.send(400,"application/json","{\"error\":\"invalid-percent\"}");return;}c.percent=uint8_t(v);}
-  if(server.hasArg("profile")){uint16_t v;if(!dcasParseNumber(server.arg("profile"),255u,v)||(v!=255u&&!drivingProfileAllowedPure(uint8_t(v)))){server.send(400,"application/json","{\"error\":\"invalid-profile\"}");return;}c.profile=uint8_t(v);}
-  if(!dcasSave(c)){server.send(503,"application/json","{\"error\":\"save-failed\"}");return;}httpMaxOffsetStats();
-}
-
 
 static bool httpRequireLab() {
   if (labMenuEnabled) return true;
@@ -5354,16 +5202,6 @@ static void httpR79ApControlUpdate() {
   server.send(200, "application/json", r79ApControlStatsToJson());
 }
 
-#include "summon_test_web.h"
-static void httpHardcoreEchoStats(){server.send(200,"application/json",hcEchoStats());}
-static void httpHardcoreEchoUpdate(){
-  if(server.args()!=3){server.send(400,"application/json","{\"error\":\"invalid-settings\"}");return;}
-  bool park=false,summon=false;const String mask=server.arg("busMask");
-  if(!httpBoolArg("parkSummon",park)||!httpBoolArg("summonOnly",summon)||(mask!="1"&&mask!="2"&&mask!="3")){server.send(400,"application/json","{\"error\":\"invalid-settings\"}");return;}
-  const uint32_t word=(park?1u:0u)|(summon?2u:0u)|(uint32_t(mask=="1"?1u:mask=="2"?2u:3u)<<8);
-  if(!hcEchoSave(word)){server.send(503,"application/json","{\"error\":\"save-failed\"}");return;}
-  httpHardcoreEchoStats();
-}
 static void httpR79Stats() { server.send(200, "application/json", r79StatsToJson()); }
 
 
@@ -6384,14 +6222,10 @@ struct SnapshotGroupSpec {
 
 static const SnapshotGroupSpec SNAPSHOT_GROUP_SPECS[] = {
   {"nag", nagStatsToJson},
-  {"blink", blinkAStatsToJson},
   {"das", dasTelemetryStatsToJson},
-  {"summon", summonStatsToJson},
   {"s3xy", s3xyStatsToJson},
   {"system", systemStatsToJson},
   {"cantraffic", canTrafficStatsToJson},
-  {"ulc", ulcStatsToJson},
-  {"r79", r79StatsToJson},
   {"researchcapture", researchCaptureStatsToJson},
 };
 static constexpr size_t SNAPSHOT_GROUP_SPEC_COUNT = sizeof(SNAPSHOT_GROUP_SPECS) / sizeof(SNAPSHOT_GROUP_SPECS[0]);
@@ -6442,7 +6276,7 @@ static void httpSnapshot() {
     server.send(200, "application/json", homeSnapshotToJson());
     return;
   }
-  if (groups == "home") groups = "nag,blink,summon,s3xy,cantraffic,r79,lab3f8";
+  if (groups == "home") groups = "nag,das,s3xy,cantraffic";
   else if (groups == "lab") groups = "lab3f8,r79,researchcapture";
   else if (groups == "settings") groups = "system,s3xy,lab3f8";
 
@@ -6671,10 +6505,9 @@ static void webTask(void *arg) {
   P4CAN_SERIAL_PRINTF("AP: SSID=%s IP=%s\n", wifiApActiveSsid.c_str(), ip.toString().c_str());
 #endif
 
-  dashboardLanguageLoad();
+  // FSD Lite ships only the Simplified Chinese dashboard.
   server.on("/", HTTP_GET, httpRoot);
   server.on("/api/dashboard/language", HTTP_GET, httpDashboardLanguageStats);
-  server.on("/api/dashboard/language", HTTP_POST, httpDashboardLanguageUpdate);
   server.on("/apple-touch-icon.png", HTTP_GET, httpAppleTouchIcon);
   server.on("/fonts/geist-lab.woff2", HTTP_GET, httpLabGeistFont);
   server.on("/fonts/geist-mono-lab.woff2", HTTP_GET, httpLabGeistMonoFont);
@@ -6693,18 +6526,12 @@ static void webTask(void *arg) {
   if (!vehicleProfileSetupMode && !vehicleProfileNvsError) {
     server.on("/api/lighting/stats",HTTP_GET,httpFfLightingStats);
     server.on("/api/lighting/update",HTTP_POST,httpFfLightingUpdate);
-    server.on("/api/door-hazard/stats",HTTP_GET,httpDoorHazardStats);
-    server.on("/api/door-hazard/update",HTTP_POST,httpDoorHazardUpdate);
     server.on("/api/service-mode/stats",HTTP_GET,httpServiceSettingsStats);
     server.on("/api/service-mode/enter",HTTP_POST,httpServiceSettingsEnter);
-    server.on("/api/service-mode/restore",HTTP_POST,httpServiceSettingsRestore);
-    server.on("/api/service-mode/anti-restart",HTTP_POST,httpServiceSettingsAntiRestart);
     server.on("/api/smartshift/stats",HTTP_GET,httpGearShiftStatus);
     server.on("/api/smartshift/update",HTTP_POST,httpGearShiftConfig);
     server.on("/api/smartshift/log",HTTP_GET,httpGearShiftLog);
     server.on("/api/smartshift/log/clear",HTTP_POST,httpGearShiftLogClear);
-    server.on("/api/max-offset/stats", HTTP_GET, httpMaxOffsetStats);
-    server.on("/api/max-offset/update", HTTP_POST, httpMaxOffsetUpdate);
     server.on("/api/snapshot", HTTP_GET, httpSnapshot);
     if (activeProfileNagSupported()) {
       server.on("/api/nag/config", HTTP_GET, httpNagConfig);
@@ -6724,60 +6551,15 @@ static void webTask(void *arg) {
               httpIsaSuppressionControlConfig);
     server.on("/api/isa-suppression/config", HTTP_POST,
               httpIsaSuppressionControlUpdate);
-    server.on("/api/summon/stats", HTTP_GET, httpSummonStats);
-    server.on("/api/summon-range/stats", HTTP_GET, httpSummonRangeStats);
-    server.on("/api/summon-range/update", HTTP_POST, httpSummonRangeUpdate);
-    server.on("/api/seat/stats", HTTP_GET, httpSeatStats);
-    server.on("/api/seat/action", HTTP_POST, httpSeatAction);
-    server.on("/api/seat/config", HTTP_POST, httpSeatConfig);
-    server.on("/api/summon/tlssc-enable", HTTP_POST, httpSummonTlsscEnable);
-    server.on("/api/summon/tlssc-disable", HTTP_POST, httpSummonTlsscDisable);
-    server.on("/api/summon/tlssc-highway-gate", HTTP_POST, httpSummonTlsscHighwayGate);
-    server.on("/api/summon/tlssc-noa-block", HTTP_POST, httpSummonTlsscNoaBlock);
-    server.on("/api/blinkA/stats", HTTP_GET, httpBlinkAStats);
-    server.on("/api/blinkA/enable", HTTP_POST, httpBlinkAEnable);
-    server.on("/api/blinkA/disable", HTTP_POST, httpBlinkADisable);
-    server.on("/api/blinkA/delay", HTTP_POST, httpBlinkADelay);
-    server.on("/api/blinkA/timing", HTTP_POST, httpBlinkATiming);
-    server.on("/api/blinkA/tx-mode", HTTP_POST, httpBlinkATxMode);
-    server.on("/api/lab/driver-window/stats", HTTP_GET, httpDriverWindowLabStats);
-    server.on("/api/lab/driver-window/open", HTTP_POST, httpDriverWindowLabOpen);
-    server.on("/api/lab/summon-heartbeat/stats", HTTP_GET,
-              httpSummonHeartbeatOverrideStats);
-    server.on("/api/lab/summon-heartbeat/update", HTTP_POST,
-              httpSummonHeartbeatOverrideUpdate);
     server.on("/api/features/status", HTTP_GET, httpFeatureStatus);
-    server.on("/api/features/lab", HTTP_POST, httpFeatureLab);
     server.on("/api/features/preheat", HTTP_POST, httpFeaturePreheat);
     server.on("/api/preheat/stats", HTTP_GET, httpPreheatStats);
     server.on("/api/preheat/set", HTTP_POST, httpPreheatSet);
-    server.on("/api/features/door-cancel", HTTP_POST, httpFeatureDoorCancel);
-    server.on("/api/features/ap-drive-profile", HTTP_POST, httpFeatureApDriveProfile);
     server.on("/api/features/s3xy", HTTP_POST, httpFeatureS3xy);
     server.on("/api/das/stats", HTTP_GET, httpDasTelemetryStats);
-    server.on("/api/r79/stats", HTTP_GET, httpR79Stats);
-    server.on("/api/r79/summon-test/stats",HTTP_GET,httpSummonTestStats);
-    server.on("/api/r79/summon-test/update",HTTP_POST,httpSummonTestUpdate);
-    server.on("/api/r79/hardcore/stats",HTTP_GET,httpHardcoreEchoStats);
-    server.on("/api/r79/hardcore/update",HTTP_POST,httpHardcoreEchoUpdate);
-    server.on("/api/r79/timing/status", HTTP_GET, httpP4R79TimingStatus);
-    server.on("/api/r79/timing/start", HTTP_POST, httpP4R79TimingStart);
-    server.on("/api/r79/timing/stop", HTTP_POST, httpP4R79TimingStop);
-    server.on("/api/r79/timing/csv", HTTP_GET, httpP4R79TimingCsv);
-    server.on("/api/r79/update", HTTP_POST, httpR79Update);
-    server.on("/api/r79/ap-control/stats", HTTP_GET, httpR79ApControlStats);
-    server.on("/api/r79/ap-control/update", HTTP_POST, httpR79ApControlUpdate);
     server.on("/api/nag/h-profile/stats", HTTP_GET, httpNagHumanProfileStats);
     server.on("/api/nag/h-profile/update", HTTP_POST, httpNagHumanProfileUpdate);
     server.on("/api/nag/h-profile/reset", HTTP_POST, httpNagHumanProfileReset);
-    server.on("/api/ulc/stats", HTTP_GET, httpUlcStats);
-    server.on("/api/ulc/update", HTTP_POST, httpUlcUpdate);
-    server.on("/api/lab/auto-lane-change/stats", HTTP_GET, httpAutoLaneChangeLabStats);
-    server.on("/api/lab/auto-lane-change/update", HTTP_POST, httpAutoLaneChangeLabUpdate);
-    server.on("/api/country/stats", HTTP_GET, httpCountryOverrideStats);
-    server.on("/api/country/update", HTTP_POST, httpCountryOverrideUpdate);
-    server.on("/api/lab/country/stats", HTTP_GET, httpCountryOverrideStats);
-    server.on("/api/lab/country/update", HTTP_POST, httpCountryOverrideUpdate);
     server.on("/api/researchcapture/stats", HTTP_GET, httpResearchCaptureStats);
     server.on("/api/researchcapture/start", HTTP_POST, httpResearchCaptureStart);
     server.on("/api/researchcapture/labels", HTTP_POST, httpResearchCaptureLabels);
@@ -6821,7 +6603,6 @@ static void webTask(void *arg) {
 
   for (;;) {
     server.handleClient();
-    eapNrPersistFrame();
     p4R79TimingDriverPoll();
     researchCaptureService();
     preheatSettingsService();

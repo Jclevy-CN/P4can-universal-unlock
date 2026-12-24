@@ -187,7 +187,7 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
       p4_r79_timing::check(twaiNonSummonAdmissionOpen(), p4_r79_timing::NON_SUMMON_ADMISSION, diagnosticReason)) {
     const bool dmsChanged = r79DmsApplyFinal(out.data);
     uint32_t ulcRequestExpire = 0u;
-    const bool ulcApplied = ulcSnoozeApplyFinal(out.data, ulcRequestExpire);
+    const bool ulcApplied = false; // No lane overlays in Lite.
     if (p4_r79_timing::check(requireDms ? dmsChanged : ulcApplied,
                              p4_r79_timing::NO_OVERLAY_CHANGE, diagnosticReason)) {
       timingDriverCalled = true;
@@ -4364,9 +4364,9 @@ static FeatureCfgSnapshot featureCfgRuntimeSnapshot() {
 }
 static void featureCfgRuntimeRestore(const FeatureCfgSnapshot &value) {
   labMenuEnabled = value.lab;
-  doorOpenCancelEnabled = value.door;
+  doorOpenCancelEnabled = false;
   portENTER_CRITICAL(&stateMux);
-  apDriveProfileEnabled = value.apDrive; apDriveProfileRegenRaw = value.regen;
+  apDriveProfileEnabled = false; apDriveProfileRegenRaw = value.regen;
   portEXIT_CRITICAL(&stateMux);
   portENTER_CRITICAL(&nagRightScrollMux);
   nagTorqueRightScrollEnabled = value.rightScroll;
@@ -4538,101 +4538,7 @@ static bool requestApLaneChangeFromButton(uint8_t dir) {
                           eventToken, now);
 }
 
-// Keep ordinary TLSSC transport admission under the enqueue barrier.
-static esp_err_t tlsscTransmitGuarded(const twai_message_t *out,
-    uint32_t epoch) {
-  uint8_t diagnosticReason = p4_r79_timing::NONE;
-  if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE) {
-    p4R79TimingGateRejected(p4CanBusB(), out, 0u, ESP_ERR_INVALID_STATE, p4_r79_timing::BARRIER_BUSY, p4CanReadinessMask());
-    return ESP_ERR_INVALID_STATE;
-  }
-  esp_err_t err = ESP_ERR_INVALID_STATE;
-  bool timingDriverCalled = false;
-  if (p4_r79_timing::check(!canTxAdministrativeHold, p4_r79_timing::ADMIN_HOLD, diagnosticReason) && p4_r79_timing::check(twaiReady, p4_r79_timing::TRANSPORT_NOT_READY, diagnosticReason) &&
-      p4_r79_timing::check(canTxBarrierAllowsMaskedPure(canTxBarrierState, epoch, CAN_TX_FRESH_BOTH), p4_r79_timing::REQUIRED_FRESHNESS, diagnosticReason) &&
-      p4_r79_timing::check(twaiNonSummonAdmissionOpen(), p4_r79_timing::NON_SUMMON_ADMISSION, diagnosticReason)) {
-    timingDriverCalled = true;
-    err = p4CanSendB(out, 0);
-    canBTraceRecordTx(out, err);
-  }
-  xSemaphoreGive(canTxBarrierMutex);
-  if (!timingDriverCalled) p4R79TimingGateRejected(p4CanBusB(), out, 0u, err, diagnosticReason, p4CanReadinessMask());
-  return err;
-}
-
-#include "dcas_settings.h"
 #include "service_settings.h"
-
-static void injectTLSSC(const twai_message_t &src) {
-    const uint32_t now = (uint32_t)millis();
-    const uint32_t txEpoch = canTxEpochSnapshot();
-    bool en, ap, noa, blockNoa, injected, clearPending;
-    portENTER_CRITICAL(&stateMux);
-    en = tlsscEnabled;
-    ap = gateAPActive;
-    noa = gateNOAActive;
-    blockNoa = tlsscBlockInNoa;
-    injected = tlsscInjectedActive;
-    clearPending = tlsscClearPending;
-    portEXIT_CRITICAL(&stateMux);
-
-    const bool highwayBlocked = tlsscHighwayGateBlocked(now);
-    if (highwayBlocked) {
-      portENTER_CRITICAL(&roadContextMux);
-      tlsscHighwayGateBlockedCount++;
-      portEXIT_CRITICAL(&roadContextMux);
-    }
-    const bool desiredActive = en && ap && !highwayBlocked && !(blockNoa && noa);
-    twai_message_t out = src;
-    out.flags = 0;
-    bool tlsscTx = false;
-    bool tlsscClearTx = false;
-
-    // MUX0 has a single stock-follow clone for TLSSC.
-    if (!desiredActive) {
-      if (injected && !clearPending) {
-        portENTER_CRITICAL(&stateMux);
-        tlsscClearPending = true;
-        clearPending = true;
-        portEXIT_CRITICAL(&stateMux);
-      }
-      if (clearPending) {
-        setBit(out.data, 38, false);
-        setBit(out.data, 39, false);
-        tlsscTx = true;
-        tlsscClearTx = true;
-      }
-    } else {
-      if (clearPending) {
-        portENTER_CRITICAL(&stateMux);
-        tlsscClearPending = false;
-        portEXIT_CRITICAL(&stateMux);
-      }
-      if (!getBit(out.data, 38) || !getBit(out.data, 39)) {
-        setBit(out.data, 38, true);
-        setBit(out.data, 39, true);
-        tlsscTx = true;
-      }
-    }
-
-    const esp_err_t err = transmitTlsscDcasMux0(src, out, tlsscTx, txEpoch, now);
-    if (!tlsscTx) return;
-    portENTER_CRITICAL(&stateMux);
-    if (tlsscClearTx) {
-      if (err == ESP_OK) {
-        tlsscInjectedActive = false;
-        tlsscClearPending = false;
-        tlsscClearTxOk++;
-      } else {
-        tlsscClearPending = true;
-        tlsscClearTxFail++;
-      }
-    } else if (err == ESP_OK) {
-      tlsscInjectedActive = true;
-    }
-    portEXIT_CRITICAL(&stateMux);
-    if (err == ESP_OK) sumTxOk++; else sumTxFail++;
-}
 
 // ═══════════════════════════════════════════════════════════════
 // NVS schema migration
@@ -4772,8 +4678,6 @@ static void featureCfgLoad() {
     const bool persistedIsaSuppressionControl =
         featuresOpened && prefs.getBool("isaSuppress", false);
     const uint8_t persistedBlinkerTx = prefs.getUChar("blinkTx", 0xFFu);
-    const bool storedDoor = found ? bytes[3] != 0u : prefs.getBool("doorCancel", false);
-    const bool persistedApDriveProfile = found ? bytes[5] != 0u : prefs.getBool("apDrive", false);
     const uint8_t persistedApRegen = found ? bytes[6] : prefs.getUChar("apRegen", AP_DRIVE_REGEN_REDUCED_RAW);
     const bool persistedRightScroll = found ? bytes[7] != 0u : prefs.getBool("rsEnabled", false);
     const uint16_t persistedRightScrollInterval = found ? featureNvsU16(bytes + 8u) : prefs.getUShort(
@@ -4787,12 +4691,12 @@ static void featureCfgLoad() {
     prefs.end();
     if (!featureCfgReadOk) return;
     labMenuEnabled = storedLab;
-    doorOpenCancelEnabled = storedDoor;
+    doorOpenCancelEnabled = false;
     portENTER_CRITICAL(&blinkAMux);
     blinkerTxMode = blinkerTxStoredModePure(
         persistedBlinkerTx, activeProfileIsYl());
     portEXIT_CRITICAL(&blinkAMux);
-    apDriveProfileEnabled = activeProfileApDriveProfileSupported() && persistedApDriveProfile;
+    apDriveProfileEnabled = false;
     apDriveProfileRegenRaw = apDriveRegenRawSelectablePure(persistedApRegen) ? persistedApRegen : AP_DRIVE_REGEN_REDUCED_RAW;
     portENTER_CRITICAL(&nagRightScrollMux);
     nagTorqueRightScrollEnabled = persistedRightScroll;

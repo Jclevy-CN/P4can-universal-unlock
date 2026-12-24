@@ -34,51 +34,11 @@ bool dasStateApActivePure(bool valid,uint8_t state){return valid&&state>=3&&stat
 uint32_t canTxEpochSnapshot(){return canTxBarrierState.epoch;}
 #include "service_settings.h"
 int main(){
- serviceSettingsLoad();assert(!chinaRestoreEnabled); // Restore defaults OFF.
- assert(serviceSettingsEnter()==0&&sent==1&&lastBus==0&&lastId==0x339&&lastDlc==8);
+ assert(serviceSettingsEnter()==ESP_OK && sent==1 && lastBus==P4_BODY && lastId==0x339 && lastDlc==8);
  for(int i=0;i<8;i++)assert(last[i]==(i==5?0x80:0));
- int n=sent;serviceSettingsLoad();assert(sent==n);
- passive=true;assert(serviceSettingsEnter()!=0&&sent==n);passive=false;
- assert(serviceSettingsSetRestore(true));chinaRestoreEnabled=false;serviceSettingsLoad();assert(chinaRestoreEnabled);
- uint8_t data[8]={};
- for(uint8_t dlc:{6,8})for(int byte=0;byte<256;byte++){
-  for(int i=0;i<8;i++)data[i]=byte+i;
-  const int before=sent;const uint32_t okBefore=chinaRestoreTxOk,failBefore=chinaRestoreTxFail;
-  uint8_t original[8];memcpy(original,data,8);
-  chinaRestoreEcho(1,0x331,dlc,data,3,now);
-  assert(memcmp(original,data,8)==0&&!held);
-  if((byte&0x3f)==0x1b){
-    assert(sent==before&&chinaRestoreTxOk==okBefore&&chinaRestoreTxFail==failBefore);
-    continue;
-  }
-  assert(sent==before+1&&chinaRestoreTxOk==okBefore+1);
-  assert(lastBus==1&&lastId==0x331&&lastDlc==dlc);
-  assert(last[0]==((data[0]&0xc0)|0x1b));for(int i=1;i<dlc;i++)assert(last[i]==data[i]);
- }
- n=sent;chinaRestoreEcho(0,0x331,6,data,3,now);chinaRestoreEcho(1,0x331,7,data,3,now);chinaRestoreEcho(1,0x331,6,data,2,now);assert(sent==n);
- canTxAdministrativeHold=true;chinaRestoreEcho(1,0x331,6,data,3,now);assert(sent==n);canTxAdministrativeHold=false;
- passive=true;chinaRestoreEcho(1,0x331,6,data,3,now);assert(sent==n);passive=false;
- writeOk=false;assert(!serviceSettingsSetRestore(false)&&chinaRestoreEnabled);writeOk=true;
- assert(serviceSettingsSetRestore(false));chinaRestoreEcho(1,0x331,6,data,3,now);assert(sent==n);
-
- // Normal echo retains the profile-specific route and never sends stock 3/3.
- assert(serviceSettingsSetRestore(true));ylProfile=true;
- memset(data,0,8);n=sent;
- chinaRestoreEcho(P4_CHASSIS,0x331,8,data,3,now);assert(sent==n);
- chinaRestoreEcho(P4_PARTY,0x331,8,data,3,now);assert(sent==n+1&&lastBus==P4_PARTY);
- data[0]=0x9b;chinaRestoreEcho(P4_PARTY,0x331,8,data,3,now);assert(sent==n+1);
- data[0]=0;now+=101;chinaRestoreEcho(P4_PARTY,0x331,8,data,3,now-101);assert(sent==n+1);
- canTxBarrierState.epoch=4;chinaRestoreEcho(P4_PARTY,0x331,8,data,3,now);assert(sent==n+1);
- chinaRestoreEcho(P4_PARTY,0x331,8,data,4,now);assert(sent==n+2);
-
- // Classic echo retains all transport guards and never schedules replay.
- ylProfile=false;route=P4_CHASSIS;assert(serviceSettingsSetRestore(true));data[0]=0x80;n=sent;
- ready=false;chinaRestoreEcho(P4_CHASSIS,0x331,8,data,4,now);assert(sent==n);ready=true;
- held=true;chinaRestoreEcho(P4_CHASSIS,0x331,8,data,4,now);assert(sent==n);held=false;
- admission=false;chinaRestoreEcho(P4_CHASSIS,0x331,8,data,4,now);assert(sent==n);admission=true;
- sendResult=-1;auto failures=chinaRestoreTxFail;chinaRestoreEcho(P4_CHASSIS,0x331,8,data,4,now);assert(sent==n+1&&chinaRestoreTxFail==failures+1);sendResult=0;
- n=sent;chinaRestoreEcho(P4_CHASSIS,0x80000331u,8,data,4,now);chinaRestoreEcho(P4_CHASSIS,0x40000331u,8,data,4,now);assert(sent==n);
- assert(serviceSettingsSetRestore(false));n=sent;now+=10000;chinaRestoreEcho(P4_CHASSIS,0x331,8,data,4,now);assert(sent==n);
- puts("PASS classic Restore echo: fields preserved, both profile routes, DLC6/8, no redundant stock echo, OFF/persistence/failure and transport guards");
- return 0;
+ passive=true;assert(serviceSettingsEnter()!=ESP_OK);passive=false;
+ ready=false;assert(serviceSettingsEnter()!=ESP_OK);ready=true;
+ canTxAdministrativeHold=true;assert(serviceSettingsEnter()!=ESP_OK);canTxAdministrativeHold=false;
+ canTxBarrierState.epoch=0;assert(serviceSettingsEnter()!=ESP_OK);
+ assert(sent==1 && !held);
 }

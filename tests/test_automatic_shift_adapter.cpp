@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <initializer_list>
 using esp_err_t=int;
-constexpr int ESP_OK=0,pdTRUE=1,TWAI_STATE_RUNNING=1,P4_CAN_COUNT=3,P4_BODY=0,VEHICLE_MODEL_Y_JUNIPER=2,VEHICLE_MODEL_Y_LEGACY=3;
+constexpr int ESP_OK=0,pdTRUE=1,TWAI_STATE_RUNNING=1,P4_CAN_COUNT=3,P4_BODY=0;
 #define pdMS_TO_TICKS(x) (x)
 using portMUX_TYPE=int;
 #define portMUX_INITIALIZER_UNLOCKED 0
@@ -25,8 +25,11 @@ struct CanFrame{uint8_t bus=255,can_dlc=0,data[8]={};uint32_t can_id=0;};CanFram
 int p4CanSendFrame(const CanFrame *f){assert(barrierHeld);assert(f->bus==0);last=*f;sent++;return sendResult;}
 std::vector<uint8_t> blob;bool writeOk=true;
 struct Preferences{bool begin(const char*,bool){return true;}bool isKey(const char*){return !blob.empty();}size_t getBytesLength(const char*){return blob.size();}size_t getBytes(const char*,void *out,size_t n){n=std::min(n,blob.size());memcpy(out,blob.data(),n);return n;}size_t putBytes(const char*,const void *in,size_t n){if(!writeOk)return 0;blob.assign((const uint8_t*)in,(const uint8_t*)in+n);return n;}void end(){}};
-class String:public std::string{public:using std::string::string;using std::string::operator+=;String(const std::string&s):std::string(s){}String &operator+=(unsigned long n){append(std::to_string(n));return *this;}String &operator+=(long n){append(std::to_string(n));return *this;}void toUpperCase(){for(char &c:*this)c=::toupper((unsigned char)c);}};
+class String:public std::string{public:using std::string::string;using std::string::operator+=;String(const std::string&s):std::string(s){}String &operator+=(uint16_t n){append(std::to_string(n));return *this;}String &operator+=(unsigned int n){append(std::to_string(n));return *this;}String &operator+=(unsigned long n){append(std::to_string(n));return *this;}String &operator+=(long n){append(std::to_string(n));return *this;}void toUpperCase(){for(char &c:*this)c=::toupper((unsigned char)c);}};
 struct Server{std::map<std::string,String> args;int code=0;String body;bool hasArg(const char*k){return args.count(k);}String arg(const char*k){return args[k];}void sendHeader(const char*,const char*){}void send(int c,const char*,const String &b){code=c;body=b;}}server;
+bool activeProfileIsYl(){return activeVehicleProfile==1;}
+uint8_t p4CanBusA(){return activeProfileIsYl()?2:0;}
+volatile uint32_t gearStalkActionMs=0;
 #include "automatic_shift/gear_shift_runtime.h"
 #include "automatic_shift/gear_shift_web.h"
 using namespace gearhintv12live;
@@ -67,7 +70,8 @@ struct AutoFixture {
 void tick(AutoFixture &f){f.step();clockMs=f.now;uint8_t t[3]={gearshift::v12Checksum(0,f.tick&15),uint8_t(f.tick&15),1};gearHintDisplayObserveRaw(0,0x229,3,false,false,t);gearShiftServiceTick();}
 int main(){
  gearShiftConfigLoad();assert(!gearShiftConfig.enabled);gearshift::Config cfg;cfg.enabled=true;cfg.protocol=gearshift::Protocol::V12;cfg.speedBus=0;assert(gearShiftConfigSave(cfg));
- gearShiftConfig={};gearShiftConfigLoad();assert(gearShiftConfig.enabled&&gearShiftConfig.speedBus==0);
+ gearShiftConfig={};gearShiftConfigLoad();assert(!gearShiftConfig.enabled&&gearShiftConfig.speedBus==0);
+ assert(gearShiftConfigSave(cfg));
  AutoFixture f;f.brake=0x2f;for(int i=0;i<35;i++)tick(f);
  assert(sent==0);f.brake=0xcf;tick(f);assert(sent==1&&last.can_id==0x229&&last.can_dlc==3);assert((last.data[1]>>4)==4);
  for(int i=0;i<10;i++)tick(f);assert(sent==1);

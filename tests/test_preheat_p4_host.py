@@ -71,14 +71,11 @@ int canTxTwaiTransmitWithMaskTaggedGuarded(const twai_message_t*f,uint32_t,uint8
 }
 #include "preheat_runtime.h"
 void tickWithoutNvs(){unsigned n=nvsBeginCount;preheatRuntimeTick();assert(nvsBeginCount==n);}
-static bool r79OwnsLastSlot=false;
-void driverWindowLabServiceTick(){}
-bool r79ServiceStateRefreshTry(){return true;}
+static bool gateRefreshed=false;
+bool r79ServiceStateRefreshTry(){gateRefreshed=attempts==0;nonSummonAdmission=false;return true;}
 int p4CanHandleB(){return 0;}
-bool p4_twai_r79_periodic_ready_v2(int){return true;}
-void r79TransportSliceTick(bool){r79OwnsLastSlot=attempts==0;nonSummonAdmission=false;}
 void p4PublishVehicleDiagnosticContext(uint32_t){}
-//ACTUAL_R79_CHECKPOINT
+//ACTUAL_GATE_CHECKPOINT
 void actualServiceOrder(){
 //ACTUAL_CAN_SERVICE_ORDER
 }
@@ -159,7 +156,7 @@ int main(){
  preheatAvgValid=false;assert(preheatSetEnabled(true));preheatLastTxMs=nowMs;preheatStatorZeroSinceMs=nowMs;nowMs+=PREHEAT_STATOR_STALL_OFF_MS+1;preheatRuntimeTick();assert(!preheatEnabled&&preheatAutoOffReason==PREHEAT_AUTOOFF_STATOR_STALL);
  preheatAvgValid=false;preheatEnabled=true;preheatLastTxMs=0;preheatTripId=PREHEAT_TRIP_082;
  nowMs=200000;p4CanLastRxMs[0]=nowMs;attempts=0;nonSummonAdmission=true;
- actualServiceOrder();assert(r79OwnsLastSlot&&attempts==0);
+ actualServiceOrder();assert(gateRefreshed&&attempts==0);
  // Admission suppresses transmission alone: target auto-off must still run.
  preheatAvgValid=true;preheatAvgMs=nowMs;preheatPackAvgCx10=500;preheatRuntimeTick();assert(!preheatEnabled);
  preheatSettingsService();assert(nvs["enabled"]==0);
@@ -175,22 +172,22 @@ int main(){
 #endif
 '''
 runtime=(ROOT/'can_runtime.h').read_text()
-service_end=runtime.index('    // R79 immediate/retry/periodic work always gets first access')
-# Anchor to the service stage, not an inline implementation of R79 servicing.
+service_end=runtime.index('    tsl9InputServiceCanB();')
+# Anchor to the service stage, not a specific implementation of gate refresh.
 # Execute the real ordering whether servicing is inline or delegated to a helper.
 stage=runtime.rindex('CAN_TASK_STAGE_SERVICE,',0,service_end)
 service_start=runtime.index(';',stage)+1
 service=runtime[service_start:service_end]
 checkpoint=''
-if 'r79ServiceCheckpoint();' in service:
- start=runtime.index('static void r79ServiceCheckpoint()')
+if 'refreshVehicleGates();' in service:
+ start=runtime.index('static void refreshVehicleGates()')
  opening=runtime.index('{',start)
  depth=1;end=opening+1
  while depth:
   depth+=(runtime[end]=='{')-(runtime[end]=='}');end+=1
  checkpoint=runtime[start:end]
 assert 'preheatRuntimeTick();' in service
-CODE=CODE.replace('//ACTUAL_R79_CHECKPOINT',checkpoint)
+CODE=CODE.replace('//ACTUAL_GATE_CHECKPOINT',checkpoint)
 CODE=CODE.replace('//ACTUAL_CAN_SERVICE_ORDER',service)
 with tempfile.TemporaryDirectory() as td:
  p=Path(td)/'preheat.cpp';out=Path(td)/'preheat';p.write_text(CODE)
