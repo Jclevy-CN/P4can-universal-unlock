@@ -79,7 +79,7 @@
 #include "text_format_arduino.h"
 #include "json_writer_arduino.h"
 
-#define FW_VERSION "v3.39.0-fsd-lite.1"
+#define FW_VERSION "v3.39.0-fsd-lite.2"
 
 
 #include "p4can_core_state.h"
@@ -95,6 +95,7 @@
 
 #include "preheat_runtime.h"
 #include "lighting/lighting_runtime.h"
+#include "door_hazard.h"
 #include "web_api.h"
 #include "can_runtime.h"
 #include "can_usb_logger_task.h"
@@ -230,6 +231,7 @@ void setup() {
   labMenuEnabled = true;
   gearShiftConfigLoad();
   lightingSettingsLoad();
+  doorHazardConfigLoad();
 
   nagCfgLoad();
   retiredLabSpeedSettingsCleanup();

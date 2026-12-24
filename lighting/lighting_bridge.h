@@ -210,20 +210,151 @@ static void httpFfLightingStats() {
 
 static void httpFfLightingUpdate() {
   portENTER_CRITICAL(&lightingSettingsMux);
-  bool permission = lightingPermission;
-  uint8_t mode = lightingBrakeMode;
+  bool permission = lightingPermission, highStrobe = lightingHighStrobePermission;
+  bool rearFog = lightingRearFogPermission; uint8_t mode = lightingBrakeMode;
+  bool ambEnabled = lightingAmbientEnabled;
+  uint8_t ambPreset = lightingAmbientPreset, ambMode = lightingAmbientMode;
+  uint8_t ambHi = lightingAmbientHi, ambLo = lightingAmbientLo, ambRate = lightingAmbientRate;
+  uint8_t ambColor2 = lightingAmbientColor2;
   portEXIT_CRITICAL(&lightingSettingsMux);
-  if (server.args() == 0) {
-    server.send(400, "application/json", "{\"error\":\"no-setting\"}"); return;
+
+  // 氛围闪：开关 / 颜色预设(1-7) / 模式(兼容) / 呼吸三参数，可与其它参数一起传。
+  const bool hasAmbBlink = server.hasArg("ambientBlink");
+  const bool hasAmbPreset = server.hasArg("ambientPreset");
+  const bool hasAmbMode = server.hasArg("ambientMode");
+  const bool hasAmbHi = server.hasArg("ambientHi");
+  const bool hasAmbLo = server.hasArg("ambientLo");
+  const bool hasAmbRate = server.hasArg("ambientRate");
+  const bool hasAmbColor2 = server.hasArg("ambientColor2");
+  if (hasAmbBlink && !ffLightHttpBool("ambientBlink", ambEnabled)) {
+    server.send(400, "application/json", "{\"error\":\"invalid-ambient-blink\"}"); return;
   }
-  for (int i = 0; i < server.args(); ++i) {
-    const String key = server.argName(i);
-    if (key != "apForcedHighBeam" && key != "dynamicBrakeMode") {
-      server.send(400, "application/json", "{\"error\":\"unsupported-setting\"}"); return;
+  if (hasAmbPreset) {
+    const String v = server.arg("ambientPreset");
+    const long n = v.toInt();
+    if (v.length() == 0 || n < 1 || n > (long)LIGHTING_AMBIENT_PRESET_COUNT) {
+      server.send(400, "application/json", "{\"error\":\"invalid-ambient-preset\"}"); return;
     }
+    ambPreset = (uint8_t)n;
+  }
+  if (hasAmbMode) {
+    const String v = server.arg("ambientMode");
+    if (v != "0" && v != "1") {
+      server.send(400, "application/json", "{\"error\":\"invalid-ambient-mode\"}"); return;
+    }
+    ambMode = (uint8_t)v.toInt();
+  }
+  // 呼吸三参数：最亮 32-255 / 熄灭 0-128 / 频率 50-200（%）。
+  if (hasAmbHi) {
+    const String v = server.arg("ambientHi");
+    const long n = v.toInt();
+    if (v.length() == 0 || n < 32 || n > 255) {
+      server.send(400, "application/json", "{\"error\":\"invalid-ambient-hi\"}"); return;
+    }
+    ambHi = (uint8_t)n;
+  }
+  if (hasAmbLo) {
+    const String v = server.arg("ambientLo");
+    const long n = v.toInt();
+    if (v.length() == 0 || n < 0 || n > 128) {
+      server.send(400, "application/json", "{\"error\":\"invalid-ambient-lo\"}"); return;
+    }
+    ambLo = (uint8_t)n;
+  }
+  if (hasAmbRate) {
+    const String v = server.arg("ambientRate");
+    const long n = v.toInt();
+    if (v.length() == 0 || n < (long)LIGHTING_AMBIENT_RATE_MIN || n > (long)LIGHTING_AMBIENT_RATE_MAX) {
+      server.send(400, "application/json", "{\"error\":\"invalid-ambient-rate\"}"); return;
+    }
+    ambRate = (uint8_t)n;
+  }
+  if (hasAmbColor2) {
+    const String v = server.arg("ambientColor2");
+    const long n = v.toInt();
+    if (v.length() == 0 || n < 0 || n > (long)LIGHTING_AMBIENT_PRESET_COUNT) {
+      server.send(400, "application/json", "{\"error\":\"invalid-ambient-color2\"}"); return;
+    }
+    ambColor2 = (uint8_t)n;
+  }
+
+  // 时长单独更新：highSec/fogSec 为 2-15 的整数，可与开关一起传，也可单独传。
+  const bool hasSec = server.hasArg("highSec") || server.hasArg("fogSec");
+  // 远光触发方式：0=三连 1=按住 2=二合一
+  bool hasHighTrig = server.hasArg("highTrig");
+  uint8_t reqHighTrig = lightingHighTrigger;
+  if (hasHighTrig) {
+    const String v = server.arg("highTrig");
+    const long n = v.toInt();
+    if (v.length() == 0 || n < 0 || n > (long)LIGHTING_HIGH_TRIG_MAX) {
+      server.send(400, "application/json", "{\"error\":\"invalid-high-trig\"}"); return;
+    }
+    reqHighTrig = (uint8_t)n;
+  }
+  // 后雾灯触发方式（二选一）：0=旧手势 1=左滚轮双击
+  const bool hasFogTrig = server.hasArg("fogTrig");
+  uint8_t reqFogTrig = lightingFogTrigger;
+  if (hasFogTrig) {
+    const String v = server.arg("fogTrig");
+    const long n = v.toInt();
+    if (v.length() == 0 || n < 0 || n > 1) {
+      server.send(400, "application/json", "{\"error\":\"invalid-fog-trig\"}"); return;
+    }
+    reqFogTrig = (uint8_t)n;
+  }
+  // 远光爆闪频率：半周期毫秒，40-250，越小越快。
+  const bool hasShare = server.hasArg("highShare");
+  uint8_t reqShare = lightingHighShare;
+  if(hasShare){
+    const String value=server.arg("highShare");
+    if(value.length()!=2||value[0]<'0'||value[0]>'9'||value[1]<'0'||value[1]>'9'||value.toInt()<20||value.toInt()>80){
+      server.send(400,"application/json","{\"error\":\"invalid-high-share\"}"); return;
+    }
+    reqShare=(uint8_t)value.toInt();
+  }
+  const bool hasHalf = server.hasArg("highHalf");
+  uint32_t reqHalf = lightingHighHalfMs;
+  if (hasHalf) {
+    const String v = server.arg("highHalf");
+    const long n = v.toInt();
+    if (v.length() == 0 || n < (long)LIGHTING_HIGH_HALF_MIN_MS || n > (long)LIGHTING_HIGH_HALF_MAX_MS) {
+      server.send(400, "application/json", "{\"error\":\"invalid-high-half\"}"); return;
+    }
+    reqHalf = (uint32_t)n;
+  }
+  uint8_t reqHighSec = lightingHighSec, reqFogSec = lightingFogSec;
+  if (server.hasArg("highSec")) {
+    const String v = server.arg("highSec");
+    const long n = v.toInt();
+    // 0 = 手动停止（无限闪），2-15 秒。
+    if (v.length() == 0 || (n != LIGHTING_SEC_MANUAL && (n < LIGHTING_SEC_MIN || n > LIGHTING_SEC_MAX))) {
+      server.send(400, "application/json", "{\"error\":\"invalid-high-sec\"}"); return;
+    }
+    reqHighSec = (uint8_t)n;
+  }
+  if (server.hasArg("fogSec")) {
+    const String v = server.arg("fogSec");
+    const long n = v.toInt();
+    if (v.length() == 0 || n < LIGHTING_SEC_MIN || n > LIGHTING_SEC_MAX) {
+      server.send(400, "application/json", "{\"error\":\"invalid-fog-sec\"}"); return;
+    }
+    reqFogSec = (uint8_t)n;
+  }
+  if (!server.hasArg("apForcedHighBeam") && !server.hasArg("highBeamStrobe")
+      && !server.hasArg("rearFogStrobe") && !server.hasArg("dynamicBrakeMode")
+      && !hasSec && !hasHighTrig && !hasFogTrig && !hasHalf && !hasShare
+      && !hasAmbBlink && !hasAmbPreset && !hasAmbMode
+      && !hasAmbHi && !hasAmbLo && !hasAmbRate && !hasAmbColor2) {
+    server.send(400, "application/json", "{\"error\":\"no-setting\"}"); return;
   }
   if (server.hasArg("apForcedHighBeam") && !ffLightHttpBool("apForcedHighBeam", permission)) {
     server.send(400, "application/json", "{\"error\":\"invalid-ap\"}"); return;
+  }
+  if (server.hasArg("highBeamStrobe") && !ffLightHttpBool("highBeamStrobe", highStrobe)) {
+    server.send(400, "application/json", "{\"error\":\"invalid-strobe\"}"); return;
+  }
+  if (server.hasArg("rearFogStrobe") && !ffLightHttpBool("rearFogStrobe", rearFog)) {
+    server.send(400, "application/json", "{\"error\":\"invalid-fog\"}"); return;
   }
   if (server.hasArg("dynamicBrakeMode")) {
     const String v = server.arg("dynamicBrakeMode");
@@ -238,8 +369,38 @@ static void httpFfLightingUpdate() {
       activeTurnSignalVariant != TURN_SIGNAL_STALK) {
     server.send(409, "application/json", "{\"error\":\"stalk-required\"}"); return;
   }
-  if (!lightingSettingsSave(permission, mode, false, false)) {
+  if (hasSec && !lightingSecsSave(reqHighSec, reqFogSec)) {
+    server.send(503, "application/json", "{\"error\":\"sec-save-failed-or-busy\"}"); return;
+  }
+  if (hasHighTrig && !lightingHighTriggerSave(reqHighTrig)) {
+    server.send(503, "application/json", "{\"error\":\"high-trig-save-failed-or-busy\"}"); return;
+  }
+  if (hasFogTrig && !lightingFogTriggerSave(reqFogTrig)) {
+    server.send(503, "application/json", "{\"error\":\"fog-trig-save-failed-or-busy\"}"); return;
+  }
+  if(hasShare&&!lightingHighShareSave(reqShare)){
+    server.send(503,"application/json","{\"error\":\"high-share-save-failed-or-busy\"}"); return;
+  }
+  if (hasHalf && !lightingHighHalfSave(reqHalf)) {
+    server.send(503, "application/json", "{\"error\":\"high-half-save-failed-or-busy\"}"); return;
+  }
+  // 只有带开关参数时才写作者的开关位域；纯时长请求不动开关。
+  const bool hasSwitch = server.hasArg("apForcedHighBeam") || server.hasArg("highBeamStrobe")
+      || server.hasArg("rearFogStrobe") || server.hasArg("dynamicBrakeMode");
+  if (hasSwitch && !lightingSettingsSave(permission, mode, highStrobe, rearFog)) {
     server.send(503, "application/json", "{\"error\":\"save-failed-or-busy\"}"); return;
+  }
+  if ((hasAmbBlink || hasAmbPreset || hasAmbMode) &&
+      !lightingAmbientSave(ambEnabled, ambPreset, ambMode)) {
+    server.send(503, "application/json", "{\"error\":\"ambient-save-failed-or-busy\"}"); return;
+  }
+  if ((hasAmbHi || hasAmbLo || hasAmbRate) &&
+      !lightingAmbientTuneSave(ambHi, ambLo, ambRate)) {
+    server.send(503, "application/json", "{\"error\":\"ambient-tune-save-failed-or-busy\"}"); return;
+  }
+  if ((hasAmbMode || hasAmbColor2) &&
+      !lightingAmbientAltSave(ambMode, ambColor2)) {
+    server.send(503, "application/json", "{\"error\":\"ambient-alt-save-failed-or-busy\"}"); return;
   }
   httpFfLightingStats();
 }

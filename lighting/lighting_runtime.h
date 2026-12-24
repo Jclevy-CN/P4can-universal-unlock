@@ -106,12 +106,70 @@ static bool lightingApSnapshot(uint32_t now) {
 }
 static void lightingSettingsLoad(){
   Preferences p;uint32_t raw=0;
-  if(p.begin("features",true)){raw=p.getUInt("lighting",0);p.end();}
-  // Discard strobe / ambient settings persisted by the full firmware.
-  if ((raw & ~0x11fu) == 0u && (raw & 0x100u) && ((raw >> 1) & 3u) <= 2u) {
-    lightingPermission = (raw & 1u) != 0;
-    lightingBrakeMode = (raw >> 1) & 3u;
+  if(p.begin("features",true)){raw=p.getUInt("lightingLite",p.getUInt("lighting",0)&~0x18u);p.end();}
+  if((raw&~0x11fu)==0u&&(raw&0x100u)&&((raw>>1)&3u)<=2u){lightingPermission=(raw&1u)!=0;lightingBrakeMode=(raw>>1)&3u;lightingHighStrobePermission=(raw&8u)!=0;lightingRearFogPermission=(raw&16u)!=0;}
+  // 时长：独立 key，缺省 6 s；越界回退到 6 s，不动作者位域。
+  uint32_t secs=0;
+  if(p.begin("features",true)){secs=p.getUInt("lightingSec",0);p.end();}
+  if(secs!=0u){
+    const uint8_t h=secs&0xffu,f=(secs>>8)&0xffu;
+    // 远光：0=手动停止（无限闪），2-15 秒；雾灯仅 2-15 秒。
+    lightingHighSec=((h==LIGHTING_SEC_MANUAL)||(h>=LIGHTING_SEC_MIN&&h<=LIGHTING_SEC_MAX))?h:6u;
+    lightingFogSec =(f>=LIGHTING_SEC_MIN&&f<=LIGHTING_SEC_MAX)?f:6u;
   }
+  // 远光触发方式：独立 key，缺省 0（三连 + 时长）。
+  // 现为三档：0=三连 1=按住 2=二合一。手势对有杆 / 无杆车一致，
+  // 车型只决定输入源（拨杆 or 方向盘远光按钮）。
+  // 旧版是四档：2=左滚轮四连击（已移除）、3=二合一。升级时按下面的映射迁移，
+  // 否则老用户会读到「2」以为还是四连击，实际变成二合一。
+  uint32_t highTrig=0u;
+  if(p.begin("features",true)){highTrig=p.getUInt("highTrig",0u);p.end();}
+  if(highTrig==3u)highTrig=2u;        // 旧「二合一」3 -> 新 2
+  else if(highTrig>2u)highTrig=0u;    // 旧「四连击」2 已移除，落回三连
+  lightingHighTrigger=(highTrig<=LIGHTING_HIGH_TRIG_MAX)?(uint8_t)highTrig:LIGHTING_HIGH_TRIG_TRIPLE;
+  // 后雾灯触发方式：独立 key，缺省 1（左滚轮双击）。
+  uint32_t trig=1u;
+  if(p.begin("features",true)){trig=p.getUInt("fogTrig",1u);p.end();}
+  lightingFogTrigger=(trig<=1u)?(uint8_t)trig:1u;
+  // 远光爆闪频率（半周期 ms）：独立 key，缺省 70；越界回退默认。
+  uint32_t half=0u;
+  if(p.begin("features",true)){half=p.getUInt("highHalf",0u);p.end();}
+  lightingHighHalfMs=(half>=LIGHTING_HIGH_HALF_MIN_MS&&half<=LIGHTING_HIGH_HALF_MAX_MS)?half:LIGHTING_HIGH_HALF_DEFAULT_MS;
+  if(p.begin("features",true)){
+    const uint8_t share=p.getUChar("highShare",50u);
+    lightingHighShare=(share>=20u&&share<=80u)?share:50u;
+    p.end();
+  }
+  // 氛围闪：独立 key，缺省关 / 红色 / 单色呼吸。
+  // mode 的唯一真源是 ambAlt；ambBlink bit4 只在 ambAlt 尚未写入时兼容旧版。
+  bool altValid=false;
+  uint32_t amb=0u;
+  if(p.begin("features",true)){amb=p.getUInt("ambBlinkLite",0u);p.end();}
+  if((amb&~0x11fu)==0u&&(amb&0x100u)){
+    lightingAmbientEnabled=(amb&1u)!=0u;
+    const uint8_t preset=(amb>>1)&7u;
+    lightingAmbientPreset=lightingAmbientPresetValidPure(preset)?preset:5u;
+  }
+  // 呼吸三参数：独立 key ambTune，缺省 255 / 0 / 100，不动 ambBlink 位域。
+  uint32_t tune=0u;
+  if(p.begin("features",true)){tune=p.getUInt("ambTune",0u);p.end();}
+  if((tune&0x1000000u)!=0u){
+    const uint8_t hi=(uint8_t)(tune&0xffu),lo=(uint8_t)((tune>>8)&0xffu),rate=(uint8_t)((tune>>16)&0xffu);
+    if(hi>lo&&lo<=128u&&rate>=LIGHTING_AMBIENT_RATE_MIN&&rate<=LIGHTING_AMBIENT_RATE_MAX){
+      lightingAmbientHi=hi;lightingAmbientLo=lo;lightingAmbientRate=rate;
+    }
+  }
+  // 交替模式与颜色2：独立 key ambAlt，缺省 0/0（呼吸 / 车机当前色）。
+  uint32_t alt=0u;
+  if(p.begin("features",true)){alt=p.getUInt("ambAlt",0u);p.end();}
+  if((alt&0x100u)!=0u){
+    altValid=true;
+    lightingAmbientMode=(alt&1u)?1u:0u;
+    const uint8_t c2=(uint8_t)((alt>>1)&7u);
+    lightingAmbientColor2=c2<=LIGHTING_AMBIENT_PRESET_COUNT?c2:0u;
+  }
+  if(!altValid)lightingAmbientMode=(amb&0x10u)?1u:0u;
+  lightingState.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);
 }
 // 只写氛围闪开关/预设。模式(mode)的唯一真源是 ambAlt，绝不写进 ambBlink——
 // 以前两个 key 都写，ambAlt 覆盖 ambBlink，任一次写失败就会让模式回退，
@@ -161,7 +219,7 @@ static bool lightingAmbientSave(bool enabled,uint8_t preset,uint8_t mode){
   Preferences p;bool saved=false;
   const uint32_t value=0x100u|(enabled?1u:0u)|((uint32_t)preset<<1);
   if(p.begin("features",false)){
-    saved=p.putUInt("ambBlink",value)==sizeof(uint32_t)&&p.getUInt("ambBlink",0u)==value;
+    saved=p.putUInt("ambBlinkLite",value)==sizeof(uint32_t)&&p.getUInt("ambBlinkLite",0u)==value;
     p.end();
   }
   if(saved){
@@ -276,7 +334,7 @@ static bool lightingSecsSave(uint8_t highSec,uint8_t fogSec){
 static bool lightingSettingsSave(bool permission,uint8_t brakeMode,bool highStrobe=false,bool rearFog=false){
   if(brakeMode>2u||!canTxBarrierMutex||xSemaphoreTake(canTxBarrierMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
   Preferences p;bool saved=false;
-  if(p.begin("features",false)){const uint32_t value=0x100u|(permission?1u:0u)|(uint32_t(brakeMode)<<1)|(highStrobe?8u:0u)|(rearFog?16u:0u);saved=p.putUInt("lighting",value)==sizeof(uint32_t)&&p.getUInt("lighting",0)==value;p.end();}
+  if(p.begin("features",false)){const uint32_t value=0x100u|(permission?1u:0u)|(uint32_t(brakeMode)<<1)|(highStrobe?8u:0u)|(rearFog?16u:0u);saved=p.putUInt("lightingLite",value)==sizeof(uint32_t)&&p.getUInt("lightingLite",0)==value;p.end();}
   if(saved){portENTER_CRITICAL(&lightingSettingsMux);if(permission!=lightingPermission||!permission){lightingState.run={};lightingState.train={};}if(brakeMode!=lightingBrakeMode)lightingDynHighResetPure(lightingState.dynamic);lightingStrobeConfigure(lightingState.strobe,highStrobe,rearFog);lightingHighStrobePermission=highStrobe;lightingRearFogPermission=rearFog;lightingPermission=permission;lightingBrakeMode=brakeMode;portEXIT_CRITICAL(&lightingSettingsMux);}
   xSemaphoreGive(canTxBarrierMutex);return saved;
 }

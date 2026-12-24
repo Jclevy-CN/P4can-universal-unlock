@@ -6526,6 +6526,8 @@ static void webTask(void *arg) {
   if (!vehicleProfileSetupMode && !vehicleProfileNvsError) {
     server.on("/api/lighting/stats",HTTP_GET,httpFfLightingStats);
     server.on("/api/lighting/update",HTTP_POST,httpFfLightingUpdate);
+    server.on("/api/door-hazard/stats",HTTP_GET,httpDoorHazardStats);
+    server.on("/api/door-hazard/update",HTTP_POST,httpDoorHazardUpdate);
     server.on("/api/service-mode/stats",HTTP_GET,httpServiceSettingsStats);
     server.on("/api/service-mode/enter",HTTP_POST,httpServiceSettingsEnter);
     server.on("/api/smartshift/stats",HTTP_GET,httpGearShiftStatus);

@@ -714,7 +714,8 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <div class="listrow" id="isaSuppressionRow"><div><div class="listkey">减少限速提示音</div><div class="listdesc" id="isaSuppressionDesc">抑制限速提示音，包括未启用自动驾驶时。</div><div class="listdesc" id="isaSuppressionSaveState" aria-live="polite"></div></div><label class="toggle"><input id="isaSuppressionToggle" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="listrow" id="driverMonitoringRow"><div><div class="listkey">车内摄像头监控</div><div class="listdesc" id="driverMonitoringDesc">自动驾驶时关闭车内摄像头监控。</div><div class="listdesc" id="driverMonitoringSaveState" aria-live="polite"></div></div><label class="toggle"><input id="driverMonitoringToggle" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="listrow clickable" data-panel="panelPedalMap" id="pedalMapSettingsRow"><div><div class="listkey">加速模式</div><div class="listdesc" id="pedalMapSettingsDesc">选择舒适、运动或高性能加速。</div></div><span class="chev">›</span></div>
-<div class="listrow clickable" data-panel="panelLighting"><div><div class="listkey">灯光功能</div><div class="listdesc">设置自动驾驶远光灯和动态刹车灯。</div></div><span class="chev">›</span></div>
+<div class="listrow clickable" data-panel="panelLighting"><div><div class="listkey">灯光功能</div><div class="listdesc">远光控制、动态刹车灯、爆闪和转向氛围灯。</div></div><span class="chev">›</span></div>
+<div class="listrow clickable" data-panel="panelDoorHazard" id="doorHazardSettingsRow"><div><div class="listkey">开门警示灯扩展</div><div class="listdesc">所选车门打开时自动开启双闪。</div><div class="listdesc" id="ffDoorHzState">等待固件响应</div></div><div class="rowRight"><span class="expBadge" id="expDoorHzState">关闭</span><span class="chev">›</span></div></div>
 <div class="listrow clickable" data-panel="panelBatteryPreheat" id="batteryPreheatSettingsRow"><div><div class="listkey">充电前电池预热</div><div class="listdesc">低温充电前加热电池。</div></div><span class="chev">›</span></div>
 <div class="listrow"><div><div class="listkey">蓝牙按键</div><div class="listdesc" id="s3xyFeatureDesc">给蓝牙按键分配车辆操作。</div></div><label class="toggle"><input id="s3xyFeatureToggle" type="checkbox"/><span class="track"></span></label></div>
 </section>
@@ -876,14 +877,38 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <section class="panel" id="panelAbout"><div class="panelin"><div class="paneltop"><button aria-label="返回" class="backbtn">‹</button><div class="paneltitle">设置</div></div><div class="panelHero">关于</div><section class="card"><div class="body" style="padding:20px"><div class="sectiontitle">固件版本：</div><div id="aboutFirmwareVersion" style="font-size:28px;font-weight:750;margin-top:12px"></div><div class="sectiontitle" style="margin-top:24px">开发者：</div><div class="softNote" style="font-size:14px">LP_YL, XBmod, Frizull, 3dfx, SupXL, Baicyber</div><div class="sectiontitle">源代码：</div><a href="https://github.com/06066060606060/P4can-universal-unlock" target="_blank" rel="noopener noreferrer" style="display:block;margin-top:8px;overflow-wrap:anywhere;color:inherit">https://github.com/06066060606060/P4can-universal-unlock</a><div class="sectiontitle" style="margin-top:24px">项目 Discord：</div><a href="https://discord.gg/u8AvvVbJSm" target="_blank" rel="noopener noreferrer" style="display:block;margin-top:8px;overflow-wrap:anywhere;color:inherit">https://discord.gg/u8AvvVbJSm</a></div></section></div></section>
 <section class="panel" id="panelLighting"><div class="panelin">
 <div class="paneltop"><button aria-label="返回" class="backbtn">‹</button><div class="paneltitle">设置</div></div>
-<div class="panelHero">灯光控制</div>
-<div class="panelSub">远光灯需要车辆支持转向拨杆。请遵守当地灯光使用规定。</div>
+<div class="panelHero">灯光功能</div>
+<div class="panelSub">辅助驾驶远光、动态刹车灯、爆闪和转向氛围灯。爆闪仅限台架验证。</div>
 <section class="card">
-<div class="labControlRow"><div><div class="labControlTitle">辅助驾驶远光灯</div><div class="labControlSub">保留原厂车型和拨杆适配限制。</div></div><label class="toggle"><input aria-label="辅助驾驶远光灯" id="lightingAp" type="checkbox" disabled/><span class="track"></span></label></div>
-<div class="labControlRow"><div><div class="labControlTitle">动态刹车灯</div><div class="labControlSub">仅限 D 挡且车速高于 8 km/h。</div></div><select aria-label="动态刹车灯" class="selectArrow labSelect" id="lightingBrake" disabled><option value="0">关闭</option><option value="1">轻踩</option><option value="2">重踩</option></select></div>
+<div class="labControlRow"><div><div class="labControlTitle">辅助驾驶远光灯</div><div class="labControlSub">辅助驾驶时前推拨杆切换远光灯。</div></div><label class="toggle"><input aria-label="Manual high beam in Autopilot" id="lightingAp" type="checkbox" disabled/><span class="track"></span></label></div>
+<div class="labControlRow"><div><div class="labControlTitle">远光爆闪</div><div class="labControlSub">支持拨杆或无拨杆车型的方向盘远光按键。</div></div><label class="toggle"><input aria-label="High beam strobe" id="lightingHighStrobe" type="checkbox" disabled/><span class="track"></span></label></div>
+<div class="labControlRow"><div><div class="labControlTitle">远光触发方式</div><div class="labControlSub">三连按后再按一次停止。长按时松开停止，无拨杆车型长按超过 2.5 秒交还原车控制。</div></div><select aria-label="High beam trigger" class="selectArrow labSelect" id="lightingHighTrig" disabled><option value="0">三连按（默认）</option><option value="1">长按</option><option value="2">两者均可</option></select></div>
+<div class="labControlRow"><div><div class="labControlTitle">远光爆闪时长</div><div class="labControlSub">仅限制三连按触发的最长时间。</div></div><select aria-label="High beam strobe duration" class="selectArrow labSelect" id="lightingHighSec" disabled><option value="0">手动停止（不限时）</option><option value="2">2 s</option><option value="3">3 s</option><option value="4">4 s</option><option value="5">5 s</option><option value="6">6 s</option><option value="8">8 s</option><option value="10">10 s</option><option value="12">12 s</option><option value="15">15 s</option></select></div>
+<div class="labControlRow"><div><div class="labControlTitle">远光爆闪频率</div><div class="labControlSub">向左加快，向右减慢。</div></div><div class="labRangeWrap"><input aria-label="High beam strobe speed" class="labRange" id="lightingHighHalf" type="range" min="40" max="250" step="10" value="70" disabled/><div class="labRangeVal" id="lightingHighHalfVal">7.1 Hz</div></div></div>
+<div class="labControlRow"><div><div class="labControlTitle">远近光占比</div><div class="labControlSub">向左增加远光时间，向右增加近光时间。</div></div><div class="labRangeWrap"><input aria-label="High / low beam duty cycle" class="labRange" id="lightingHighShare" type="range" min="20" max="80" step="1" value="50" disabled/><div class="labRangeVal" id="lightingHighShareVal">远光 50% · 近光 50%</div></div></div>
+<div class="labControlRow"><div><div class="labControlTitle">后雾灯爆闪</div><div class="labControlSub">可选双击或传统手势。</div></div><label class="toggle"><input aria-label="Rear fog strobe" id="lightingRearFog" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">后雾灯触发方式</div><div class="labControlSub">再次双击左滚轮可停止。传统手势为按住右滚轮并向下滚动左滚轮，可能改变音量。</div></div><select aria-label="Rear fog trigger" class="selectArrow labSelect" id="lightingFogTrig" disabled><option value="1">双击左滚轮（默认）</option><option value="0">传统手势</option></select></div>
+<div class="labControlRow"><div><div class="labControlTitle">后雾灯爆闪时长</div><div class="labControlSub">闪烁次数随时长变化。</div></div><select aria-label="Rear fog strobe duration" class="selectArrow labSelect" id="lightingFogSec" disabled><option value="2">2 s</option><option value="3">3 s</option><option value="4">4 s</option><option value="5">5 s</option><option value="6">6 s</option><option value="8">8 s</option><option value="10">10 s</option><option value="12">12 s</option><option value="15">15 s</option></select></div>
+<div class="labControlRow"><div><div class="labControlTitle">动态刹车灯</div><div class="labControlSub">仅在前进挡且车速超过 8 km/h 时工作。</div></div><select aria-label="Dynamic brake light" class="selectArrow labSelect" id="lightingBrake" disabled><option value="0">关闭</option><option value="1">轻踩</option><option value="2">重踩</option></select></div>
+<div class="labControlRow"><div><div class="labControlTitle">转向联动氛围灯</div><div class="labControlSub">跟随转向灯单色呼吸或双色交替，结束后恢复原车颜色。需要收到原车颜色报文。</div></div><label class="toggle"><input aria-label="Turn-signal ambient flash" id="lightingAmbient" type="checkbox" disabled/><span class="track"></span></label></div>
+<div class="labControlRow"><div><div class="labControlTitle">氛围灯颜色</div><div class="labControlSub">开启后可选单色呼吸颜色或交替模式的第一种颜色。</div></div><div class="ambSwatches" id="lightingAmbientColors" role="radiogroup" aria-label="Flash colour"></div></div>
+<div class="labControlRow"><div><div class="labControlTitle">闪烁模式</div><div class="labControlSub">单色明暗变化或两种颜色交替。</div></div><select aria-label="Flash mode" class="selectArrow labSelect" id="lightingAmbientMode" disabled><option value="0">单色呼吸</option><option value="1">双色交替</option></select></div>
+<div class="labControlRow"><div><div class="labControlTitle">第二种颜色</div><div class="labControlSub">仅用于双色交替模式。</div></div><select aria-label="Alternate colour 2" class="selectArrow labSelect" id="lightingAmbientColor2" disabled><option value="0">原车当前颜色</option><option value="1">暖白</option><option value="2">蓝色</option><option value="3">紫色</option><option value="4">品红</option><option value="5">红色</option><option value="6">橙色</option><option value="7">薄荷绿</option></select></div>
+<div class="labControlRow"><div><div class="labControlTitle">呼吸最高亮度</div><div class="labControlSub">转向灯亮起时的亮度。</div></div><div class="labRangeWrap"><input aria-label="Breath peak brightness" class="labRange" id="lightingAmbientHi" type="range" min="32" max="255" step="1" value="255" disabled/><div class="labRangeVal" id="lightingAmbientHiVal">100%</div></div></div>
+<div class="labControlRow"><div><div class="labControlTitle">呼吸最低亮度</div><div class="labControlSub">设为 0 时完全熄灭。</div></div><div class="labRangeWrap"><input aria-label="Breath low brightness" class="labRange" id="lightingAmbientLo" type="range" min="0" max="128" step="1" value="0" disabled/><div class="labRangeVal" id="lightingAmbientLoVal">0%</div></div></div>
+<div class="labControlRow"><div><div class="labControlTitle">呼吸速度</div><div class="labControlSub">100% 表示跟随转向灯节奏。</div></div><div class="labRangeWrap"><input aria-label="Breath speed" class="labRange" id="lightingAmbientRate" type="range" min="20" max="200" step="10" value="100" disabled/><div class="labRangeVal" id="lightingAmbientRateVal">1.0×</div></div></div>
 </section>
-<div class="softNote" id="lightingStatus" role="status">Loading…</div>
+<div class="softNote" id="lightingStatus" role="status">加载中…</div>
 </div></section>
+<section class="panel" id="panelDoorHazard"><div class="panelin"><div class="paneltop"><button aria-label="返回" class="backbtn">‹</button><div class="paneltitle">设置</div></div><div class="panelHero">开门警示灯扩展</div><div class="panelSub">所选车门打开时自动开启双闪。</div>
+<section class="card"><div class="settingToggleRow"><div><div class="listkey">开门警示灯扩展</div><div class="listdesc">可分别选择四扇车门，手动操作双闪优先。</div></div><label class="toggle"><input id="doorHzEnabled" type="checkbox" disabled/><span class="track"></span></label></div>
+<div class="settingToggleRow"><div><div class="listkey">左前门</div><div class="listdesc">左前门状态</div></div><label class="toggle"><input id="doorHzFL" type="checkbox" disabled/><span class="track"></span></label></div>
+<div class="settingToggleRow"><div><div class="listkey">右前门</div><div class="listdesc">右前门状态</div></div><label class="toggle"><input id="doorHzFR" type="checkbox" disabled/><span class="track"></span></label></div>
+<div class="settingToggleRow"><div><div class="listkey">左后门</div><div class="listdesc">左后门状态</div></div><label class="toggle"><input id="doorHzRL" type="checkbox" disabled/><span class="track"></span></label></div>
+<div class="settingToggleRow"><div><div class="listkey">右后门</div><div class="listdesc">右后门状态</div></div><label class="toggle"><input id="doorHzRR" type="checkbox" disabled/><span class="track"></span></label></div>
+<div class="listrow" id="doorHzHoldRow"><div><div class="listkey">双闪持续时间</div><div class="listdesc" id="doorHzHoldDesc">关门后关闭</div></div><select aria-label="Opening door lights duration" class="selectArrow labSelect" id="doorHzHold" disabled><option value="0">关门后关闭</option><option value="2">2 秒</option><option value="5">5 秒</option><option value="10">10 秒</option><option value="30">30 秒</option><option value="forever">持续闪烁</option></select></div>
+<div class="body"><div class="r"><span class="rk2">车门 · 双闪状态</span><span id="doorHzOpen">—</span></div><div class="r"><span class="rk2">控制权 · 目标 · 尝试次数</span><span id="doorHzOwn">—</span></div><div class="r"><span class="rk2">0x3C2 模板 / 0x3F5 帧数</span><span id="doorHzTpl">—</span></div><div class="r"><span class="rk2">发送成功 / 失败 / 重试 / 跳过</span><span id="doorHzTx">—</span></div><div class="r"><span class="rk2">触发 / 手动接管</span><span id="doorHzCnt">—</span></div><div class="r"><span class="rk2">时长 / 剩余时间</span><span id="doorHzHoldState">—</span></div></div>
+<div class="softNote" style="color:var(--warn,#b7791f)">仅收到最新原车模板后才发送请求，并检查双闪状态。重试次数有限，手动操作双闪时立即交还控制权。</div>
+<div class="softNote">不接管已手动开启的双闪。持续闪烁模式设有 10 分钟安全超时。</div><div class="softNote" id="doorHazardStatus" role="status">加载中…</div></section></div></section>
 <section class="panel" id="panelSmartShift"><div class="panelin"><div class="paneltop"><button aria-label="返回" class="backbtn">‹</button><div class="paneltitle">设置</div></div><div class="panelHero">自动选择前进/倒车</div><div class="panelSub">实验功能；必须踩住刹车才能使用。</div><section class="card"><div class="labControlRow"><div><div class="labControlTitle">自动选择前进/倒车</div><div class="labControlSub">踩住刹车后，允许设备帮你选择前进或倒车。</div></div><label class="toggle"><input id="autoShift_enabled" aria-label="自动换挡" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">必须系安全带</div><div class="labControlSub">没检测到安全带时，不执行换挡。</div></div><label class="toggle"><input id="autoShift_requireSeatbelt" aria-label="必须系安全带" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">换挡前转方向盘确认</div><div class="labControlSub">没有检测到障碍物时才允许换挡。</div></div><label class="toggle"><input id="autoShift_steeringFallback" aria-label="换挡前转方向盘确认" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">转方向盘选择前进/倒车</div><div class="labControlSub">踩住刹车，再转动方向盘选择前进或倒车。</div></div><label class="toggle"><input id="autoShift_parkSteeringFallback" aria-label="转方向盘选择前进/倒车" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">有障碍物时必须转方向盘确认</div><div class="labControlSub">检测到障碍物时，必须转动方向盘确认。</div></div><label class="toggle"><input id="autoShift_requireSteering" aria-label="有障碍物时必须转方向盘确认" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div class="labControlTitle">协议</div><select class="selectArrow labSelect" id="autoShift_protocol" aria-label="Shifting protocol" disabled><option value="AUTO">自动</option><option value="V12">V12 · 0x229</option><option value="V13V14">V13/V14 · 0x678</option></select></div><div class="labControlRow"><div class="labControlTitle">车速信号来源</div><select class="selectArrow labSelect" id="autoShift_speedBus" aria-label="车速信号来源" disabled><option value="0">车身</option><option value="1">底盘</option><option value="2">PARTY</option></select></div><div class="body" style="padding:18px"><div class="fieldgrid"><div class="field"><label for="autoShift_maxKph">最高允许换挡速度（km/h）</label><input id="autoShift_maxKph" type="number" min="0" max="8" step="1" value="8" disabled/></div><div class="field"><label for="autoShift_hardCutKph">强制停止阈值（km/h）</label><input id="autoShift_hardCutKph" type="number" min="1" max="30" step="1" value="10" disabled/></div><div class="field"><label for="autoShift_cooldownMs">两次换挡最短间隔（毫秒）</label><input id="autoShift_cooldownMs" type="number" min="0" max="10000" step="1" value="200" disabled/></div><div class="field"><label for="autoShift_obstacleCm">障碍物判断距离（厘米）</label><input id="autoShift_obstacleCm" type="number" min="1" max="499" step="1" value="60" disabled/></div><div class="field"><label for="autoShift_pDeg">从 P 挡选择挡位的转向角（°）</label><input id="autoShift_pDeg" type="number" min="1" max="720" step="1" value="15" disabled/></div><div class="field"><label for="autoShift_drDeg">确认换挡的转向角（°）</label><input id="autoShift_drDeg" type="number" min="1" max="720" step="1" value="30" disabled/></div><div class="field"><label for="autoShift_obstacleDeg">有障碍物时的确认转向角（°）</label><input id="autoShift_obstacleDeg" type="number" min="1" max="720" step="1" value="30" disabled/></div></div></div><div class="body"><div class="r"><span>执行状态</span><span id="autoShiftState">—</span></div><div class="r"><span>目标 / 来源</span><span id="autoShiftCandidate">—</span></div><div class="r"><span>门控 / 原因</span><span id="autoShiftReason">—</span></div><div class="r"><span>请求 / 已确认 / 失败</span><span id="autoShiftCounts">—</span></div><div class="r"><span>请求模板 V12 / V13–14</span><span id="autoShiftTemplates">—</span></div></div><div class="softNote">每次请求都必须重新踩下制动踏板。不支持的路由和过期输入会阻止执行。转方向盘选择前进/倒车仅针对 Model Y 旧款进行校准。</div><div class="softNote">kl79613 提供的源代码</div></section></div></section>
 <section class="panel" id="panelBatteryPreheat"><div class="panelin"><div class="paneltop"><button aria-label="返回" class="backbtn">‹</button><div class="paneltitle">设置</div></div>
 <div class="panelHero">充电前电池预热</div><div class="panelSub">低温充电前加热电池。</div>
@@ -1155,32 +1180,140 @@ async function updateSmartShift(key){if(smartShiftBusy||!smartShiftSaved)return;
  smartShiftBusy=true;smartShiftGeneration++;renderSmartShift(smartShiftSaved);try{smartShiftSaved=await featurePostJson('/api/smartshift/update?'+new URLSearchParams({[key]:value}));}catch(e){try{smartShiftSaved=await jget('/api/smartshift/stats')}catch(x){smartShiftSaved=null}}finally{autoShiftEditing.delete(key);smartShiftBusy=false;smartShiftGeneration++;renderSmartShift(smartShiftSaved);}}
  ensureSmartShiftExtras();for(const key of autoShiftKeys){$('autoShift_'+key).onchange=()=>updateSmartShift(key);if(autoShiftNumbers[key])$('autoShift_'+key).oninput=()=>autoShiftEditing.add(key);}
 let lightingSaved=null,lightingBusy=false,lightingGeneration=0;
+window.lightingHalfDirty=false;window.lightingShareDirty=false;
+window.ambientHiDirty=false;window.ambientLoDirty=false;window.ambientRateDirty=false;
+function lightingSetValue(id,value){const e=$(id);if(e&&value!==undefined&&value!==null)e.value=String(value);return e;}
+function lightingSetDisabled(id,disabled){const e=$(id);if(e)e.disabled=!!disabled;}
 function renderLighting(s){
-  const ap=$('lightingAp'),br=$('lightingBrake');
-  ap.checked=!!s?.apForcedHighBeam;
-  ap.disabled=lightingBusy||!s?.stalkSupported;
-  br.value=String(s?.dynamicBrakeMode??0);
-  br.disabled=lightingBusy||!s;
-  $('lightingStatus').textContent=lightingBusy?'保存中…':!s?'控制器不可用':
-    (s.stalkSupported?'':'当前车型不支持拨杆远光灯 · ')+
-    '发送成功 '+(s.txOk??0)+' · 失败 '+(s.txFail??0);
+  const ready=!!s, busy=lightingBusy, highReady=ready&&s.highStrobeSupported!==false;
+  const ap=$("lightingAp"), hs=$("lightingHighStrobe"), rf=$("lightingRearFog"), br=$("lightingBrake");
+  if(ap){ap.checked=!!s?.apForcedHighBeam;ap.disabled=busy||!ready||!s.stalkSupported;}
+  if(hs){hs.checked=!!s?.highBeamStrobe;hs.disabled=busy||!highReady;}
+  if(rf){rf.checked=!!s?.rearFogStrobe;rf.disabled=busy||!ready;}
+  if(br){br.value=String(s?.dynamicBrakeMode??0);br.disabled=busy||!ready;}
+  lightingSetValue('lightingHighTrig',s?.highTrig??0);
+  lightingSetValue('lightingHighSec',s?.highSec??6);
+  lightingSetValue('lightingFogTrig',s?.fogTrig??1);
+  lightingSetValue('lightingFogSec',s?.fogSec??6);
+  ['lightingHighTrig','lightingHighSec','lightingHighHalf','lightingHighShare'].forEach(id=>lightingSetDisabled(id,busy||!highReady));
+  ['lightingFogTrig','lightingFogSec'].forEach(id=>lightingSetDisabled(id,busy||!ready));
+  const half=window.lightingHalfDirty?$("lightingHighHalf"):lightingSetValue('lightingHighHalf',s?.highHalf??70);
+  const halfValue=Number(half?.value??70);
+  const halfLabel=$("lightingHighHalfVal");
+  if(halfLabel)halfLabel.textContent=(1000/(2*Math.max(40,halfValue||70))).toFixed(1)+' Hz';
+  const share=Number(s?.highShare);
+  const shareReady=ready&&Number.isFinite(share)&&share>=20&&share<=80;
+  const shareInput=$("lightingHighShare");
+  if(shareInput&&!window.lightingShareDirty&&shareReady)shareInput.value=String(100-share);
+  lightingSetDisabled('lightingHighShare',busy||!highReady||!shareReady);
+  const near=Math.max(20,Math.min(80,Number(shareInput?.value)||50)), high=100-near;
+  const shareLabel=$("lightingHighShareVal");
+  if(shareLabel)shareLabel.textContent=shareReady?'远光 '+high+'% · 近光 '+near+'%':'n/a';
+  const amb=$("lightingAmbient");
+  if(amb){amb.checked=!!s?.ambientBlink;amb.disabled=busy||!ready;}
+  lightingSetValue('lightingAmbientMode',s?.ambientMode??0);
+  lightingSetValue('lightingAmbientColor2',s?.ambientColor2??0);
+  ['lightingAmbientMode','lightingAmbientColor2'].forEach(id=>lightingSetDisabled(id,busy||!ready||!s?.ambientBlink));
+  const ahi=window.ambientHiDirty?$("lightingAmbientHi"):lightingSetValue('lightingAmbientHi',s?.ambientHi??255);
+  const alo=window.ambientLoDirty?$("lightingAmbientLo"):lightingSetValue('lightingAmbientLo',s?.ambientLo??0);
+  const arate=window.ambientRateDirty?$("lightingAmbientRate"):lightingSetValue('lightingAmbientRate',s?.ambientRate??100);
+  const ambDisabled=busy||!ready||!s?.ambientBlink;
+  ['lightingAmbientHi','lightingAmbientLo','lightingAmbientRate'].forEach(id=>lightingSetDisabled(id,ambDisabled));
+  const ahiLabel=$("lightingAmbientHiVal"),aloLabel=$("lightingAmbientLoVal"),arateLabel=$("lightingAmbientRateVal");
+  if(ahiLabel)ahiLabel.textContent=Math.round(Number(ahi?.value??255)/255*100)+'%';
+  if(aloLabel)aloLabel.textContent=Math.round(Number(alo?.value??0)/255*100)+'%';
+  if(arateLabel){const v=Number(arate?.value??100);arateLabel.textContent=(v/100).toFixed(1)+'×';}
+  const sw=$("lightingAmbientColors");
+  if(sw){
+    const preset=Number(s?.ambientPreset??5);window.lightingAmbientPreset=preset;
+    const canPick=!!(ready&&s.ambientBlink&&s.ambientTemplate&&!busy);
+    Array.from(sw.children).forEach((button,index)=>{button.setAttribute('aria-checked',String(index+1)===String(preset)?'true':'false');button.disabled=!canPick;});
+  }
+  const status=$("lightingStatus");
+  if(!status)return;
+  if(!ready){status.textContent=busy?'保存中…':'控制器不可用';return;}
+  const parts=[];
+  if(s.strobeRunning)parts.push('爆闪中（再次按下停止）');
+  if(s.apRunning)parts.push('辅助驾驶远光');
+  if(s.fogRunning)parts.push('后雾灯 '+(s.fogEdge??0)+'/'+((s.fogSec??6)*10));
+  const trigger=['三连按','长按','三连按或长按'][Number(s.highTrig??0)]||'三连按';
+  parts.push('远光 '+trigger);
+  if(Number(s.highTrig??0)!==1)parts.push('远光 '+(Number(s.highSec??6)===0?'手动':String(s.highSec??6)+'s'));
+  parts.push('后雾灯 '+String(s.fogSec??6)+'s');
+  if(s.highSource)parts.push('来源 '+s.highSource);
+  if(s.ambientBlink)parts.push('氛围灯 '+(s.ambientActive?'闪烁中':'待机'));
+  parts.push('TX '+String(s.txOk??0)+(s.txFail?' / 失败 '+s.txFail:''));
+  status.textContent=parts.join(' · ');
 }
 async function fetchLighting(){
   const g=lightingGeneration;
-  try{
-    const s=await jget('/api/lighting/stats');
-    if(!lightingBusy&&g===lightingGeneration)renderLighting(lightingSaved=s);
-  }catch{if(!lightingBusy&&g===lightingGeneration)renderLighting(lightingSaved=null)}
+  try{const s=await jget('/api/lighting/stats');if(lightingBusy||g!==lightingGeneration)return;lightingSaved=s;renderLighting(s);}
+  catch(e){if(lightingBusy||g!==lightingGeneration)return;lightingSaved=null;renderLighting(null);}
 }
-async function updateLighting(key,value){
+async function updateLighting(key){
   if(lightingBusy||!lightingSaved)return;
+  const map={apForcedHighBeam:'lightingAp',highBeamStrobe:'lightingHighStrobe',rearFogStrobe:'lightingRearFog',ambientBlink:'lightingAmbient'};
+  let value;
+  if(key==='highShare'){const e=$("lightingHighShare");value=String(100-(e&&e.value!==''?Number(e.value):50));}
+  else if(key==='ambientPreset')value=String(window.lightingAmbientPreset||5);
+  else{const id={highTrig:'lightingHighTrig',highSec:'lightingHighSec',fogTrig:'lightingFogTrig',fogSec:'lightingFogSec',highHalf:'lightingHighHalf',ambientHi:'lightingAmbientHi',ambientLo:'lightingAmbientLo',ambientRate:'lightingAmbientRate',ambientMode:'lightingAmbientMode',ambientColor2:'lightingAmbientColor2'}[key]||map[key]||'lightingBrake';const e=$(id);value=e?.type==='checkbox'?(e.checked?'1':'0'):(e?.value??'0');}
   lightingBusy=true;lightingGeneration++;renderLighting(lightingSaved);
-  try{lightingSaved=await featurePostJson('/api/lighting/update?'+new URLSearchParams([[key,value]]))}
-  catch{lightingSaved=null}
-  finally{lightingBusy=false;lightingGeneration++;renderLighting(lightingSaved)}
+  const status=$("lightingStatus");
+  try{lightingSaved=await featurePostJson('/api/lighting/update?'+new URLSearchParams([[key,value]]));if(status)status.textContent='已保存';}
+  catch(e){try{lightingSaved=await jget('/api/lighting/stats');}catch(x){lightingSaved=null;}if(status)status.textContent='更新失败';}
+  finally{lightingBusy=false;lightingGeneration++;window.lightingHalfDirty=false;window.lightingShareDirty=false;window.ambientHiDirty=false;window.ambientLoDirty=false;window.ambientRateDirty=false;renderLighting(lightingSaved);}
 }
-$('lightingAp').onchange=e=>updateLighting('apForcedHighBeam',e.target.checked?'1':'0');
-$('lightingBrake').onchange=e=>updateLighting('dynamicBrakeMode',e.target.value);
+window.fetchLighting=fetchLighting;window.updateLighting=updateLighting;window.lightingAmbientPreset=5;
+window.setAmbientPreset=function(preset){if(lightingBusy||!lightingSaved)return;window.lightingAmbientPreset=preset;updateLighting('ambientPreset');};
+[['lightingHighStrobe','highBeamStrobe'],['lightingRearFog','rearFogStrobe'],['lightingAp','apForcedHighBeam'],['lightingBrake','dynamicBrakeMode'],['lightingHighTrig','highTrig'],['lightingHighSec','highSec'],['lightingFogTrig','fogTrig'],['lightingFogSec','fogSec'],['lightingAmbient','ambientBlink'],['lightingAmbientMode','ambientMode'],['lightingAmbientColor2','ambientColor2']].forEach(([id,key])=>{const e=$(id);if(e)e.onchange=()=>updateLighting(key);});
+[['lightingHighHalf','highHalf','lightingHalfDirty'],['lightingHighShare','highShare','lightingShareDirty'],['lightingAmbientHi','ambientHi','ambientHiDirty'],['lightingAmbientLo','ambientLo','ambientLoDirty'],['lightingAmbientRate','ambientRate','ambientRateDirty']].forEach(([id,key,dirty])=>{const e=$(id);if(!e)return;e.oninput=()=>{window[dirty]=true;renderLighting(lightingSaved);};e.onchange=()=>updateLighting(key);});
+const lightingSwatches=$("lightingAmbientColors");
+if(lightingSwatches&&!lightingSwatches.dataset.ready){
+  lightingSwatches.dataset.ready='1';
+  [[255,255,255,'warm white'],[0,43,255,'blue'],[143,57,255,'purple'],[255,53,195,'magenta'],[255,0,0,'red'],[255,164,0,'orange'],[84,255,160,'mint']].forEach((color,index)=>{const b=document.createElement('button');b.type='button';b.className='ambSwatch';b.setAttribute('role','radio');b.setAttribute('aria-checked','false');b.setAttribute('aria-label',color[3]);b.style.background='rgb('+color[0]+','+color[1]+','+color[2]+')';b.style.color='rgb('+color[0]+','+color[1]+','+color[2]+')';b.onclick=()=>window.setAmbientPreset(index+1);lightingSwatches.appendChild(b);});
+}
+if($("lightingAp"))fetchLighting();
+
+
+let doorHazardSaved=null,doorHazardBusy=false,doorHazardDoors=15;
+function renderDoorHazard(s){
+  const ready=!!s, disabled=doorHazardBusy||!ready;
+  const enabled=$("doorHzEnabled");
+  if(enabled){enabled.checked=!!s?.enabled;enabled.disabled=disabled;}
+  doorHazardDoors=Number(s?.doors??doorHazardDoors)&15;
+  [['doorHzFL',1],['doorHzFR',2],['doorHzRL',4],['doorHzRR',8]].forEach(([id,mask])=>{const e=$(id);if(e){e.checked=(doorHazardDoors&mask)!==0;e.disabled=disabled;}});
+  const hold=$("doorHzHold");
+  if(hold){hold.value=s?.holdForever?'forever':String(s?.holdSec??0);hold.disabled=disabled;}
+  const desc=$("doorHzHoldDesc");
+  if(desc)desc.textContent=!s?'等待固件响应':s.holdForever?'持续闪烁，手动停止或 10 分钟后自动关闭':Number(s.holdSec||0)>0?String(s.holdSec)+' 秒后自动关闭，无需关门':'关门后关闭';
+  const open=$("doorHzOpen");if(open)open.textContent=!s?'—':(s.anyOpen?'车门开启':'车门已关闭')+' · '+(s.hazardOn?'双闪开启':'双闪关闭')+(s.lightFresh?'':' · 等待 0x3F5');
+  const own=$("doorHzOwn");if(own)own.textContent=!s?'—':(s.owned?'已接管':'未接管')+' · 目标 '+(s.expectOn?'开':'关')+' · 尝试 '+(s.tries||0);
+  const tpl=$("doorHzTpl");if(tpl)tpl.textContent=!s?'—':(s.tplSeen?'模板 '+(s.tplAgeMs||0)+' ms':'无模板')+' · 0x3F5 '+(s.rx3F5||0)+' 帧';
+  const tx=$("doorHzTx");if(tx)tx.textContent=!s?'—':[s.txOk||0,s.txFail||0,s.retries||0,s.skips||0].join(' / ');
+  const cnt=$("doorHzCnt");if(cnt)cnt.textContent=!s?'—':[(s.triggers||0),(s.userBlocks||0)].join(' / ');
+  const holdState=$("doorHzHoldState");if(holdState){const label=!s?'—':s.holdForever?'持续闪烁':Number(s.holdSec||0)>0?String(s.holdSec)+' 秒后关闭':'关门后关闭';const remain=Math.ceil(Number(s?.holdRemainMs||0)/1000);holdState.textContent=label+(s?.owned?(remain>0?' · '+remain+' 秒剩余':' · 时间已到'):'');}
+  const row=$("ffDoorHzState");if(row)row.textContent=!s?'等待固件响应':s.enabled?'已开启 · 车门 0x'+doorHazardDoors.toString(16).toUpperCase()+(s.hazardOn?' · 双闪开启':''):'已关闭';
+  const badge=$("expDoorHzState");if(badge)badge.textContent=s?.enabled?'开':'关';
+  const status=$("doorHazardStatus");if(status)status.textContent=!s?(doorHazardBusy?'保存中…':'控制器不可用'):s.enabled?'就绪，驾驶员操作优先':'已关闭';
+}
+async function fetchDoorHazard(){
+  if(doorHazardBusy)return;
+  try{const s=await jget('/api/door-hazard/stats');doorHazardSaved=s;renderDoorHazard(s);}
+  catch(e){doorHazardSaved=null;renderDoorHazard(null);}
+}
+async function setDoorHazard(query){
+  if(doorHazardBusy||!doorHazardSaved)return;
+  doorHazardBusy=true;renderDoorHazard(doorHazardSaved);
+  try{await featurePostJson('/api/door-hazard/update?'+query);}
+  catch(e){const status=$("doorHazardStatus");if(status)status.textContent='更新失败';}
+  finally{doorHazardBusy=false;await fetchDoorHazard();}
+}
+window.fetchDoorHazard=fetchDoorHazard;
+const doorHzHoldEl=$("doorHzHold");if(doorHzHoldEl)doorHzHoldEl.onchange=()=>setDoorHazard('hold='+encodeURIComponent(doorHzHoldEl.value));
+const doorHzEnabledEl=$("doorHzEnabled");if(doorHzEnabledEl)doorHzEnabledEl.onchange=()=>setDoorHazard('enabled='+(doorHzEnabledEl.checked?'1':'0'));
+[['doorHzFL',1],['doorHzFR',2],['doorHzRL',4],['doorHzRR',8]].forEach(([id,mask])=>{const e=$(id);if(e)e.onchange=()=>{doorHazardDoors=e.checked?(doorHazardDoors|mask):(doorHazardDoors&~mask);setDoorHazard('doors='+doorHazardDoors);};});
+if($("doorHzEnabled"))fetchDoorHazard();
+
 let serviceSettingsSaved=null,serviceSettingsBusy=false,serviceSettingsGeneration=0;
 function renderServiceSettings(s){$('serviceEnter').disabled=serviceSettingsBusy||!s?.canEnter;}
 async function fetchServiceSettings(){const g=serviceSettingsGeneration;try{const s=await jget('/api/service-mode/stats');if(serviceSettingsBusy||g!==serviceSettingsGeneration)return;serviceSettingsSaved=s;renderServiceSettings(s);if($('serviceSettingsStatus').textContent==='Loading…')$('serviceSettingsStatus').textContent='Ready';}catch(e){if(serviceSettingsBusy||g!==serviceSettingsGeneration)return;serviceSettingsSaved=null;renderServiceSettings(null);$('serviceSettingsStatus').textContent='控制器不可用';}}
@@ -1977,6 +2110,7 @@ function pollTick(force=false){
   else if(['panelDevice','panelDeviceDiag','panelPair'].includes(p))pollDue('s3',800,fetchS3,now,force);
   else if(p==='panelAbout')pollDue('about',3000,fetchAbout,now,force);
   else if(p==='panelLighting')pollDue('lighting',800,fetchLighting,now,force);
+  else if(p==='panelDoorHazard')pollDue('doorHazard',1000,fetchDoorHazard,now,force);
   else if(p==='panelSmartShift')pollDue('smartShift',1000,fetchSmartShift,now,force);
   else if(p==='panelBatteryPreheat')pollDue('preheat',1500,fetchPreheat,now,force);
   else if(p==='panelServiceMode')pollDue('serviceSettings',800,fetchServiceSettings,now,force);
