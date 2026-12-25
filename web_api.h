@@ -5534,6 +5534,11 @@ static void httpUlcStats() {
 }
 
 static void httpUlcUpdate() {
+  // Reject the whole request before writing any of the shared ULC settings.
+  if (!editionAllowsApOnly() && (server.hasArg("confirm") || server.hasArg("timing"))) {
+    httpEditionDenied();
+    return;
+  }
   FeatureConfigMigrationPure before = featureConfigRuntimeSnapshot();
   FeatureConfigMigrationPure next = before;
   bool any = false;

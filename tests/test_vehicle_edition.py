@@ -36,6 +36,15 @@ source += profile.replace('#pragma once','')
 source += re.search(r'enum S3xyAction .*?\n};', ble, re.S)[0]+'\n'
 source += re.search(r'static bool s3xyActionSupportedForCurrentProfile.*?\n}',ble,re.S)[0]
 source += r'''
+struct MockServer {
+ bool confirm=false,timing=false;
+ bool hasArg(const char* key){return strcmp(key,"confirm")==0?confirm:timing;}
+} server;
+bool denied=false;
+void httpEditionDenied(){denied=true;}
+'''
+source += read('web_api.h').split('static void httpUlcUpdate() {',1)[1].split('FeatureConfigMigrationPure before',1)[0].join(['void checkUlcAccess(){','}'])
+source += r'''
 bool boot(){
  vehicleEdition=VehicleEdition::Unset;
  vehicleProfileSetupMode=true;
@@ -59,6 +68,12 @@ int main(){
      bool allow=e!=E::FSD;
      assert(editionAllowsExtras()==allow);
      assert(editionAllowsApOnly()==(e==E::AP));
+     assert(activeProfileUlcNoConfirmSupported()==(e==E::AP&&vehicleProfileUlcNoConfirmSupported(model,topology)));
+     for(int mask=0;mask<4;mask++){
+       denied=false;server.confirm=mask&1;server.timing=mask&2;
+       checkUlcAccess();
+       assert(denied==(e!=E::AP&&mask!=0));
+     }
      for(auto a:{15,16})assert(s3xyActionSupportedForCurrentProfile(a)==
          (e==E::AP&&activeTurnSignalVariant==TURN_SIGNAL_STALK));
      assert(activeProfileAdvancedEapSupported()==(allow&&vehicleProfileAdvancedEapSupported(model,topology)));

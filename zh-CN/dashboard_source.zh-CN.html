@@ -716,7 +716,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 .editionChoices small{font-size:11px;line-height:1.3;margin-top:5px}
 .editionChoices button[aria-pressed=true]{background:#225ac5;color:white;border-color:#225ac5}
 #editionLabel{font-size:13px;font-weight:650;margin-top:4px}
-html:not([data-ap-only="yes"]) :is(#serviceModeSettingsCard,[data-panel="panelServiceMode"],#panelServiceMode,[data-panel="panelAutoLaneChange"],#panelAutoLaneChange){display:none!important}
+html:not([data-ap-only="yes"]) :is(#labUlcNoConfirmRow,#panelUlc .softNote,#serviceModeSettingsCard,[data-panel="panelServiceMode"],#panelServiceMode,[data-panel="panelAutoLaneChange"],#panelAutoLaneChange){display:none!important}
 html:not([data-extras="yes"]) #homeQuickStrip{grid-template-columns:1fr!important}
 html:not([data-extras="yes"]) :is([data-panel="panelBlink"],[data-panel="panelSummon"],[data-panel="panelTlssc"],[data-panel="panelAutoLaneChange"],[data-panel="panelApDriveProfile"],[data-panel="panelR79"],[data-panel="panelUlc"],[data-panel="panelSummonRange"],[data-panel="panelServiceMode"],#panelBlink,#panelSummon,#panelTlssc,#panelAutoLaneChange,#panelApDriveProfile,#panelR79,#panelUlc,#panelSummonRange,#panelServiceMode,#driverMonitoringRow,#serviceModeSettingsCard,#homeBlinkMetric,#blinkQuickTile,#alcQuickTile,.homeR79Card,#editionTlsscQuick){display:none!important}
 </style>
@@ -1682,7 +1682,7 @@ function renderBlinkTx(s){const sel=$('blinkTxMode');if(sel&&document.activeElem
 // END BLINK DELAY EDIT
 async function fetchBlink(prefetched=null,epoch=blinkDelayEdit.epoch){try{const s=prefetched||await jget('/api/blinkA/stats');if(epoch!==blinkDelayEdit.epoch||blinkDelayEdit.saving)return;lastBlink=s;const noaSession=blinkerNoaSessionName(s),ap=renderApPresentation(s.dasState,s.dasStateValid);syncChecks(['blinkToggle','blinkToggle2'],s.enabled);const sub=ap.state==='AUTOSTEER'?'等待 NOA':'仅 NOA · '+(Number(s.delayMs)/1000).toFixed(1)+' s';$('blinkSub').textContent=sub;$('setBlinkDesc').textContent="NOA 自动变道时自动开启转向灯。";renderHomeBlinkerState(s);$('blinkPanelState').textContent=!s.enabled?'已关闭':s.cancelPaused?'取消暂停':noaSession==='READY'?'已就绪':noaSession==='STABILIZATION'?'正在确认':noaSession==='EXIT_WAIT'?'等待退出 NOA':'待机';if(!blinkDelayEdit.dirty&&document.activeElement!==$('blinkDelay'))$('blinkDelay').value=(Number(s.delayMs)/1000).toFixed(1);const noaInput=$('blinkNoaStabilization'),pauseInput=$('blinkCancelPause');if(!blinkTimingDirty&&!blinkTimingSaving){if(noaInput&&document.activeElement!==noaInput)noaInput.value=String(s.noaStabilizationSeconds??10);if(pauseInput&&document.activeElement!==pauseInput)pauseInput.value=String(s.cancelPauseSeconds??20)}renderBlinkDelayEdit();renderBlinkTimingEdit();renderBlinkTx(s);$('blinkGate').textContent=!s.dasStateValid?'AP UNKNOWN':s.cancelPaused?'PAUSED':noaSession==='READY'?'NOA · READY':noaSession==='STABILIZATION'?'STABILIZATION':noaSession==='EXIT_WAIT'?'NOA · EXIT WAIT':'BLOCKED';$('blinkNoaState').textContent=noaSession==='READY'?'READY':noaSession==='STABILIZATION'?('STABILIZATION · '+fmtMs(s.noaStabilizationRemainingMs)):noaSession==='EXIT_WAIT'?('EXIT WAIT · '+fmtMs(s.noaExitRemainingMs)):'NOA INACTIVE';$('blinkPauseState').textContent=s.cancelPaused?('PAUSED · '+fmtMs(s.cancelPauseRemainingMs)):'READY · '+(s.cancelPauseSeconds??20)+' 秒已设置';$('blinkArmed').textContent=!s.autoArmed?'IDLE':s.autoWaitingEligibility?'WAITING FOR LANE':'DELAY';$('blinkRemain').textContent=!s.autoArmed?'—':Number(s.autoRemainMs)>0?(s.autoRemainMs+' 毫秒延迟'):(s.autoRetryInMs+' 毫秒后重试');$('blinkBehavior').textContent=s.behaviorType+' · 次重试 '+(s.autoRetryCount||0);const an=Number(s.alcState);$('blinkAlc').textContent=s.alcValid?(an+' · '+(ALC[an]||'UNKNOWN')):'—';const ag=s.autoArmed?s.pendingAlcAllowed:s.alcDirectionAllowed;$('blinkAlcGate').textContent=ag?'ALLOW':s.autoWaitingEligibility?'WAIT · RETRY':'BLOCK';$('blinkAlcGate').className=ag?'good':s.autoWaitingEligibility?'warn':'';$('blinkVisualFresh').textContent=s.visualFresh?('FRESH · '+s.visualAgeMs+' ms'):('STALE · '+s.visualAgeMs+' ms');$('blinkTurn').textContent=TURN[s.activeTurn]??s.activeTurn;$('blinkCk').textContent=!s.seen249?'—':(s.cksumSelfTest?'OK':'MISMATCH');$('blinkRaw').textContent=s.realRaw||'—';$('blink24a').textContent=s.visualDebugRx??0}catch(e){}}
 async function fetchLab(prefetched=null){try{const s=prefetched||await jget('/api/ulc/stats');
-  const noConfirmSupported=!!s.stalkConfirmSupported,noConfirmEnabled=noConfirmSupported&&!!s.stalkConfirmEnabled,noConfirmGate=!!s.stalkConfirmGateOpen,noConfirmTiming=Number(s.stalkConfirmTimingMode)===1?1:0;
+  const noConfirmSupported=apOnlyAvailable()&&!!s.stalkConfirmSupported,noConfirmEnabled=noConfirmSupported&&!!s.stalkConfirmEnabled,noConfirmGate=!!s.stalkConfirmGateOpen,noConfirmTiming=Number(s.stalkConfirmTimingMode)===1?1:0;
   if($('labUlcNoConfirmRow'))$('labUlcNoConfirmRow').classList.toggle('hiddenByProfile',!noConfirmSupported);
   if($('labUlcNoConfirmToggle')){$('labUlcNoConfirmToggle').checked=noConfirmEnabled;$('labUlcNoConfirmToggle').disabled=!noConfirmSupported}
   if($('labUlcNoConfirmPreApToggle')){$('labUlcNoConfirmPreApToggle').checked=noConfirmTiming===1;$('labUlcNoConfirmPreApToggle').disabled=!noConfirmSupported}
@@ -1718,7 +1718,7 @@ async function fetchLab(prefetched=null){try{const s=prefetched||await jget('/ap
   const alcOn=Number(s.alcMode)===2;
   syncChecks(['alcQuickToggle','alcSettingsToggle'],alcOn);
   $('alcQuickSub').textContent=alcOn?'ON':'OFF · STOCK';
-  $('setAlcDesc').textContent="设置变道确认、非高速自动变道和盲点检查。";
+  $('setAlcDesc').textContent=apOnlyAvailable()?"设置变道确认、非高速自动变道和盲点检查。":"设置非高速自动变道和盲点检查。";
   if($('labUlcBlind'))$('labUlcBlind').value=Number(s.ulcBlindMode)===255?'stock':String(s.ulcBlindMode);
   const blindGateText=policyGate?'OPEN · AP':'BLOCKED',blindGateClass=policyGate?'good':'';
   if($('labUlcGate')){$('labUlcGate').textContent=blindGateText;$('labUlcGate').className='labValueV '+blindGateClass}
@@ -2282,7 +2282,7 @@ function renderSettingsLite(s){
   $('sysFw').textContent='P4-CAN Universal '+(sys.fwVersion||'—');$('profileVersion').textContent='P4-CAN · '+(sys.fwVersion||'—');
   $('setBlinkDesc').textContent="NOA 自动变道时自动开启转向灯。";
   $('setSumDesc').textContent="View the current Summon session and status.";
-  const alcOn=Number(lab.alcMode)===2;syncChecks(['alcSettingsToggle'],alcOn);$('setAlcDesc').textContent="设置变道确认、非高速自动变道和盲点检查。";
+  const alcOn=Number(lab.alcMode)===2;syncChecks(['alcSettingsToggle'],alcOn);$('setAlcDesc').textContent=apOnlyAvailable()?"设置变道确认、非高速自动变道和盲点检查。":"设置非高速自动变道和盲点检查。";
   const btOn=!!sx.bluetoothEnabled;$('wirelessDesc').textContent=(btOn?'蓝牙已开启':'蓝牙已关闭')+' · 自动连接 '+(sx.autoEnabled?'ON':'OFF');
 }
 let homeSlowLast=0;
@@ -2751,7 +2751,7 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
   };
   function setupUpdate(){
     for(const b of editionChoices)b.setAttribute('aria-pressed',String(b.dataset.edition===pendingEdition));
-    q('editionHint').textContent=pendingEdition==='FSD'?'FSD 隐藏重复的 EAP、变道、红绿灯辅助和召唤扩展。':pendingEdition==='EAP'?'EAP 隐藏完整版开启、恢复、防重启及基础 AP 打灯变道。':pendingEdition?'沿用上游可用选项和历史设置，仍受车型及接线限制。':'请选择辅助驾驶版本';
+    q('editionHint').textContent=pendingEdition==='FSD'?'FSD 隐藏重复的 EAP、变道、红绿灯辅助和召唤扩展。':pendingEdition==='EAP'?'EAP 隐藏完整版开启、恢复、防重启、基础 AP 打灯变道及变道确认设置。':pendingEdition?'沿用上游可用选项和历史设置，仍受车型及接线限制。':'请选择辅助驾驶版本';
 
     choices.forEach(b=>b.classList.toggle('selected',KEY_TO_ID[b.dataset.vehicle]===pendingProfile));
     topologyChoices.forEach(b=>b.classList.toggle('selected',TOPOLOGY_KEY_TO_ID[b.dataset.topology]===pendingTopology));
@@ -2783,6 +2783,11 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
     const allowed=s.editionExtras===true&&['AP','EAP'].includes(s.edition);
     document.documentElement.dataset.extras=allowed?'yes':'no';
     document.documentElement.dataset.apOnly=allowed&&s.edition==='AP'&&s.editionApOnly===true?'yes':'no';
+    q('labUlcNoConfirmRow').inert=!apOnlyAvailable();
+    if(!apOnlyAvailable()){
+      q('setAlcDesc').textContent='设置非高速自动变道和盲点检查。';
+      q('panelUlc').querySelector('.panelSub').textContent=q('setAlcDesc').textContent;
+    }
     q('editionLabel').textContent='车辆配置 · 辅助驾驶版本 · '+(s.edition||'—');
     for(const id of editionPanels){const panel=q(id);if(panel)panel.inert=editionBlocksPanel(id);}
 

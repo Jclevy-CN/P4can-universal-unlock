@@ -43,6 +43,20 @@ async function check(file,edition){
       for(const id of ['Lighting','BatteryPreheat','SmartShift','Diag'])
         assert.notEqual(w.getComputedStyle(w.document.querySelector('[data-panel="panel'+id+'"]')).display,'none');
       assert.equal(w.availableActionOptions().some(([a])=>a==='tlssc_toggle'),extras);
+      w.openPanel('panelUlc');
+      await sleep(50);
+      if(edition!=='AP'){
+        assert.equal(w.getComputedStyle(by('labUlcNoConfirmRow')).display,'none');
+        assert(by('labUlcNoConfirmRow').inert);
+        for(const item of [by('setAlcDesc'),by('panelUlc').querySelector('.panelSub')])
+          assert(!/confirm|确认|確認/i.test(item.textContent),item.textContent);
+      }else assert(!by('labUlcNoConfirmRow').inert);
+      if(edition==='EAP'){
+        assert(by('panelUlc').classList.contains('show'));
+        assert(!by('panelUlc').inert);
+        assert.notEqual(w.getComputedStyle(by('labUlcBlind').closest('section')).display,'none');
+      }
+      w.showPage('settings');
       for(const key of ['ap_left_lane_change','ap_right_lane_change']){
         w.__p4ApLaneChangeSupported=true;
         assert.equal(w.availableActionOptions().some(([a])=>a===key),edition==='AP');

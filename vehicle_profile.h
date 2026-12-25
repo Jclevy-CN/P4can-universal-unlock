@@ -394,7 +394,7 @@ static inline bool activeProfileVehicleBusOnCanB() {
 }
 
 static inline bool activeProfileUlcNoConfirmSupported() {
-  return editionAllowsExtras() && vehicleProfileUlcNoConfirmSupported(activeVehicleProfile, activeVehicleTopology);
+  return editionAllowsApOnly() && vehicleProfileUlcNoConfirmSupported(activeVehicleProfile, activeVehicleTopology);
 }
 
 static inline bool activeProfileNagGateDependsOnCanB() {

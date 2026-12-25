@@ -5197,7 +5197,7 @@ static bool ulcCfgLoadAndMigrate() {
   lab3f8UlcBlindMode = blind;
   lab3f8UlcOffHighwayMode = ulcOff;
   ulcNoConfirmEnabled = activeProfileUlcNoConfirmSupported() && confirm;
-  ulcNoConfirmTimingMode = timing;
+  ulcNoConfirmTimingMode = activeProfileUlcNoConfirmSupported() ? timing : ULC_NO_CONFIRM_TIMING_AP_ACTIVE_ONLY_PURE;
   portEXIT_CRITICAL(&lab3f8Mux);
   return migrated;
 }
