@@ -709,7 +709,6 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 }
 </style>
 <style>
-#dmsResearchRow[hidden]{display:none!important}
 .editionBox{border:0;padding:0;margin:16px 0 8px;min-width:0}
 .editionChoices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
 .editionChoices button{background:transparent;border:1px solid #8995aa66;border-radius:14px;min-height:76px;padding:10px 3px;color:inherit;font:inherit;cursor:pointer}
@@ -805,7 +804,6 @@ html:not([data-extras="yes"]) :is([data-panel="panelBlink"],[data-panel="panelSu
 <div class="listrow clickable" data-panel="panelNag" id="nagSettingsRow"><div><div class="listkey">减少方向盘接管提醒</div><div class="listdesc" id="setNagDesc">自动驾驶时减少方向盘接管提醒。</div></div><span class="chev">›</span></div>
 <div class="listrow" id="isaSuppressionRow"><div><div class="listkey">减少限速提示音</div><div class="listdesc" id="isaSuppressionDesc">抑制限速提示音，包括未启用自动驾驶时。</div><div class="listdesc" id="isaSuppressionSaveState" aria-live="polite"></div></div><label class="toggle"><input id="isaSuppressionToggle" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="listrow" id="driverMonitoringRow"><div><div class="listkey">车内摄像头监控</div><div class="listdesc" id="driverMonitoringDesc">自动驾驶时关闭车内摄像头监控。</div><div class="listdesc" id="driverMonitoringSaveState" aria-live="polite"></div></div><label class="toggle"><input id="driverMonitoringToggle" type="checkbox" disabled/><span class="track"></span></label></div>
-<div class="listrow" id="dmsResearchRow" hidden><div><div class="listkey" id="dmsResearchTitle">摄像头监控覆盖开关 · 模拟</div><div class="listdesc" id="dmsResearchNote">仅当前标签页有效，不改变原车监控。</div><div class="listdesc" id="dmsResearchState" role="status"></div></div><label class="toggle"><input id="dmsResearchToggle" type="checkbox" aria-labelledby="dmsResearchTitle" aria-describedby="dmsResearchNote" disabled/><span class="track"></span></label></div>
 <div class="listrow clickable" data-panel="panelBlink" id="blinkSettingsRow"><div><div class="listkey">自动开启转向灯</div><div class="listdesc" id="setBlinkDesc">自动变道时帮你打开转向灯。</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" data-panel="panelSummon" hidden style="display:none"><div><div class="listkey">召唤状态</div><div class="listdesc" id="setSumDesc">查看召唤功能当前是否在工作。</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" data-panel="panelTlssc"><div><div class="listkey">红绿灯辅助</div><div class="listdesc">自动驾驶时处理红绿灯和停车标志。</div></div><span class="chev">›</span></div>
@@ -2781,25 +2779,7 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
     q('setupModeLabel').textContent=change?'PROFILE CHANGE':'PROFILE SETUP MODE';q('cancelProfileChangeBtn').style.display=change?'block':'none';
     document.body.classList.add('setup-active');setupMessage(profileStatus?.nvsError?'NVS 存储不可用，无法保存车辆配置。请使用“恢复出厂设置”进行恢复；此操作会清除所有设置和 BLE 配对信息。':profileSaveUncertain?'无法确认保存结果。请重新连接 P4-CAN Wi-Fi，并先点击“检查状态”再重试。控制器可能已经在重启。':'',profileSaveUncertain&&!profileStatus?.nvsError);setupUpdate();window.scrollTo(0,0);
   }
-  function showMonitoringSimulation(s){
-    const toggle=q('dmsResearchToggle');
-    const visible=s.edition==='FSD' && s.editionExtras===false;
-    q('dmsResearchRow').hidden=!visible;
-    toggle.disabled=!visible;
-    toggle.onchange=null;
-    toggle.checked=false;
-    if(!visible)return;
-    const key='p4can.research.dms.v1.'+s.profile;
-    const render=()=>{q('dmsResearchState').textContent=toggle.checked?'模拟已开启':'模拟已关闭'};
-    try{toggle.checked=sessionStorage.getItem(key)==='1'}catch{}
-    render();
-    toggle.onchange=()=>{
-      render();
-      try{sessionStorage.setItem(key,toggle.checked?'1':'0')}catch{}
-    };
-  }
   function applyProfile(s){
-    showMonitoringSimulation(s);
     const allowed=s.editionExtras===true&&['AP','EAP'].includes(s.edition);
     document.documentElement.dataset.extras=allowed?'yes':'no';
     document.documentElement.dataset.apOnly=allowed&&s.edition==='AP'&&s.editionApOnly===true?'yes':'no';

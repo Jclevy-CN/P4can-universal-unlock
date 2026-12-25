@@ -29,24 +29,8 @@ async function check(file,edition){
   try{
     await sleep(220);
     assert.deepEqual(errors,[]);
-    const sim=by('dmsResearchToggle'),key='p4can.research.dms.v1.2';
-    assert.equal(w.getComputedStyle(by('dmsResearchRow')).display==='none',edition!=='FSD');
-    assert.equal(sim.disabled,edition!=='FSD');
-    if(edition==='FSD'){
-      w.showPage('settings');
-      const count=calls.length,initial=by('dmsResearchState').textContent,live=by('driverMonitoringToggle').checked;
-      assert(!sim.checked);
-      sim.click();
-      assert(sim.checked);
-      assert.equal(w.sessionStorage.getItem(key),'1');
-      assert.notEqual(by('dmsResearchState').textContent,initial);
-      sim.click();
-      assert(!sim.checked);
-      assert.equal(w.sessionStorage.getItem(key),'0');
-      assert.equal(by('dmsResearchState').textContent,initial);
-      assert.equal(by('driverMonitoringToggle').checked,live);
-      assert.equal(calls.length,count);
-    }
+    assert.equal(by('dmsResearchRow'),null);
+    assert.equal(by('dmsResearchToggle'),null);
     if(edition){
       assert(by('editionLabel').textContent.includes(edition));
       w.showPage('settings');

@@ -709,7 +709,6 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 }
 </style>
 <style>
-#dmsResearchRow[hidden]{display:none!important}
 .editionBox{border:0;padding:0;margin:16px 0 8px;min-width:0}
 .editionChoices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
 .editionChoices button{background:transparent;border:1px solid #8995aa66;border-radius:14px;min-height:76px;padding:10px 3px;color:inherit;font:inherit;cursor:pointer}
@@ -805,7 +804,6 @@ html:not([data-extras="yes"]) :is([data-panel="panelBlink"],[data-panel="panelSu
 <div class="listrow clickable" data-panel="panelNag" id="nagSettingsRow"><div><div class="listkey">Nag Killer</div><div class="listdesc" id="setNagDesc">Reduce steering-wheel reminders during Autopilot.</div></div><span class="chev">›</span></div>
 <div class="listrow" id="isaSuppressionRow"><div><div class="listkey">ISA Suppression</div><div class="listdesc" id="isaSuppressionDesc">Suppress ISA warning chimes, including when Autopilot is off.</div><div class="listdesc" id="isaSuppressionSaveState" aria-live="polite"></div></div><label class="toggle"><input id="isaSuppressionToggle" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="listrow" id="driverMonitoringRow"><div><div class="listkey">Disable Driver Monitoring</div><div class="listdesc" id="driverMonitoringDesc">Request cabin-camera monitoring off during Autopilot.</div><div class="listdesc" id="driverMonitoringSaveState" aria-live="polite"></div></div><label class="toggle"><input id="driverMonitoringToggle" type="checkbox" disabled/><span class="track"></span></label></div>
-<div class="listrow" id="dmsResearchRow" hidden><div><div class="listkey" id="dmsResearchTitle">Camera monitoring override · Simulation</div><div class="listdesc" id="dmsResearchNote">This tab only. Vehicle monitoring is unchanged.</div><div class="listdesc" id="dmsResearchState" role="status"></div></div><label class="toggle"><input id="dmsResearchToggle" type="checkbox" aria-labelledby="dmsResearchTitle" aria-describedby="dmsResearchNote" disabled/><span class="track"></span></label></div>
 <div class="listrow clickable" data-panel="panelBlink" id="blinkSettingsRow"><div><div class="listkey">Auto Blinker</div><div class="listdesc" id="setBlinkDesc">Trigger turn signal automatically in NOA</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" data-panel="panelSummon" hidden style="display:none"><div><div class="listkey">Summon Status</div><div class="listdesc" id="setSumDesc">View the current Summon session and status.</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" data-panel="panelTlssc"><div><div class="listkey">TLSSC</div><div class="listdesc">Request traffic-light and stop-sign control during AP.</div></div><span class="chev">›</span></div>
@@ -2820,25 +2818,7 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
     q('setupModeLabel').textContent=change?'PROFILE CHANGE':'PROFILE SETUP MODE';q('cancelProfileChangeBtn').style.display=change?'block':'none';
     document.body.classList.add('setup-active');setupMessage(profileStatus?.nvsError?'NVS storage is unavailable. Profile saving is blocked. Use Factory Reset to recover; this erases all settings and BLE bonds.':profileSaveUncertain?'Save result could not be confirmed. Reconnect to P4-CAN Wi-Fi and use Check Status before retrying. The controller may already be rebooting.':'',profileSaveUncertain&&!profileStatus?.nvsError);setupUpdate();window.scrollTo(0,0);
   }
-  function showMonitoringSimulation(s){
-    const toggle=q('dmsResearchToggle');
-    const visible=s.edition==='FSD' && s.editionExtras===false;
-    q('dmsResearchRow').hidden=!visible;
-    toggle.disabled=!visible;
-    toggle.onchange=null;
-    toggle.checked=false;
-    if(!visible)return;
-    const key='p4can.research.dms.v1.'+s.profile;
-    const render=()=>{q('dmsResearchState').textContent=toggle.checked?'Simulated on':'Simulated off'};
-    try{toggle.checked=sessionStorage.getItem(key)==='1'}catch{}
-    render();
-    toggle.onchange=()=>{
-      render();
-      try{sessionStorage.setItem(key,toggle.checked?'1':'0')}catch{}
-    };
-  }
   function applyProfile(s){
-    showMonitoringSimulation(s);
     const allowed=s.editionExtras===true&&['AP','EAP'].includes(s.edition);
     document.documentElement.dataset.extras=allowed?'yes':'no';
     document.documentElement.dataset.apOnly=allowed&&s.edition==='AP'&&s.editionApOnly===true?'yes':'no';
