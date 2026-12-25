@@ -716,6 +716,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 .editionChoices small{font-size:11px;line-height:1.3;margin-top:5px}
 .editionChoices button[aria-pressed=true]{background:#225ac5;color:white;border-color:#225ac5}
 #editionLabel{font-size:13px;font-weight:650;margin-top:4px}
+html:not([data-ap-only="yes"]) :is(#serviceModeSettingsCard,[data-panel="panelServiceMode"],#panelServiceMode,[data-panel="panelAutoLaneChange"],#panelAutoLaneChange){display:none!important}
 html:not([data-extras="yes"]) #homeQuickStrip{grid-template-columns:1fr!important}
 html:not([data-extras="yes"]) :is([data-panel="panelBlink"],[data-panel="panelSummon"],[data-panel="panelTlssc"],[data-panel="panelAutoLaneChange"],[data-panel="panelApDriveProfile"],[data-panel="panelR79"],[data-panel="panelUlc"],[data-panel="panelSummonRange"],[data-panel="panelServiceMode"],#panelBlink,#panelSummon,#panelTlssc,#panelAutoLaneChange,#panelApDriveProfile,#panelR79,#panelUlc,#panelSummonRange,#panelServiceMode,#driverMonitoringRow,#serviceModeSettingsCard,#homeBlinkMetric,#blinkQuickTile,#alcQuickTile,.homeR79Card,#editionTlsscQuick){display:none!important}
 </style>
@@ -1335,9 +1336,18 @@ $('homeS3xy').closest('.metric').style.cursor='pointer';$('homeS3xy').closest('.
 function tuPollAfterMotion(el){let done=false;const finish=()=>{if(done)return;done=true;if(el?.id==='panelDiag'&&activeDiagBody()){pollTick(false);return}if(typeof forcePoll==='function')forcePoll()};if(!el){setTimeout(finish,0);return}el.addEventListener('animationend',finish,{once:true});setTimeout(finish,340)}
 const editionPanels=new Set(['panelBlink', 'panelSummon', 'panelTlssc', 'panelAutoLaneChange', 'panelApDriveProfile', 'panelR79', 'panelUlc', 'panelSummonRange', 'panelServiceMode']);
 const editionActions=new Set(['noa_cancel','tlssc_toggle','auto_blinker_toggle','ap_right_lane_change','ap_left_lane_change']);
+const apOnlyPanels=new Set(['panelServiceMode','panelAutoLaneChange']);
+const apOnlyActions=new Set(['ap_right_lane_change','ap_left_lane_change']);
+function apOnlyAvailable(){return document.documentElement.dataset.apOnly==='yes'}
+function editionBlocksPanel(id){
+ return (apOnlyPanels.has(id)&&!apOnlyAvailable())||(editionPanels.has(id)&&!extrasAvailable());
+}
+function editionBlocksAction(v){
+ return (apOnlyActions.has(v)&&!apOnlyAvailable())||(editionActions.has(v)&&!extrasAvailable());
+}
 function extrasAvailable(){return document.documentElement.dataset.extras==='yes'}
 function openPanel(id,backTo='',dir='fwd'){
- if(!extrasAvailable()&&editionPanels.has(id))return;
+ if(editionBlocksPanel(id))return;
  const diagAlias=diagSectionForPanel(id);if(diagAlias)id='panelDiag';if((id.startsWith('panelDevice')||id==='panelPair')&&!s3xyEnabled){showPage('settings');return;}tuHideAllPanels(dir);const p=$(id);if(!p)return;if(backTo)p.dataset.runtimeBack=backTo;else delete p.dataset.runtimeBack;p.classList.remove('closing');p.dataset.nav=dir;p.classList.add('show');p.scrollTop=0;if(id==='panelBatteryPreheat')$('thermalFold').open=true;if(id==='panelNag')loadNag();if(id==='panelWireless'&&typeof fetchWifi==='function')fetchWifi(true);if(diagAlias)setDiagSection(diagAlias);tuPollAfterMotion(p)}
 function closePanels(dir='back'){const shown=document.querySelector('.panel.show');tuHideAllPanels(dir);tuPollAfterMotion(shown)}
 function panelBack(btn){const p=btn.closest('.panel');const target=p?.dataset.runtimeBack||p?.dataset.backTarget||'';if(target)openPanel(target,'','back');else closePanels('back')}
@@ -2149,8 +2159,8 @@ async function fetchSys(prefetched=null){
 function fmtMs(v){v=Number(v)||0;return v>=1000?(v/1000).toFixed(v>=10000?1:2)+' s':v+' ms'}
 function esc(s){return String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 const actionOptions=[['none','None'],['noa_cancel','取消 NOA 換道'],['left_blinker','左方向燈'],['right_blinker','右方向燈'],['ap_right_lane_change','AP 向右換道'],['ap_left_lane_change','AP 向左換道'],['accel_mode_toggle','加速模式切換'],['performance_mode','高效能模式'],['tlssc_toggle','切換 TLSSC'],['auto_blinker_toggle','切換自動方向燈'],['battery_preheat','電池預熱'],['research_capture_a','研究記錄 A'],['research_capture_b','研究記錄 B'],['research_capture_c','研究記錄 C'],['research_capture_d','研究記錄 D'],['research_capture_reset','重置研究記錄']];
-function availableActionOptions(){return actionOptions.filter(([v])=>(extrasAvailable()||!editionActions.has(v))&&(!['accel_mode_toggle','performance_mode'].includes(v)||!!window.__p4PedalMapSupported)&&(v!=='auto_blinker_toggle'||!!window.__p4AdvancedEapSupported)&&(!['ap_right_lane_change','ap_left_lane_change'].includes(v)||!!window.__p4ApLaneChangeSupported)&&(v!=='battery_preheat'||!!window.__p4PreheatSupported)&&(!['left_blinker','right_blinker'].includes(v)||!!window.__p4TurnSignalSupported))}
-function actionLabel(v){if(!extrasAvailable()&&editionActions.has(v))return '目前設定已停用';const x=actionOptions.find(a=>a[0]===v);return x?x[1]:'None'}
+function availableActionOptions(){return actionOptions.filter(([v])=>!editionBlocksAction(v)&&(!['accel_mode_toggle','performance_mode'].includes(v)||!!window.__p4PedalMapSupported)&&(v!=='auto_blinker_toggle'||!!window.__p4AdvancedEapSupported)&&(!['ap_right_lane_change','ap_left_lane_change'].includes(v)||!!window.__p4ApLaneChangeSupported)&&(v!=='battery_preheat'||!!window.__p4PreheatSupported)&&(!['left_blinker','right_blinker'].includes(v)||!!window.__p4TurnSignalSupported))}
+function actionLabel(v){if(editionBlocksAction(v))return '目前設定已停用';const x=actionOptions.find(a=>a[0]===v);return x?x[1]:'None'}
 function signalLabel(rssi){rssi=Number(rssi);if(!Number.isFinite(rssi)||rssi<=-120)return'訊號不可用';if(rssi>=-55)return'訊號極佳';if(rssi>=-70)return'訊號良好';if(rssi>=-82)return'訊號較弱';return'訊號很弱'}
 function friendlyDeviceState(d,btOn=true){if(!btOn)return['藍芽已關閉','off'];const st=String(d?.state||'');if(st==='READY')return['已連線','good'];if(['SCANNING','FOUND','CONNECTING','CONNECTED'].includes(st))return['Connecting…','wait'];if(['SECURING','DISCOVERING','SUBSCRIBING','HANDSHAKE'].includes(st))return['正在準備…','wait'];if(st==='RETRY')return['正在重新連線…','wait'];if(st==='ERROR')return['連線錯誤','bad'];return['離線','off']}
 function s3Sig(devs){return devs.map(d=>`${d.id}:${String(d.address).toLowerCase()}`).join('|')}
@@ -2741,7 +2751,7 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
   };
   function setupUpdate(){
     for(const b of editionChoices)b.setAttribute('aria-pressed',String(b.dataset.edition===pendingEdition));
-    q('editionHint').textContent=pendingEdition==='FSD'?'FSD 隱藏重複的 EAP、變換車道、紅綠燈輔助及召喚擴充。':pendingEdition?'沿用上游可用選項及歷史設定，仍受車型及接線限制。':'請選擇輔助駕駛版本';
+    q('editionHint').textContent=pendingEdition==='FSD'?'FSD 隱藏重複的 EAP、變換車道、紅綠燈輔助及召喚擴充。':pendingEdition==='EAP'?'EAP 隱藏完整版啟用、恢復、防重啟及基本 AP 打燈變換車道。':pendingEdition?'沿用上游可用選項及歷史設定，仍受車型及接線限制。':'請選擇輔助駕駛版本';
 
     choices.forEach(b=>b.classList.toggle('selected',KEY_TO_ID[b.dataset.vehicle]===pendingProfile));
     topologyChoices.forEach(b=>b.classList.toggle('selected',TOPOLOGY_KEY_TO_ID[b.dataset.topology]===pendingTopology));
@@ -2772,8 +2782,9 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
   function applyProfile(s){
     const allowed=s.editionExtras===true&&['AP','EAP'].includes(s.edition);
     document.documentElement.dataset.extras=allowed?'yes':'no';
+    document.documentElement.dataset.apOnly=allowed&&s.edition==='AP'&&s.editionApOnly===true?'yes':'no';
     q('editionLabel').textContent='車輛設定 · 輔助駕駛版本 · '+(s.edition||'—');
-    for(const id of editionPanels){const panel=q(id);if(panel)panel.inert=!allowed;}
+    for(const id of editionPanels){const panel=q(id);if(panel)panel.inert=editionBlocksPanel(id);}
 
     profileStatus=s;window.__p4ProfileId=Number(s.profile);window.__p4TopologyId=Number(s.topology);window.__p4PedalMapSupported=!!s.pedalMapSupported;window.__p4AdvancedEapSupported=!!s.advancedEapSupported;window.__p4TurnSignalSupported=Number(s.turn)!==0;window.__p4ApLaneChangeSupported=Number(s.turn)===1;window.__p4PreheatSupported=!!s.preheatSupported;window.__p4NagSupported=!!s.nagSupported;window.__p4NagTorqueSupported=!!s.nagTorqueSupported;window.__p4NagTsl9Supported=!!s.nagTsl9Supported;window.__p4CanBName=s.canB||'';renderR79Hw3(r79Hw3Saved);const p=PROFILES[Number(s.profile)],t=TOPOLOGIES[Number(s.topology)];if(!p||!t)return;
     q('activeProfileModel').textContent=p.name;q('activeProfileBadge').textContent=p.badge;renderPhysicalCanLabels(s.profile);

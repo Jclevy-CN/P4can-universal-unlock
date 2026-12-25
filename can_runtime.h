@@ -382,8 +382,8 @@ static void p4CanDrainExtra() {
     isaSuppressParty39B(frame,rxEpoch,rxMs);
     hcEchoObserve(frame.bus,frame.can_id,frame.can_dlc,false,false,frame.data,rxEpoch,rxMs);
     summonTestObserve(frame.bus,frame.can_id,frame.can_dlc,false,false,frame.data,rxEpoch,rxMs);
-    chinaRestoreEcho(frame.bus,frame.can_id,frame.can_dlc,frame.data,rxEpoch,rxMs);
-    eapNrObserve331(frame.bus,frame.can_id,frame.can_dlc,frame.data,rxEpoch,rxMs);
+    if (editionAllowsApOnly()) chinaRestoreEcho(frame.bus,frame.can_id,frame.can_dlc,frame.data,rxEpoch,rxMs);
+    if (editionAllowsApOnly()) eapNrObserve331(frame.bus,frame.can_id,frame.can_dlc,frame.data,rxEpoch,rxMs);
     if (p4CanOnline[p4CanBusExtra()]) p4CanExtraFresh = true;
     researchCaptureObserve(RESEARCH_CAPTURE_BUS_EXTRA, frame.can_id, frame.can_dlc, frame.data);
     driverMonitorCaptureObserve(2, frame.can_id, frame.can_dlc, frame.data);
@@ -523,8 +523,8 @@ static void canTaskNativeA(void* arg) {
         doorHazardObserve(rxf.bus,(uint16_t)(rxf.can_id&0x7ffu),rxf.data,rxf.can_dlc,prefetchedRxMs[bi]);
         summonTestObserve(rxf.bus,rxf.can_id,rxf.can_dlc,false,false,rxf.data,countryRxEpoch,prefetchedRxMs[bi]);
         isaSuppressParty39B(rxf,countryRxEpoch,prefetchedRxMs[bi]);
-        chinaRestoreEcho(rxf.bus,rxf.can_id,rxf.can_dlc,rxf.data,countryRxEpoch,prefetchedRxMs[bi]);
-        eapNrObserve331(rxf.bus,rxf.can_id,rxf.can_dlc,rxf.data,countryRxEpoch,prefetchedRxMs[bi]);
+        if (editionAllowsApOnly()) chinaRestoreEcho(rxf.bus,rxf.can_id,rxf.can_dlc,rxf.data,countryRxEpoch,prefetchedRxMs[bi]);
+        if (editionAllowsApOnly()) eapNrObserve331(rxf.bus,rxf.can_id,rxf.can_dlc,rxf.data,countryRxEpoch,prefetchedRxMs[bi]);
       }
       if ((rxf.can_id & 0xC0000000UL) == 0)
         seatObserve(rxf.bus, (uint16_t)(rxf.can_id & 0x7FFu), rxf.data,
@@ -542,7 +542,7 @@ static void canTaskNativeA(void* arg) {
       researchCaptureObserveParty(partyId, rxf.can_dlc, rxf.data);
       driverMonitorCaptureObserve(DRIVER_MONITOR_BUS_A, partyId, rxf.can_dlc, rxf.data);
       if (partyId == UI_CHASSIS_CONTROL_ID && rxf.can_dlc >= 8)
-        uiAutoLaneChangeObserveAndInjectCanA(rxf);
+        if (editionAllowsApOnly()) uiAutoLaneChangeObserveAndInjectCanA(rxf);
       if (partyId == 0x7FF && rxf.can_dlc == 8)
         countryOverrideObserve7ffCanA(rxf, countryRxEpoch);
       if (partyId == 0x238 && rxf.can_dlc == 8)
@@ -740,8 +740,8 @@ static void canTaskTwai(void* arg) {
       }
       if(!f.extd && !f.rtr) lightingObserve(p4CanBusB(),f.identifier,f.data_length_code,f.data,countryRxEpoch,stockRxMs);
       if(!f.extd && !f.rtr) doorHazardObserve(p4CanBusB(),(uint16_t)f.identifier,f.data,f.data_length_code,stockRxMs);
-      if(!f.extd && !f.rtr) chinaRestoreEcho(p4CanBusB(),f.identifier,f.data_length_code,f.data,countryRxEpoch,stockRxMs);
-      if(!f.extd && !f.rtr) eapNrObserve331(p4CanBusB(),f.identifier,f.data_length_code,f.data,countryRxEpoch,stockRxMs);
+      if (editionAllowsApOnly() && !f.extd && !f.rtr) chinaRestoreEcho(p4CanBusB(),f.identifier,f.data_length_code,f.data,countryRxEpoch,stockRxMs);
+      if (editionAllowsApOnly() && !f.extd && !f.rtr) eapNrObserve331(p4CanBusB(),f.identifier,f.data_length_code,f.data,countryRxEpoch,stockRxMs);
       // Keep the supervisor heartbeat alive even under sustained CAN B traffic.
       const uint32_t frameNow = (uint32_t)millis();
       canTaskTwaiHeartbeatMs = frameNow;
@@ -774,7 +774,7 @@ static void canTaskTwai(void* arg) {
           if (activeCanBIsChassis()) sruObserveGoal(f);
           break;
         case UI_CHASSIS_CONTROL_ID:
-          uiAutoLaneChangeObserveAndInjectCanB(f);
+          if (editionAllowsApOnly()) uiAutoLaneChangeObserveAndInjectCanB(f);
           break;
         case UI_POWERTRAIN_ID:
           // Model Y L carries the pedal-map frame on VH / CAN B. Standard 3/Y
@@ -892,7 +892,7 @@ static void canTaskTwai(void* arg) {
     // TX queue. TSL9 input assistance is intentionally lower priority.
 
     tsl9InputServiceCanB();
-    if (editionAllowsExtras()) eapNrTick();
+    if (editionAllowsApOnly()) eapNrTick();
     const uint32_t captureNow = (uint32_t)millis();
     researchCaptureTick(captureNow);
     driverMonitorCaptureTick(captureNow);

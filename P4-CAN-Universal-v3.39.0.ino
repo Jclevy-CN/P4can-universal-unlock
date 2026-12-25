@@ -79,7 +79,7 @@
 #include "text_format_arduino.h"
 #include "json_writer_arduino.h"
 
-#define FW_VERSION "v3.39.0-vehicle.1"
+#define FW_VERSION "v3.39.0-vehicle.2"
 
 
 #include "p4can_core_state.h"
@@ -234,11 +234,14 @@ void setup() {
   featureCfgLoad();
   dcasLoad();
   gearShiftConfigLoad();
-  if (editionAllowsExtras()) {
+  if (editionAllowsApOnly()) {
     serviceSettingsLoad();
     eapNrLoad();
   } else {
     eapNrEnabled = false;
+    chinaRestoreEnabled = false;
+  }
+  if (!editionAllowsExtras()) {
     doorOpenCancelEnabled = false;
     // The camera override depends on the disabled R79 path.
     driverMonitoringDisableEnabled = false;
@@ -254,7 +257,7 @@ void setup() {
     ulcCfgLoadAndMigrate();
   }
   retiredLabSpeedSettingsCleanup();
-  if (editionAllowsExtras()) autoLaneChangeLabCfgLoadAndMigrate();
+  if (editionAllowsApOnly()) autoLaneChangeLabCfgLoadAndMigrate();
   countryOverrideCfgLoad();
   r79CfgLoad();
   if (editionAllowsExtras()) {

@@ -3482,6 +3482,7 @@ static void httpSystemStats() {
 static void writeProfileCapabilityJson(JsonWriterArduino &jw) {
   jw.string("edition", editionName(vehicleEdition));
   jw.boolean("editionExtras", editionAllowsExtras());
+  jw.boolean("editionApOnly", editionAllowsApOnly());
   jw.boolean("nagSupported", activeProfileNagSupported());
   jw.boolean("nagTorqueSupported", activeProfileNagTorqueSupported());
   jw.boolean("nagTsl9Supported", activeProfileNagTsl9Supported());
@@ -4728,7 +4729,7 @@ static void httpDasTelemetryStats() {
 static void httpServiceSettingsStats(){
   portENTER_CRITICAL(&serviceSettingsMux);const bool enabled=chinaRestoreEnabled;const uint32_t ok=chinaRestoreTxOk,fail=chinaRestoreTxFail;portEXIT_CRITICAL(&serviceSettingsMux);
   String json;JsonWriterArduino jw(json);jw.boolean("ok",true);jw.boolean("chinaRestore",enabled);jw.u32("restoreTxOk",ok);jw.u32("restoreTxFail",fail);
-  jw.boolean("canEnter",!canTxAdministrativeHold&&!canUsbPassive()&&p4CanAllRunning());eapNrStatsAppend(jw);jw.finish();server.send(200,"application/json",json);
+  jw.boolean("canEnter",editionAllowsApOnly()&&!canTxAdministrativeHold&&!canUsbPassive()&&p4CanAllRunning());eapNrStatsAppend(jw);jw.finish();server.send(200,"application/json",json);
 }
 static void httpServiceSettingsEnter(){if(serviceSettingsEnter()!=ESP_OK){server.send(409,"application/json","{\"error\":\"tx-unavailable\"}");return;}httpServiceSettingsStats();}
 static void httpServiceSettingsRestore(){bool enabled;if(!httpBoolArg("enabled",enabled)){server.send(400,"application/json","{\"error\":\"invalid-enabled\"}");return;}if(!serviceSettingsSetRestore(enabled)){server.send(503,"application/json","{\"error\":\"save-failed-or-busy\"}");return;}httpServiceSettingsStats();}
@@ -6719,9 +6720,9 @@ static void webTask(void *arg) {
     server.on("/api/door-hazard/stats",HTTP_GET,httpDoorHazardStats);
     server.on("/api/door-hazard/update",HTTP_POST,httpDoorHazardUpdate);
     server.on("/api/service-mode/stats",HTTP_GET,httpServiceSettingsStats);
-    server.on("/api/service-mode/enter",HTTP_POST,editionAllowsExtras() ? httpServiceSettingsEnter : httpEditionDenied);
-    server.on("/api/service-mode/restore",HTTP_POST,editionAllowsExtras() ? httpServiceSettingsRestore : httpEditionDenied);
-    server.on("/api/service-mode/anti-restart",HTTP_POST,editionAllowsExtras() ? httpServiceSettingsAntiRestart : httpEditionDenied);
+    server.on("/api/service-mode/enter",HTTP_POST,editionAllowsApOnly() ? httpServiceSettingsEnter : httpEditionDenied);
+    server.on("/api/service-mode/restore",HTTP_POST,editionAllowsApOnly() ? httpServiceSettingsRestore : httpEditionDenied);
+    server.on("/api/service-mode/anti-restart",HTTP_POST,editionAllowsApOnly() ? httpServiceSettingsAntiRestart : httpEditionDenied);
     server.on("/api/smartshift/stats",HTTP_GET,httpGearShiftStatus);
     server.on("/api/smartshift/update",HTTP_POST,httpGearShiftConfig);
     server.on("/api/smartshift/log",HTTP_GET,httpGearShiftLog);
@@ -6796,7 +6797,7 @@ static void webTask(void *arg) {
     server.on("/api/ulc/stats", HTTP_GET, httpUlcStats);
     server.on("/api/ulc/update", HTTP_POST, editionAllowsExtras() ? httpUlcUpdate : httpEditionDenied);
     server.on("/api/lab/auto-lane-change/stats", HTTP_GET, httpAutoLaneChangeLabStats);
-    server.on("/api/lab/auto-lane-change/update", HTTP_POST, editionAllowsExtras() ? httpAutoLaneChangeLabUpdate : httpEditionDenied);
+    server.on("/api/lab/auto-lane-change/update", HTTP_POST, editionAllowsApOnly() ? httpAutoLaneChangeLabUpdate : httpEditionDenied);
     server.on("/api/country/stats", HTTP_GET, httpCountryOverrideStats);
     server.on("/api/country/update", HTTP_POST, httpCountryOverrideUpdate);
     server.on("/api/lab/country/stats", HTTP_GET, httpCountryOverrideStats);
@@ -6844,7 +6845,7 @@ static void webTask(void *arg) {
 
   for (;;) {
     server.handleClient();
-    if (editionAllowsExtras()) eapNrPersistFrame();
+    if (editionAllowsApOnly()) eapNrPersistFrame();
     p4R79TimingDriverPoll();
     researchCaptureService();
     preheatSettingsService();

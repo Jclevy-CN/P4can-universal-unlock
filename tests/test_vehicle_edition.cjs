@@ -17,7 +17,7 @@ async function check(file,edition){
         fetch:async url=>{
           calls.push(String(url));
           if(String(url).includes('/api/profile/select'))return Response.json({error:'park-required'},{status:409});
-          return Response.json({ok:true,profile:2,topology:2,turn:1,edition,editionExtras:extras,
+          return Response.json({ok:true,profile:2,topology:2,turn:1,edition,editionExtras:extras,editionApOnly:edition==='AP',
             setupMode:!edition,configured:!!edition,advancedEapSupported:extras,
             nagSupported:true,preheatSupported:true,pedalMapSupported:true,stalkSupported:true,
             canEnter:true,fwVersion:'test',torque:[],devices:[],fast:{},slow:{}});
@@ -34,18 +34,23 @@ async function check(file,edition){
       w.showPage('settings');
       for(const id of ['Blink','SummonRange','R79','Ulc','ServiceMode','Tlssc','AutoLaneChange','ApDriveProfile']){
         const row=w.document.querySelector('[data-panel="panel'+id+'"]');
-        assert.equal(w.getComputedStyle(row).display==='none',!extras,id);
-        if(!extras){w.openPanel('panel'+id);assert(!by('panel'+id).classList.contains('show'));}
+        const hidden=['AutoLaneChange','ServiceMode'].includes(id)?edition!=='AP':!extras;
+        assert.equal(w.getComputedStyle(row).display==='none',hidden,id);
+        if(hidden){w.openPanel('panel'+id);assert(!by('panel'+id).classList.contains('show'));}
       }
       for(const id of ['editionTlsscQuick','blinkQuickTile','serviceModeSettingsCard','driverMonitoringRow'])
-        assert.equal(w.getComputedStyle(by(id)).display==='none',!extras,id);
+        assert.equal(w.getComputedStyle(by(id)).display==='none',id==='serviceModeSettingsCard'?edition!=='AP':!extras,id);
       for(const id of ['Lighting','BatteryPreheat','SmartShift','Diag'])
         assert.notEqual(w.getComputedStyle(w.document.querySelector('[data-panel="panel'+id+'"]')).display,'none');
       assert.equal(w.availableActionOptions().some(([a])=>a==='tlssc_toggle'),extras);
+      for(const key of ['ap_left_lane_change','ap_right_lane_change']){
+        w.__p4ApLaneChangeSupported=true;
+        assert.equal(w.availableActionOptions().some(([a])=>a===key),edition==='AP');
+      }
       by('changeProfileBtn').click();
       assert.equal(w.document.querySelector('[data-edition][aria-pressed=true]').dataset.edition,edition);
     }else assert(by('saveProfileBtn').disabled);
-    const next=edition==='FSD'?'AP':'FSD';
+    const next=edition==='FSD'?'AP':edition==='AP'?'EAP':'FSD';
     w.document.querySelector('[data-edition="'+next+'"]').click();
     assert(!by('saveProfileBtn').disabled);
     by('saveProfileBtn').click();

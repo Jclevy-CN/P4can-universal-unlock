@@ -23,3 +23,8 @@ static inline VehicleEdition parseEdition(const char *value) {
 static inline bool editionAllowsExtras() {
   return vehicleEdition == VehicleEdition::AP || vehicleEdition == VehicleEdition::EAP;
 }
+
+// Features that simulate capabilities already present on EAP and FSD.
+static inline bool editionAllowsApOnly() {
+  return vehicleEdition == VehicleEdition::AP;
+}

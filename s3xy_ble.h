@@ -390,10 +390,10 @@ static const char *s3xyActionLabel(uint8_t action) {
 
 static bool s3xyActionSupportedForCurrentProfile(uint8_t action) {
   if (!editionAllowsExtras() && (action == S3XY_ACTION_NOA_CANCEL ||
-      action == S3XY_ACTION_TLSSC_TOGGLE || action == S3XY_ACTION_AUTO_BLINKER_TOGGLE ||
-      action == S3XY_ACTION_AP_RIGHT_LANE_CHANGE || action == S3XY_ACTION_AP_LEFT_LANE_CHANGE))
+      action == S3XY_ACTION_TLSSC_TOGGLE || action == S3XY_ACTION_AUTO_BLINKER_TOGGLE))
     return false;
-  if (action == S3XY_ACTION_AP_RIGHT_LANE_CHANGE || action == S3XY_ACTION_AP_LEFT_LANE_CHANGE) return activeTurnSignalVariant == TURN_SIGNAL_STALK;
+  if (action == S3XY_ACTION_AP_RIGHT_LANE_CHANGE || action == S3XY_ACTION_AP_LEFT_LANE_CHANGE)
+    return editionAllowsApOnly() && activeTurnSignalVariant == TURN_SIGNAL_STALK;
   if (action == S3XY_ACTION_ACCEL_MODE_TOGGLE) return activeProfilePedalMapSupported();
   if (action == S3XY_ACTION_PERFORMANCE_MODE) return activeProfilePedalMapSupported();
   if (action == S3XY_ACTION_AUTO_BLINKER_TOGGLE) return activeProfileAdvancedEapSupported();
