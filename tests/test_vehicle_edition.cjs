@@ -40,8 +40,10 @@ async function check(file,edition){
         assert.equal(w.getComputedStyle(row).display==='none',hidden,id);
         if(hidden){w.openPanel('panel'+id);assert(!by('panel'+id).classList.contains('show'));}
       }
-      for(const id of ['editionTlsscQuick','blinkQuickTile','serviceModeSettingsCard','driverMonitoringRow'])
+      for(const id of ['editionTlsscQuick','blinkQuickTile','serviceModeSettingsCard'])
         assert.equal(w.getComputedStyle(by(id)).display==='none',id==='serviceModeSettingsCard'?edition!=='AP':!extras,id);
+      assert.notEqual(w.getComputedStyle(by('driverMonitoringRow')).display,'none');
+      if(edition==='FSD')assert(by('driverMonitoringToggle').disabled);
       for(const id of ['Lighting','BatteryPreheat','SmartShift','Diag'])
         assert.notEqual(w.getComputedStyle(w.document.querySelector('[data-panel="panel'+id+'"]')).display,'none');
       assert.equal(w.availableActionOptions().some(([a])=>a==='tlssc_toggle'),extras);

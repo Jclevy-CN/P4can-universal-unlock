@@ -718,7 +718,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 #editionLabel{font-size:13px;font-weight:650;margin-top:4px}
 html:not([data-ap-only="yes"]) :is(#labUlcNoConfirmRow,#panelUlc .softNote,#serviceModeSettingsCard,[data-panel="panelServiceMode"],#panelServiceMode,[data-panel="panelAutoLaneChange"],#panelAutoLaneChange){display:none!important}
 html:not([data-extras="yes"]) #homeQuickStrip{grid-template-columns:1fr!important}
-html:not([data-extras="yes"]) :is([data-panel="panelBlink"],[data-panel="panelSummon"],[data-panel="panelTlssc"],[data-panel="panelAutoLaneChange"],[data-panel="panelApDriveProfile"],[data-panel="panelR79"],[data-panel="panelUlc"],[data-panel="panelSummonRange"],[data-panel="panelServiceMode"],#panelBlink,#panelSummon,#panelTlssc,#panelAutoLaneChange,#panelApDriveProfile,#panelR79,#panelUlc,#panelSummonRange,#panelServiceMode,#driverMonitoringRow,#serviceModeSettingsCard,#homeBlinkMetric,#blinkQuickTile,#alcQuickTile,.homeR79Card,#editionTlsscQuick){display:none!important}
+html:not([data-extras="yes"]) :is([data-panel="panelBlink"],[data-panel="panelSummon"],[data-panel="panelTlssc"],[data-panel="panelAutoLaneChange"],[data-panel="panelApDriveProfile"],[data-panel="panelR79"],[data-panel="panelUlc"],[data-panel="panelSummonRange"],[data-panel="panelServiceMode"],#panelBlink,#panelSummon,#panelTlssc,#panelAutoLaneChange,#panelApDriveProfile,#panelR79,#panelUlc,#panelSummonRange,#panelServiceMode,#serviceModeSettingsCard,#homeBlinkMetric,#blinkQuickTile,#alcQuickTile,.homeR79Card,#editionTlsscQuick){display:none!important}
 </style>
 </head>
 <body class="p4-2027" data-ap="STANDBY">
@@ -2789,6 +2789,7 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
       q('panelUlc').querySelector('.panelSub').textContent=q('setAlcDesc').textContent;
     }
     q('editionLabel').textContent='车辆配置 · 辅助驾驶版本 · '+(s.edition||'—');
+    if(s.edition==='FSD'){q('driverMonitoringToggle').disabled=true;q('driverMonitoringDesc').textContent='为保持配置界面一致而显示，FSD 配置下不可用。';}
     for(const id of editionPanels){const panel=q(id);if(panel)panel.inert=editionBlocksPanel(id);}
 
     profileStatus=s;window.__p4ProfileId=Number(s.profile);window.__p4TopologyId=Number(s.topology);window.__p4PedalMapSupported=!!s.pedalMapSupported;window.__p4AdvancedEapSupported=!!s.advancedEapSupported;window.__p4TurnSignalSupported=Number(s.turn)!==0;window.__p4ApLaneChangeSupported=Number(s.turn)===1;window.__p4PreheatSupported=!!s.preheatSupported;window.__p4NagSupported=!!s.nagSupported;window.__p4NagTorqueSupported=!!s.nagTorqueSupported;window.__p4NagTsl9Supported=!!s.nagTsl9Supported;window.__p4CanBName=s.canB||'';renderR79Hw3(r79Hw3Saved);const p=PROFILES[Number(s.profile)],t=TOPOLOGIES[Number(s.topology)];if(!p||!t)return;
