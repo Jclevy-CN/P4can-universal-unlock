@@ -626,6 +626,7 @@ static void canTaskNativeA(void* arg) {
 // authorization refresh is contended. Native guard/deadline checks still apply;
 // only NEW retry/periodic admission requires a successful state refresh.
 static void r79ServiceCheckpoint() {
+  if (!editionAllowsExtras()) return;
   const bool periodicReady = p4_twai_r79_periodic_ready_v2(p4CanHandleB());
   if (r79ServiceStateRefreshTry()) r79TransportSliceTick(periodicReady);
 }
@@ -735,7 +736,7 @@ static void canTaskTwai(void* arg) {
         const uint8_t timingMux = readMuxID(f.data);
         const uint32_t r79FrameNowMs = (uint32_t)millis();
         mux1StockClaimed = hcEchoObserve(p4CanBusB(),f.identifier,f.data_length_code,f.extd,f.rtr,f.data,countryRxEpoch,stockRxMs);
-        if(!mux1StockClaimed)mux1StockClaimed = r79ProcessStockFrame(f, timingMux, r79FrameNowMs);
+        if(editionAllowsExtras() && !mux1StockClaimed)mux1StockClaimed = r79ProcessStockFrame(f, timingMux, r79FrameNowMs);
       }
       if(!f.extd && !f.rtr) lightingObserve(p4CanBusB(),f.identifier,f.data_length_code,f.data,countryRxEpoch,stockRxMs);
       if(!f.extd && !f.rtr) doorHazardObserve(p4CanBusB(),(uint16_t)f.identifier,f.data,f.data_length_code,stockRxMs);
@@ -833,15 +834,15 @@ static void canTaskTwai(void* arg) {
           handle1016(f.data, f.data_length_code);
           lab3f8FrameRxMs = stockRxMs;
           lab3f8FrameRxEpoch = countryRxEpoch;
-          injectDriverAssistControl(f);
+          if (editionAllowsExtras()) injectDriverAssistControl(f);
           break;
         case 1021:
           if (f.data_length_code >= 8) {
             uint8_t mux = readMuxID(f.data);
             if (mux == 1) {
               r79LabObserve3fdMux1(f.data, f.data_length_code);
-              if (!mux1StockClaimed) injectUlcSnooze3fdMux1(f);
-            } else if (mux == 0) injectTLSSC(f);
+              if (editionAllowsExtras() && !mux1StockClaimed) injectUlcSnooze3fdMux1(f);
+            } else if (editionAllowsExtras() && mux == 0) injectTLSSC(f);
 
           }
           break;
@@ -891,7 +892,7 @@ static void canTaskTwai(void* arg) {
     // TX queue. TSL9 input assistance is intentionally lower priority.
 
     tsl9InputServiceCanB();
-    eapNrTick();
+    if (editionAllowsExtras()) eapNrTick();
     const uint32_t captureNow = (uint32_t)millis();
     researchCaptureTick(captureNow);
     driverMonitorCaptureTick(captureNow);

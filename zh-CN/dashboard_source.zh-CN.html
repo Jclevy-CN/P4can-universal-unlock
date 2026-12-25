@@ -708,6 +708,17 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
  body.p4-2027 #preheatRaw .value{display:block;width:100%;text-align:left}
 }
 </style>
+<style>
+.editionBox{border:0;padding:0;margin:16px 0 8px;min-width:0}
+.editionChoices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.editionChoices button{background:transparent;border:1px solid #8995aa66;border-radius:14px;min-height:76px;padding:10px 3px;color:inherit;font:inherit;cursor:pointer}
+.editionChoices b,.editionChoices small{display:block}
+.editionChoices small{font-size:11px;line-height:1.3;margin-top:5px}
+.editionChoices button[aria-pressed=true]{background:#225ac5;color:white;border-color:#225ac5}
+#editionLabel{font-size:13px;font-weight:650;margin-top:4px}
+html:not([data-extras="yes"]) #homeQuickStrip{grid-template-columns:1fr!important}
+html:not([data-extras="yes"]) :is([data-panel="panelBlink"],[data-panel="panelSummon"],[data-panel="panelTlssc"],[data-panel="panelAutoLaneChange"],[data-panel="panelApDriveProfile"],[data-panel="panelR79"],[data-panel="panelUlc"],[data-panel="panelSummonRange"],[data-panel="panelServiceMode"],#panelBlink,#panelSummon,#panelTlssc,#panelAutoLaneChange,#panelApDriveProfile,#panelR79,#panelUlc,#panelSummonRange,#panelServiceMode,#driverMonitoringRow,#serviceModeSettingsCard,#homeBlinkMetric,#blinkQuickTile,#alcQuickTile,.homeR79Card,#editionTlsscQuick){display:none!important}
+</style>
 </head>
 <body class="p4-2027" data-ap="STANDBY">
 <section aria-label="Vehicle profile setup" class="setupShell" id="vehicleSetup">
@@ -733,6 +744,10 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <button class="turnChoice" data-turn="STALK"><div class="t1">转向拨杆</div><div class="t2">拨杆 · 转向灯报文 0x249</div></button>
 </div>
 </div>
+<fieldset class="editionBox"><legend class="stepTitle">车辆配置 · 辅助驾驶版本</legend>
+<div class="stepSub">请选择车辆已具备的版本。此设置只控制 P4-CAN 功能，不会更改原车授权。</div>
+<div class="editionChoices"><button type="button" aria-pressed="false" data-edition="AP"><b>AP</b><small>基础辅助驾驶</small></button><button type="button" aria-pressed="false" data-edition="EAP"><b>EAP</b><small>增强辅助驾驶</small></button><button type="button" aria-pressed="false" data-edition="FSD"><b>FSD</b><small>完全自动驾驶能力</small></button></div>
+<div class="stepSub" id="editionHint" aria-live="polite">请选择辅助驾驶版本</div></fieldset>
 <div aria-live="polite" class="setupSub tuUiHidden" id="setupError" role="status"></div>
 <div class="setupActions"><button class="setupPrimary" disabled="" id="saveProfileBtn">保存配置并重启</button><button class="setupSecondary tuUiHidden" id="retryProfileStatusBtn">重新检查状态</button><button class="setupSecondary tuUiHidden" id="setupFactoryResetBtn">恢复出厂设置</button><button class="setupSecondary" id="cancelProfileChangeBtn" style="display:none">取消更改车型</button></div>
 <div class="setupFine">如需更改车型，请在此处操作。</div>
@@ -755,7 +770,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <section class="card quickStrip threeCols tuCols3" id="homeQuickStrip">
 <div class="quickMini" id="nagQuickTile"><div class="qt">减少方向盘接管提醒</div><div class="qs" id="nagModeSub">模式 —</div><label class="toggle"><input id="nagToggle" type="checkbox"/><span class="track"></span></label></div>
 <div class="quickMini" id="blinkQuickTile"><div class="qt">自动开启转向灯</div><div class="qs" id="blinkSub">只在自动变道时</div><label class="toggle"><input id="blinkToggle" type="checkbox"/><span class="track"></span></label></div>
-<div class="quickMini"><div class="qt">红绿灯辅助</div><div class="qs">自动驾驶时</div><label class="toggle"><input id="tlsscToggle" type="checkbox"/><span class="track"></span></label></div>
+<div class="quickMini" id="editionTlsscQuick"><div class="qt">红绿灯辅助</div><div class="qs">自动驾驶时</div><label class="toggle"><input id="tlsscToggle" type="checkbox"/><span class="track"></span></label></div>
 <div class="quickMini tuUiHidden" id="alcQuickTile"><div class="qt">非高速自动变道</div><div class="qs" id="alcQuickSub">关闭 · 原厂</div><label class="toggle"><input id="alcQuickToggle" type="checkbox"/><span class="track"></span></label></div>
 </section>
 <div class="homeInjectionGrid">
@@ -781,7 +796,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <main class="page" data-page="settings">
 <div class="pageTitle">设置</div><div class="pageSub">车辆功能、Wi-Fi、蓝牙和设备管理。</div>
 <section class="card profile profileCompact">
-<div class="profileCompactMain"><span class="profileBadge" id="activeProfileBadge">YL</span><div class="profileIdentity"><div class="profileEyebrow">车辆配置 · 启动时锁定</div><span class="profileModel" id="activeProfileModel">Model Y/YL 2026</span><div class="profileVersion" id="profileVersion">P4-CAN · —</div></div><button class="profileChangeInline" id="changeProfileBtn">更改</button></div>
+<div class="profileCompactMain"><span class="profileBadge" id="activeProfileBadge">YL</span><div class="profileIdentity"><div class="profileEyebrow">车辆配置 · 启动时锁定</div><span class="profileModel" id="activeProfileModel">Model Y/YL 2026</span><div id="editionLabel"></div><div class="profileVersion" id="profileVersion">P4-CAN · —</div></div><button class="profileChangeInline" id="changeProfileBtn">更改</button></div>
 </section>
 <div class="sectionhead"><div class="sectiontitle">功能</div><div class="sectionnote">车辆功能</div></div>
 <section class="card">
@@ -1318,7 +1333,12 @@ function showPage(name){if(name==='devices'&&!s3xyEnabled)name='settings';curren
 document.querySelectorAll('.navbtn').forEach(b=>b.onclick=()=>showPage(b.dataset.page));
 $('homeS3xy').closest('.metric').style.cursor='pointer';$('homeS3xy').closest('.metric').onclick=()=>showPage('devices');
 function tuPollAfterMotion(el){let done=false;const finish=()=>{if(done)return;done=true;if(el?.id==='panelDiag'&&activeDiagBody()){pollTick(false);return}if(typeof forcePoll==='function')forcePoll()};if(!el){setTimeout(finish,0);return}el.addEventListener('animationend',finish,{once:true});setTimeout(finish,340)}
-function openPanel(id,backTo='',dir='fwd'){const diagAlias=diagSectionForPanel(id);if(diagAlias)id='panelDiag';if((id.startsWith('panelDevice')||id==='panelPair')&&!s3xyEnabled){showPage('settings');return;}tuHideAllPanels(dir);const p=$(id);if(!p)return;if(backTo)p.dataset.runtimeBack=backTo;else delete p.dataset.runtimeBack;p.classList.remove('closing');p.dataset.nav=dir;p.classList.add('show');p.scrollTop=0;if(id==='panelBatteryPreheat')$('thermalFold').open=true;if(id==='panelNag')loadNag();if(id==='panelWireless'&&typeof fetchWifi==='function')fetchWifi(true);if(diagAlias)setDiagSection(diagAlias);tuPollAfterMotion(p)}
+const editionPanels=new Set(['panelBlink', 'panelSummon', 'panelTlssc', 'panelAutoLaneChange', 'panelApDriveProfile', 'panelR79', 'panelUlc', 'panelSummonRange', 'panelServiceMode']);
+const editionActions=new Set(['noa_cancel','tlssc_toggle','auto_blinker_toggle','ap_right_lane_change','ap_left_lane_change']);
+function extrasAvailable(){return document.documentElement.dataset.extras==='yes'}
+function openPanel(id,backTo='',dir='fwd'){
+ if(!extrasAvailable()&&editionPanels.has(id))return;
+ const diagAlias=diagSectionForPanel(id);if(diagAlias)id='panelDiag';if((id.startsWith('panelDevice')||id==='panelPair')&&!s3xyEnabled){showPage('settings');return;}tuHideAllPanels(dir);const p=$(id);if(!p)return;if(backTo)p.dataset.runtimeBack=backTo;else delete p.dataset.runtimeBack;p.classList.remove('closing');p.dataset.nav=dir;p.classList.add('show');p.scrollTop=0;if(id==='panelBatteryPreheat')$('thermalFold').open=true;if(id==='panelNag')loadNag();if(id==='panelWireless'&&typeof fetchWifi==='function')fetchWifi(true);if(diagAlias)setDiagSection(diagAlias);tuPollAfterMotion(p)}
 function closePanels(dir='back'){const shown=document.querySelector('.panel.show');tuHideAllPanels(dir);tuPollAfterMotion(shown)}
 function panelBack(btn){const p=btn.closest('.panel');const target=p?.dataset.runtimeBack||p?.dataset.backTarget||'';if(target)openPanel(target,'','back');else closePanels('back')}
 document.querySelectorAll('[data-panel]').forEach(r=>r.onclick=()=>openPanel(r.dataset.panel));document.querySelectorAll('.backbtn').forEach(b=>b.onclick=()=>panelBack(b));
@@ -2129,8 +2149,8 @@ async function fetchSys(prefetched=null){
 function fmtMs(v){v=Number(v)||0;return v>=1000?(v/1000).toFixed(v>=10000?1:2)+' s':v+' ms'}
 function esc(s){return String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 const actionOptions=[['none','None'],['noa_cancel','取消 NOA 变道'],['left_blinker','左转向灯'],['right_blinker','右转向灯'],['ap_right_lane_change','AP 向右变道'],['ap_left_lane_change','AP 向左变道'],['accel_mode_toggle','加速模式切换'],['performance_mode','高性能模式'],['tlssc_toggle','切换 TLSSC'],['auto_blinker_toggle','切换自动转向灯'],['battery_preheat','电池预热'],['research_capture_a','研究记录 A'],['research_capture_b','研究记录 B'],['research_capture_c','研究记录 C'],['research_capture_d','研究记录 D'],['research_capture_reset','重置研究记录']];
-function availableActionOptions(){return actionOptions.filter(([v])=>(!['accel_mode_toggle','performance_mode'].includes(v)||!!window.__p4PedalMapSupported)&&(v!=='auto_blinker_toggle'||!!window.__p4AdvancedEapSupported)&&(!['ap_right_lane_change','ap_left_lane_change'].includes(v)||!!window.__p4ApLaneChangeSupported)&&(v!=='battery_preheat'||!!window.__p4PreheatSupported)&&(!['left_blinker','right_blinker'].includes(v)||!!window.__p4TurnSignalSupported))}
-function actionLabel(v){const x=actionOptions.find(a=>a[0]===v);return x?x[1]:'None'}
+function availableActionOptions(){return actionOptions.filter(([v])=>(extrasAvailable()||!editionActions.has(v))&&(!['accel_mode_toggle','performance_mode'].includes(v)||!!window.__p4PedalMapSupported)&&(v!=='auto_blinker_toggle'||!!window.__p4AdvancedEapSupported)&&(!['ap_right_lane_change','ap_left_lane_change'].includes(v)||!!window.__p4ApLaneChangeSupported)&&(v!=='battery_preheat'||!!window.__p4PreheatSupported)&&(!['left_blinker','right_blinker'].includes(v)||!!window.__p4TurnSignalSupported))}
+function actionLabel(v){if(!extrasAvailable()&&editionActions.has(v))return '当前配置已停用';const x=actionOptions.find(a=>a[0]===v);return x?x[1]:'None'}
 function signalLabel(rssi){rssi=Number(rssi);if(!Number.isFinite(rssi)||rssi<=-120)return'信号不可用';if(rssi>=-55)return'信号极佳';if(rssi>=-70)return'信号良好';if(rssi>=-82)return'信号较弱';return'信号很弱'}
 function friendlyDeviceState(d,btOn=true){if(!btOn)return['蓝牙已关闭','off'];const st=String(d?.state||'');if(st==='READY')return['已连接','good'];if(['SCANNING','FOUND','CONNECTING','CONNECTED'].includes(st))return['Connecting…','wait'];if(['SECURING','DISCOVERING','SUBSCRIBING','HANDSHAKE'].includes(st))return['正在准备…','wait'];if(st==='RETRY')return['正在重新连接…','wait'];if(st==='ERROR')return['连接错误','bad'];return['离线','off']}
 function s3Sig(devs){return devs.map(d=>`${d.id}:${String(d.address).toLowerCase()}`).join('|')}
@@ -2634,7 +2654,7 @@ function pollTick(force=false){
 
  else if(currentPage==='settings'){
   if(force||!settingsLiteValid)pollDue('settingsSnap',1000,fetchSettingsSnapshot,now,force);else pollDue('heartbeat',3000,fetchHeartbeat,now,false);
-  pollDue('driverMonitoring',1200,fetchDriverMonitoringControl,now,force);
+  if(extrasAvailable())pollDue('driverMonitoring',1200,fetchDriverMonitoringControl,now,force);
   pollDue('isaSuppression',1200,fetchIsaSuppressionControl,now,force);
   pollDue('features',1500,()=>window.__refreshFeatures?.(),now,force);
  }
@@ -2713,7 +2733,16 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
       ok();return body;
     }finally{clearTimeout(timer)}
   }
+  let pendingEdition='';
+  const editionChoices=Array.from(document.querySelectorAll('button[data-edition]'));
+  for(const b of editionChoices)b.onclick=()=>{
+    if(profileSaveBusy)return;
+    pendingEdition=b.dataset.edition;setupUpdate();
+  };
   function setupUpdate(){
+    for(const b of editionChoices)b.setAttribute('aria-pressed',String(b.dataset.edition===pendingEdition));
+    q('editionHint').textContent=pendingEdition==='FSD'?'FSD 隐藏重复的 EAP、变道、红绿灯辅助和召唤扩展。':pendingEdition?'沿用上游可用选项和历史设置，仍受车型及接线限制。':'请选择辅助驾驶版本';
+
     choices.forEach(b=>b.classList.toggle('selected',KEY_TO_ID[b.dataset.vehicle]===pendingProfile));
     topologyChoices.forEach(b=>b.classList.toggle('selected',TOPOLOGY_KEY_TO_ID[b.dataset.topology]===pendingTopology));
     turnChoices.forEach(b=>b.classList.toggle('selected',(b.dataset.turn==='STALKLESS'?2:1)===pendingTurn));
@@ -2722,12 +2751,16 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
     q('setupCanSummary').textContent=p?[1,2,3].map(n=>'CAN '+n+' '+physicalCanRole(n,pendingProfile)).join(' · '):'选择车辆后可查看总线用途。';
     const highlandBody=pendingProfile===4&&pendingTopology===2;
     q('highlandTurnStep')?.classList.toggle('show',highlandBody);
-    const ready=!!p&&!!t&&(!highlandBody||(pendingTurn===1||pendingTurn===2));q('saveProfileBtn').disabled=!ready||!profileStatusReady||!!profileStatus?.nvsError||profileReadBusy||profileSaveBusy||profileSaveUncertain||profileRebootPending;
+    const ready=!!pendingEdition&&!!p&&!!t&&(!highlandBody||(pendingTurn===1||pendingTurn===2));q('saveProfileBtn').disabled=!ready||!profileStatusReady||!!profileStatus?.nvsError||profileReadBusy||profileSaveBusy||profileSaveUncertain||profileRebootPending;
     q('confirmProfileSave').disabled=q('saveProfileBtn').disabled;
     [...choices,...topologyChoices,...turnChoices].forEach(b=>b.disabled=profileSaveBusy);
   }
   function enterSetup(change=false,preserve=false){
     profileChange=change;
+    pendingEdition=['AP','EAP','FSD'].includes(profileStatus?.edition)?profileStatus.edition:'';
+    if(!change && profileStatus?.profile && !pendingProfile){
+      pendingProfile=Number(profileStatus.profile);pendingTopology=Number(profileStatus.topology);pendingTurn=Number(profileStatus.turn);
+    }
     if(change&&profileStatus?.profile){
       pendingProfile=Number(profileStatus.profile);pendingTopology=Number(profileStatus.topology)||(pendingProfile===1?1:2);pendingTurn=Number(profileStatus.turn)||0;
     }else if(!preserve){pendingProfile=0;pendingTopology=0;pendingTurn=0}
@@ -2737,6 +2770,11 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
     document.body.classList.add('setup-active');setupMessage(profileStatus?.nvsError?'NVS 存储不可用，无法保存车辆配置。请使用“恢复出厂设置”进行恢复；此操作会清除所有设置和 BLE 配对信息。':profileSaveUncertain?'无法确认保存结果。请重新连接 P4-CAN Wi-Fi，并先点击“检查状态”再重试。控制器可能已经在重启。':'',profileSaveUncertain&&!profileStatus?.nvsError);setupUpdate();window.scrollTo(0,0);
   }
   function applyProfile(s){
+    const allowed=s.editionExtras===true&&['AP','EAP'].includes(s.edition);
+    document.documentElement.dataset.extras=allowed?'yes':'no';
+    q('editionLabel').textContent='车辆配置 · 辅助驾驶版本 · '+(s.edition||'—');
+    for(const id of editionPanels){const panel=q(id);if(panel)panel.inert=!allowed;}
+
     profileStatus=s;window.__p4ProfileId=Number(s.profile);window.__p4TopologyId=Number(s.topology);window.__p4PedalMapSupported=!!s.pedalMapSupported;window.__p4AdvancedEapSupported=!!s.advancedEapSupported;window.__p4TurnSignalSupported=Number(s.turn)!==0;window.__p4ApLaneChangeSupported=Number(s.turn)===1;window.__p4PreheatSupported=!!s.preheatSupported;window.__p4NagSupported=!!s.nagSupported;window.__p4NagTorqueSupported=!!s.nagTorqueSupported;window.__p4NagTsl9Supported=!!s.nagTsl9Supported;window.__p4CanBName=s.canB||'';renderR79Hw3(r79Hw3Saved);const p=PROFILES[Number(s.profile)],t=TOPOLOGIES[Number(s.topology)];if(!p||!t)return;
     q('activeProfileModel').textContent=p.name;q('activeProfileBadge').textContent=p.badge;renderPhysicalCanLabels(s.profile);
     const nagSupported=!!s.nagSupported,advSupported=!!s.advancedEapSupported;
@@ -2750,7 +2788,7 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
   async function saveProfile(){
     if(q('saveProfileBtn').disabled)return;
     const p=PROFILES[pendingProfile],t=TOPOLOGIES[pendingTopology];if(!p||!t)return;const highlandBody=pendingProfile===4&&pendingTopology===2;const turn=resolvedSetupTurn();if(highlandBody&&turn!==1&&turn!==2)return;
-    q('profileConfirmSummary').textContent=p.name+'\n'+[1,2,3].map(n=>'CAN '+n+' '+physicalCanRole(n,pendingProfile)).join(' / ')+'\n'+capabilityText(t)+'\nTURN · '+turnText(turn);openModal('profileConfirmModal');
+    q('profileConfirmSummary').textContent=p.name+' · '+pendingEdition+'\n'+[1,2,3].map(n=>'CAN '+n+' '+physicalCanRole(n,pendingProfile)).join(' / ')+'\n'+(pendingEdition==='FSD'?q('editionHint').textContent:capabilityText(t))+'\nTURN · '+turnText(turn);openModal('profileConfirmModal');
   }
   q('cancelProfileSave').onclick=()=>closeModal('profileConfirmModal');
   q('confirmProfileSave').onclick=async()=>{
@@ -2759,12 +2797,13 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
     const turn=resolvedSetupTurn();profileSaveBusy=true;setupMessage();setupUpdate();
     closeModal('profileConfirmModal');q('profileRebootSub').textContent=`Saving ${p.name} · ${t.name} and rebooting before CAN initialization…`;q('profileRebootScreen').classList.add('show');
     try{
-      const result=await profileRequest('/api/profile/select?profile='+pendingProfile+'&topology='+pendingTopology+'&turn='+turn,'POST');
+      const result=await profileRequest('/api/profile/select?profile='+pendingProfile+'&topology='+pendingTopology+'&turn='+turn+'&edition='+pendingEdition,'POST');
       if(result.ok!==true||result.rebooting!==true)throw new Error('保存响应未确认');
       profileRebootPending=true;
       waitForP4CanReconnect({title:'正在重启 P4-CAN',sub:'正在应用 '+p.name+' · '+t.name+' before CAN initialization.\nReconnect to P4-CAN Wi-Fi manually if Auto-Join is disabled.'});
     }catch(e){
       q('profileRebootScreen').classList.remove('show');
+      if(e.message==='park-required'){setupMessage('请挂入 P 挡并等待挡位信号更新后重试。',true);return;}
       if(e.httpStatus){
         if(e.message==='NVS 不可用；需要恢复出厂设置')profileStatus.nvsError=true;
         setupMessage('车辆配置保存失败：'+e.message+'. '+(profileStatus?.nvsError?'NVS 存储不可用。请使用“恢复出厂设置”进行恢复；此操作会清除所有设置和 BLE 配对信息。':'已保留你的选择。请再次点击“保存配置并重启”。'));

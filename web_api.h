@@ -3480,6 +3480,8 @@ static void httpSystemStats() {
 
 // ─── Universal v3.3 profile / feature policy APIs ───────────────────
 static void writeProfileCapabilityJson(JsonWriterArduino &jw) {
+  jw.string("edition", editionName(vehicleEdition));
+  jw.boolean("editionExtras", editionAllowsExtras());
   jw.boolean("nagSupported", activeProfileNagSupported());
   jw.boolean("nagTorqueSupported", activeProfileNagTorqueSupported());
   jw.boolean("nagTsl9Supported", activeProfileNagTsl9Supported());
@@ -3675,6 +3677,10 @@ static void httpSeatConfig() {
   server.send(200, "application/json", seatControlJson());
 }
 
+static void httpEditionDenied() {
+  server.send(403, "application/json", R"({"ok":false,"error":"edition-restricted"})");
+}
+
 static void httpProfileStatus() {
   server.send(200, "application/json", vehicleProfileStatusJson());
 }
@@ -3757,6 +3763,23 @@ static void httpFeatureStatus() {
 }
 
 static void httpProfileSelect() {
+  const String requested = server.arg("edition");
+  const auto edition = parseEdition(requested.c_str());
+  if (edition == VehicleEdition::Unset || requested.length() != strlen(editionName(edition))) {
+    server.send(400, "application/json", R"({"error":"invalid-edition"})");
+    return;
+  }
+  if (!vehicleProfileSetupMode) {
+    const uint32_t now = millis();
+    portENTER_CRITICAL(&stateMux);
+    const bool parked = gear118Raw == TESLA_GEAR_P && gear118Ms &&
+        uint32_t(now - gear118Ms) <= 1000u && !gateSummoning;
+    portEXIT_CRITICAL(&stateMux);
+    if (!parked) {
+      server.send(409, "application/json", R"({"error":"park-required"})");
+      return;
+    }
+  }
   if (vehicleProfileNvsError) {
     server.send(503, "application/json", "{\"ok\":false,\"error\":\"nvs unavailable; factory reset required\"}");
     return;
@@ -3810,7 +3833,7 @@ static void httpProfileSelect() {
   }
   setCanTxAdministrativeHold(true);
   if (!vehicleProfileSetupMode) invalidateCanTxStateForFullRecovery();
-  if (!vehicleProfileSave((uint8_t)profile, topology, turn)) {
+  if (!vehicleProfileSave((uint8_t)profile, topology, turn, edition)) {
     setCanTxAdministrativeHold(false);
     server.send(500, "application/json", "{\"ok\":false,\"error\":\"profile NVS write failed\"}");
     return;
@@ -6696,9 +6719,9 @@ static void webTask(void *arg) {
     server.on("/api/door-hazard/stats",HTTP_GET,httpDoorHazardStats);
     server.on("/api/door-hazard/update",HTTP_POST,httpDoorHazardUpdate);
     server.on("/api/service-mode/stats",HTTP_GET,httpServiceSettingsStats);
-    server.on("/api/service-mode/enter",HTTP_POST,httpServiceSettingsEnter);
-    server.on("/api/service-mode/restore",HTTP_POST,httpServiceSettingsRestore);
-    server.on("/api/service-mode/anti-restart",HTTP_POST,httpServiceSettingsAntiRestart);
+    server.on("/api/service-mode/enter",HTTP_POST,editionAllowsExtras() ? httpServiceSettingsEnter : httpEditionDenied);
+    server.on("/api/service-mode/restore",HTTP_POST,editionAllowsExtras() ? httpServiceSettingsRestore : httpEditionDenied);
+    server.on("/api/service-mode/anti-restart",HTTP_POST,editionAllowsExtras() ? httpServiceSettingsAntiRestart : httpEditionDenied);
     server.on("/api/smartshift/stats",HTTP_GET,httpGearShiftStatus);
     server.on("/api/smartshift/update",HTTP_POST,httpGearShiftConfig);
     server.on("/api/smartshift/log",HTTP_GET,httpGearShiftLog);
@@ -6717,7 +6740,7 @@ static void webTask(void *arg) {
     server.on("/api/driver-monitoring/config", HTTP_GET,
               httpDriverMonitoringControlConfig);
     server.on("/api/driver-monitoring/config", HTTP_POST,
-              httpDriverMonitoringControlUpdate);
+              editionAllowsExtras() ? httpDriverMonitoringControlUpdate : httpEditionDenied);
 
 
     server.on("/api/isa-suppression/config", HTTP_GET,
@@ -6726,54 +6749,54 @@ static void webTask(void *arg) {
               httpIsaSuppressionControlUpdate);
     server.on("/api/summon/stats", HTTP_GET, httpSummonStats);
     server.on("/api/summon-range/stats", HTTP_GET, httpSummonRangeStats);
-    server.on("/api/summon-range/update", HTTP_POST, httpSummonRangeUpdate);
+    server.on("/api/summon-range/update", HTTP_POST, editionAllowsExtras() ? httpSummonRangeUpdate : httpEditionDenied);
     server.on("/api/seat/stats", HTTP_GET, httpSeatStats);
     server.on("/api/seat/action", HTTP_POST, httpSeatAction);
     server.on("/api/seat/config", HTTP_POST, httpSeatConfig);
-    server.on("/api/summon/tlssc-enable", HTTP_POST, httpSummonTlsscEnable);
-    server.on("/api/summon/tlssc-disable", HTTP_POST, httpSummonTlsscDisable);
-    server.on("/api/summon/tlssc-highway-gate", HTTP_POST, httpSummonTlsscHighwayGate);
-    server.on("/api/summon/tlssc-noa-block", HTTP_POST, httpSummonTlsscNoaBlock);
+    server.on("/api/summon/tlssc-enable", HTTP_POST, editionAllowsExtras() ? httpSummonTlsscEnable : httpEditionDenied);
+    server.on("/api/summon/tlssc-disable", HTTP_POST, editionAllowsExtras() ? httpSummonTlsscDisable : httpEditionDenied);
+    server.on("/api/summon/tlssc-highway-gate", HTTP_POST, editionAllowsExtras() ? httpSummonTlsscHighwayGate : httpEditionDenied);
+    server.on("/api/summon/tlssc-noa-block", HTTP_POST, editionAllowsExtras() ? httpSummonTlsscNoaBlock : httpEditionDenied);
     server.on("/api/blinkA/stats", HTTP_GET, httpBlinkAStats);
-    server.on("/api/blinkA/enable", HTTP_POST, httpBlinkAEnable);
-    server.on("/api/blinkA/disable", HTTP_POST, httpBlinkADisable);
-    server.on("/api/blinkA/delay", HTTP_POST, httpBlinkADelay);
-    server.on("/api/blinkA/timing", HTTP_POST, httpBlinkATiming);
-    server.on("/api/blinkA/tx-mode", HTTP_POST, httpBlinkATxMode);
+    server.on("/api/blinkA/enable", HTTP_POST, editionAllowsExtras() ? httpBlinkAEnable : httpEditionDenied);
+    server.on("/api/blinkA/disable", HTTP_POST, editionAllowsExtras() ? httpBlinkADisable : httpEditionDenied);
+    server.on("/api/blinkA/delay", HTTP_POST, editionAllowsExtras() ? httpBlinkADelay : httpEditionDenied);
+    server.on("/api/blinkA/timing", HTTP_POST, editionAllowsExtras() ? httpBlinkATiming : httpEditionDenied);
+    server.on("/api/blinkA/tx-mode", HTTP_POST, editionAllowsExtras() ? httpBlinkATxMode : httpEditionDenied);
     server.on("/api/lab/driver-window/stats", HTTP_GET, httpDriverWindowLabStats);
     server.on("/api/lab/driver-window/open", HTTP_POST, httpDriverWindowLabOpen);
     server.on("/api/lab/summon-heartbeat/stats", HTTP_GET,
               httpSummonHeartbeatOverrideStats);
     server.on("/api/lab/summon-heartbeat/update", HTTP_POST,
-              httpSummonHeartbeatOverrideUpdate);
+              editionAllowsExtras() ? httpSummonHeartbeatOverrideUpdate : httpEditionDenied);
     server.on("/api/features/status", HTTP_GET, httpFeatureStatus);
     server.on("/api/features/lab", HTTP_POST, httpFeatureLab);
     server.on("/api/features/preheat", HTTP_POST, httpFeaturePreheat);
     server.on("/api/preheat/stats", HTTP_GET, httpPreheatStats);
     server.on("/api/preheat/set", HTTP_POST, httpPreheatSet);
-    server.on("/api/features/door-cancel", HTTP_POST, httpFeatureDoorCancel);
-    server.on("/api/features/ap-drive-profile", HTTP_POST, httpFeatureApDriveProfile);
+    server.on("/api/features/door-cancel", HTTP_POST, editionAllowsExtras() ? httpFeatureDoorCancel : httpEditionDenied);
+    server.on("/api/features/ap-drive-profile", HTTP_POST, editionAllowsExtras() ? httpFeatureApDriveProfile : httpEditionDenied);
     server.on("/api/features/s3xy", HTTP_POST, httpFeatureS3xy);
     server.on("/api/das/stats", HTTP_GET, httpDasTelemetryStats);
     server.on("/api/r79/stats", HTTP_GET, httpR79Stats);
     server.on("/api/r79/summon-test/stats",HTTP_GET,httpSummonTestStats);
-    server.on("/api/r79/summon-test/update",HTTP_POST,httpSummonTestUpdate);
+    server.on("/api/r79/summon-test/update",HTTP_POST,editionAllowsExtras() ? httpSummonTestUpdate : httpEditionDenied);
     server.on("/api/r79/hardcore/stats",HTTP_GET,httpHardcoreEchoStats);
-    server.on("/api/r79/hardcore/update",HTTP_POST,httpHardcoreEchoUpdate);
+    server.on("/api/r79/hardcore/update",HTTP_POST,editionAllowsExtras() ? httpHardcoreEchoUpdate : httpEditionDenied);
     server.on("/api/r79/timing/status", HTTP_GET, httpP4R79TimingStatus);
-    server.on("/api/r79/timing/start", HTTP_POST, httpP4R79TimingStart);
-    server.on("/api/r79/timing/stop", HTTP_POST, httpP4R79TimingStop);
+    server.on("/api/r79/timing/start", HTTP_POST, editionAllowsExtras() ? httpP4R79TimingStart : httpEditionDenied);
+    server.on("/api/r79/timing/stop", HTTP_POST, editionAllowsExtras() ? httpP4R79TimingStop : httpEditionDenied);
     server.on("/api/r79/timing/csv", HTTP_GET, httpP4R79TimingCsv);
-    server.on("/api/r79/update", HTTP_POST, httpR79Update);
+    server.on("/api/r79/update", HTTP_POST, editionAllowsExtras() ? httpR79Update : httpEditionDenied);
     server.on("/api/r79/ap-control/stats", HTTP_GET, httpR79ApControlStats);
-    server.on("/api/r79/ap-control/update", HTTP_POST, httpR79ApControlUpdate);
+    server.on("/api/r79/ap-control/update", HTTP_POST, editionAllowsExtras() ? httpR79ApControlUpdate : httpEditionDenied);
     server.on("/api/nag/h-profile/stats", HTTP_GET, httpNagHumanProfileStats);
     server.on("/api/nag/h-profile/update", HTTP_POST, httpNagHumanProfileUpdate);
     server.on("/api/nag/h-profile/reset", HTTP_POST, httpNagHumanProfileReset);
     server.on("/api/ulc/stats", HTTP_GET, httpUlcStats);
-    server.on("/api/ulc/update", HTTP_POST, httpUlcUpdate);
+    server.on("/api/ulc/update", HTTP_POST, editionAllowsExtras() ? httpUlcUpdate : httpEditionDenied);
     server.on("/api/lab/auto-lane-change/stats", HTTP_GET, httpAutoLaneChangeLabStats);
-    server.on("/api/lab/auto-lane-change/update", HTTP_POST, httpAutoLaneChangeLabUpdate);
+    server.on("/api/lab/auto-lane-change/update", HTTP_POST, editionAllowsExtras() ? httpAutoLaneChangeLabUpdate : httpEditionDenied);
     server.on("/api/country/stats", HTTP_GET, httpCountryOverrideStats);
     server.on("/api/country/update", HTTP_POST, httpCountryOverrideUpdate);
     server.on("/api/lab/country/stats", HTTP_GET, httpCountryOverrideStats);
@@ -6821,7 +6844,7 @@ static void webTask(void *arg) {
 
   for (;;) {
     server.handleClient();
-    eapNrPersistFrame();
+    if (editionAllowsExtras()) eapNrPersistFrame();
     p4R79TimingDriverPoll();
     researchCaptureService();
     preheatSettingsService();

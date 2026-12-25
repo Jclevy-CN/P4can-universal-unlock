@@ -1,0 +1,64 @@
+// Node 20+, jsdom 26. All requests stay in memory.
+const {JSDOM, VirtualConsole}=require('jsdom');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+async function check(file,edition){
+  const errors=[],calls=[];
+  const vc=new VirtualConsole();
+  vc.on('jsdomError',e=>{if(!['css parsing','not implemented'].includes(e.type))errors.push(e.detail||e)});
+  const extras=edition==='AP'||edition==='EAP';
+  const dom=new JSDOM(fs.readFileSync(path.join(__dirname,'..',file),'utf8'),{
+    url:'http://localhost/',runScripts:'dangerously',pretendToBeVisual:true,virtualConsole:vc,
+    beforeParse(w){
+      Object.assign(w,{Response,TextEncoder,TextDecoder,scrollTo(){},
+        matchMedia:()=>({matches:false,addEventListener(){}}),
+        fetch:async url=>{
+          calls.push(String(url));
+          if(String(url).includes('/api/profile/select'))return Response.json({error:'park-required'},{status:409});
+          return Response.json({ok:true,profile:2,topology:2,turn:1,edition,editionExtras:extras,
+            setupMode:!edition,configured:!!edition,advancedEapSupported:extras,
+            nagSupported:true,preheatSupported:true,pedalMapSupported:true,stalkSupported:true,
+            canEnter:true,fwVersion:'test',torque:[],devices:[],fast:{},slow:{}});
+        }});
+      w.HTMLElement.prototype.scrollTo=()=>{};
+    }
+  });
+  const w=dom.window,by=id=>w.document.getElementById(id);
+  try{
+    await sleep(220);
+    assert.deepEqual(errors,[]);
+    if(edition){
+      assert(by('editionLabel').textContent.includes(edition));
+      w.showPage('settings');
+      for(const id of ['Blink','SummonRange','R79','Ulc','ServiceMode','Tlssc','AutoLaneChange','ApDriveProfile']){
+        const row=w.document.querySelector('[data-panel="panel'+id+'"]');
+        assert.equal(w.getComputedStyle(row).display==='none',!extras,id);
+        if(!extras){w.openPanel('panel'+id);assert(!by('panel'+id).classList.contains('show'));}
+      }
+      for(const id of ['editionTlsscQuick','blinkQuickTile','serviceModeSettingsCard','driverMonitoringRow'])
+        assert.equal(w.getComputedStyle(by(id)).display==='none',!extras,id);
+      for(const id of ['Lighting','BatteryPreheat','SmartShift','Diag'])
+        assert.notEqual(w.getComputedStyle(w.document.querySelector('[data-panel="panel'+id+'"]')).display,'none');
+      assert.equal(w.availableActionOptions().some(([a])=>a==='tlssc_toggle'),extras);
+      by('changeProfileBtn').click();
+      assert.equal(w.document.querySelector('[data-edition][aria-pressed=true]').dataset.edition,edition);
+    }else assert(by('saveProfileBtn').disabled);
+    const next=edition==='FSD'?'AP':'FSD';
+    w.document.querySelector('[data-edition="'+next+'"]').click();
+    assert(!by('saveProfileBtn').disabled);
+    by('saveProfileBtn').click();
+    assert(by('profileConfirmSummary').textContent.includes(next));
+    by('confirmProfileSave').click();
+    await sleep(50);
+    assert(calls.some(x=>x.includes('/api/profile/select?')&&x.includes('edition='+next)));
+    assert(by('setupError').textContent.includes('P'));
+    assert.deepEqual(errors,[]);
+    console.log('PASS',file,edition||'unconfigured');
+  }finally{w.close()}
+}
+(async()=>{
+  for(const file of ['zh-CN/dashboard_source.zh-CN.html','dashboard_source.html','zh-TW/dashboard_source.zh-TW.html'])
+    for(const edition of ['FSD','EAP','AP',''])await check(file,edition);
+})().catch(e=>{console.error(e);process.exitCode=1});

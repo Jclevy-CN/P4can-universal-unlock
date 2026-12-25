@@ -79,7 +79,7 @@
 #include "text_format_arduino.h"
 #include "json_writer_arduino.h"
 
-#define FW_VERSION "v3.39.0"
+#define FW_VERSION "v3.39.0-vehicle.1"
 
 
 #include "p4can_core_state.h"
@@ -234,22 +234,33 @@ void setup() {
   featureCfgLoad();
   dcasLoad();
   gearShiftConfigLoad();
-  serviceSettingsLoad();
-  eapNrLoad();
+  if (editionAllowsExtras()) {
+    serviceSettingsLoad();
+    eapNrLoad();
+  } else {
+    eapNrEnabled = false;
+    doorOpenCancelEnabled = false;
+    // The camera override depends on the disabled R79 path.
+    driverMonitoringDisableEnabled = false;
+  }
   seatLoad();
-  sruLoad();
+  if (editionAllowsExtras()) sruLoad();
   lightingSettingsLoad();
   doorHazardConfigLoad();
 
   nagCfgLoad();
-  summonCfgLoad();
-  ulcCfgLoadAndMigrate();
+  if (editionAllowsExtras()) {
+    summonCfgLoad();
+    ulcCfgLoadAndMigrate();
+  }
   retiredLabSpeedSettingsCleanup();
-  autoLaneChangeLabCfgLoadAndMigrate();
+  if (editionAllowsExtras()) autoLaneChangeLabCfgLoadAndMigrate();
   countryOverrideCfgLoad();
   r79CfgLoad();
-  hcEchoLoad();
-  summonTestLoad();
+  if (editionAllowsExtras()) {
+    hcEchoLoad();
+    summonTestLoad();
+  }
   s3xyAutoLoadConfig();
   nvsSchemaFinalize();
   canBusOffPersistenceLoad();
@@ -317,7 +328,7 @@ void setup() {
   if(xTaskCreatePinnedToCore(lightingTask,"lighting",4096,nullptr,1,nullptr,0)!=pdPASS)restartP4CanSafely();
   if(xTaskCreatePinnedToCore(seatControlTask,"seatCtl",5120,nullptr,1,nullptr,0)!=pdPASS)
     P4CAN_SERIAL_PRINTLN("Seat control task creation failed");
-  if(xTaskCreatePinnedToCore(sruTask,"summon",4096,nullptr,1,nullptr,0)!=pdPASS)
+  if(editionAllowsExtras() && xTaskCreatePinnedToCore(sruTask,"summon",4096,nullptr,1,nullptr,0)!=pdPASS)
     P4CAN_SERIAL_PRINTLN("Unlimited summon task creation failed");
   bootCaptureMarkOnce(&bootCapCanTasksStartedMs);
 

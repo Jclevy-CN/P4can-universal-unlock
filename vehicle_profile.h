@@ -299,6 +299,7 @@ static inline const char *turnSignalVariantName(uint8_t turn) {
 
 #ifdef ARDUINO
 #include "nvs_checked.h"
+#include "vehicle_edition.h"
 static constexpr const char *VEHICLE_PROFILE_NAMESPACE = "v3profile";
 static constexpr const char *VEHICLE_PROFILE_KEY = "profile";
 static constexpr const char *VEHICLE_TOPOLOGY_KEY = "topology";
@@ -365,7 +366,7 @@ static inline bool activeProfileNagTsl9OnBody39B() {
 }
 
 static inline bool activeProfileAdvancedEapSupported() {
-  return vehicleProfileAdvancedEapSupported(activeVehicleProfile, activeVehicleTopology);
+  return editionAllowsExtras() && vehicleProfileAdvancedEapSupported(activeVehicleProfile, activeVehicleTopology);
 }
 
 static inline bool activeProfileBodyControlsSupported() {
@@ -377,7 +378,7 @@ static inline bool activeProfilePedalMapSupported() {
 }
 
 static inline bool activeProfileApDriveProfileSupported() {
-  return vehicleProfileApDriveProfileSupported(activeVehicleProfile, activeVehicleTopology);
+  return editionAllowsExtras() && vehicleProfileApDriveProfileSupported(activeVehicleProfile, activeVehicleTopology);
 }
 
 static inline bool activeProfilePreheatSupported() {
@@ -393,7 +394,7 @@ static inline bool activeProfileVehicleBusOnCanB() {
 }
 
 static inline bool activeProfileUlcNoConfirmSupported() {
-  return vehicleProfileUlcNoConfirmSupported(activeVehicleProfile, activeVehicleTopology);
+  return editionAllowsExtras() && vehicleProfileUlcNoConfirmSupported(activeVehicleProfile, activeVehicleTopology);
 }
 
 static inline bool activeProfileNagGateDependsOnCanB() {
@@ -401,15 +402,15 @@ static inline bool activeProfileNagGateDependsOnCanB() {
 }
 
 static inline bool activeProfileR79Hw3Supported() {
-  return vehicleProfileR79Hw3Supported(activeVehicleProfile, activeVehicleTopology);
+  return editionAllowsExtras() && vehicleProfileR79Hw3Supported(activeVehicleProfile, activeVehicleTopology);
 }
 
 static inline bool activeProfileEuUnlockSupported() {
-  return vehicleProfileEuUnlockSupported(activeVehicleProfile, activeVehicleTopology);
+  return editionAllowsExtras() && vehicleProfileEuUnlockSupported(activeVehicleProfile, activeVehicleTopology);
 }
 
 static inline bool activeProfileDmsNagSupported() {
-  return vehicleProfileDmsNagSupported(activeVehicleProfile, activeVehicleTopology);
+  return editionAllowsExtras() && vehicleProfileDmsNagSupported(activeVehicleProfile, activeVehicleTopology);
 }
 
 static inline const char *activeProfileCanAName() {
@@ -433,6 +434,7 @@ static bool vehicleProfileLoadFromNvs() {
   CheckedPreferences p;
   if (!p.begin(VEHICLE_PROFILE_NAMESPACE, true)) return false;
   const uint8_t id = p.getUChar(VEHICLE_PROFILE_KEY, VEHICLE_PROFILE_NONE);
+  const auto edition = static_cast<VehicleEdition>(p.getUChar("edition", 0));
   const uint8_t topologyStored = p.getUChar(VEHICLE_TOPOLOGY_KEY, VEHICLE_TOPOLOGY_NONE);
   const uint8_t turnStored = p.getUChar(VEHICLE_TURN_KEY, TURN_SIGNAL_UNSET);
   const bool initialized = p.getBool(VEHICLE_UNIVERSAL_INIT_KEY, false);
@@ -457,24 +459,35 @@ static bool vehicleProfileLoadFromNvs() {
   activeVehicleProfile = id;
   activeVehicleTopology = topology;
   activeTurnSignalVariant = resolved;
+  // Old installations must explicitly confirm their existing model and package.
+  if (!*editionName(edition)) return false;
+  vehicleEdition = edition;
   vehicleProfileSetupMode = false;
   return true;
 }
 
-static bool vehicleProfileSave(uint8_t id, uint8_t topology, uint8_t requestedTurn) {
+static bool vehicleProfileSave(uint8_t id, uint8_t topology, uint8_t requestedTurn, VehicleEdition edition) {
+  if (!*editionName(edition)) return false;
   if (!vehicleProfileTopologyValid(id, topology)) return false;
   const TurnSignalVariant turn = vehicleProfileResolvedTurn(id, topology, requestedTurn);
   if (!vehicleProfileTurnValid(id, topology, turn)) return false;
 
   Preferences p;
   if (!p.begin(VEHICLE_PROFILE_NAMESPACE, false)) return false;
+  // Invalidate first. Power loss during any later write returns to safe setup.
+  if (p.putUChar("edition", 0) != 1 || p.getUChar("edition", 255) != 0) {
+    p.end(); return false;
+  }
   const bool ok1 = p.putBool(VEHICLE_UNIVERSAL_INIT_KEY, true) > 0;
   const bool ok2 = p.putUChar(VEHICLE_PROFILE_KEY, id) > 0;
   const bool ok3 = p.putUChar(VEHICLE_TOPOLOGY_KEY, topology) > 0;
   const bool ok4 = p.putUChar(VEHICLE_TURN_KEY, (uint8_t)turn) > 0;
   const bool ok5 = p.putBool(VEHICLE_MIGRATION_NOTICE_KEY, false) > 0;
+  const uint8_t code = static_cast<uint8_t>(edition);
+  const bool committed = ok1 && ok2 && ok3 && ok4 && ok5 &&
+      p.putUChar("edition", code) == 1 && p.getUChar("edition", 0) == code;
   p.end();
-  return ok1 && ok2 && ok3 && ok4 && ok5;
+  return committed;
 }
 
 #endif

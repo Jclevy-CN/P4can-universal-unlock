@@ -1,3 +1,38 @@
+# 车辆配置版 · v3.39.0-vehicle.1
+
+本分支基于 [Prerealease 3.39.0](https://github.com/06066060606060/P4can-universal-unlock/tree/f7fdb74800cd13c2bec50c92ab95668939f71cfa)。与 fsd-lite 独立维护。仅供离线审阅和台架验证。
+
+## 选择辅助驾驶版本
+
+首次安装或从未保存过辅助驾驶版本的固件升级时，设备进入设置模式，CAN 控制任务和蓝牙不会启动。确认车型、接线和转向灯控制方式，再选择 **AP、EAP 或 FSD**，保存并重启。后续可在 **设置 → 车辆配置 → 更改** 中修改。运行中修改需收到最近一秒内的 P 挡状态且未在召唤。缺少挡位信号时会拒绝更改。
+
+选择依据是车主确认的原车配置。程序不读取或修改 Tesla 授权，也不会随某次驾驶中 AP/FSD 的启停改变选择。旧版客户端提交车辆配置时必须同时提供 edition 字段。
+
+| 功能 | AP、EAP | FSD |
+|---|---|---|
+| 维护模式中的 EAP 开启、恢复和防重启 | 沿用上游 | 隐藏并禁用 |
+| 自动转向灯、打灯变道、变道确认、开门键取消变道 | 沿用上游 | 隐藏并禁用 |
+| 红绿灯辅助、辅助驾驶加速和减速设置 | 沿用上游 | 隐藏并禁用 |
+| R79 高级控制、召唤扩展和相关实验开关 | 沿用上游 | 隐藏并禁用 |
+| 依赖 R79 的车内摄像头监控覆盖开关 | 沿用上游 | 隐藏并禁用，保留原车监控 |
+| S3XY 的 NOA 取消、红绿灯、自动转向灯和左右 AP 变道动作 | 沿用上游 | 禁止分配和执行 |
+| 灯光、开门警示、热管理、仪表盘、诊断、记录及升级 | 沿用上游 | 沿用上游 |
+
+所有选项仍受原有车型和硬件能力限制。FSD 不删除历史配置，切回 AP 或 EAP 时原有配置可能重新生效。切换前请核对旧设置。开门警示灯与开门键取消变道是独立功能。
+
+此分支仅做配置分级，未修复上游 SmartShift 的等待确认重发或开门警示灯的过期反馈问题。上游会加载历史控制配置。不要在道路车辆上使用此测试版。下方为上游原始说明，涉及功能可用性的描述须结合上表阅读。
+
+## 离线测试
+
+使用 Python 3、C++17、Node.js 20+ 和 jsdom 26 运行下列命令。模拟测试不连接车辆。
+
+```sh
+python3 tests/test_vehicle_edition.py
+node tests/test_vehicle_edition.cjs
+```
+
+---
+
 # P4-CAN Universal Unlock v3.39.0
 
 R79 Mode 1 transport uses the v3.29.3 ordinary TWAI FIFO behavior: selected 0/2 ms enqueue wait, Summon READY/ACTIVE timeout queue purge and immediate retry, followed by bounded 5/15/30 ms recovery. New RX MUX1 traffic does not interrupt this wait or revoke an already queued R79 frame. Explicit injection/maintenance blocks and current vehicle profiles remain effective. The MUX2 quiet slot keeps its configurable delay (150 ms default) and 340 ms limit. No native priority-slot or queued-frame generation/permission-expiry filtering is applied to this R79 path. Host differential regression: `python3 tests/test_r79_queue_preservation_host.py` (Linux g++/cc).
