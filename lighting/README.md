@@ -97,8 +97,19 @@ Blind diagnostics decode the openDBC Model 3 PARTY DAS_status definition
 (0x39B), track each bus separately, reject malformed/checksum-invalid frames,
 and require counter continuity and fresh samples. Values 1 and 2 indicate
 warning, 3 unavailable. The actual Model Y HW4 interface mapping and checksum
-are not validated on hardware. Independent left/right lamp control and a
-day/night signal are not established; use the lower configured brightness.
+are not validated on hardware. The candidate ModelY 2026.26.6.5
+UI_ambientLightingCtrls layout from [talas9/tesla-can-signal-db](https://github.com/talas9/tesla-can-signal-db/blob/main/docs/modely/2026.26.6.5/veh/ui/ui_ambientlightingctrls.md) supplies six
+target bits. Isolated bench warning targets are front door + instrument panel
+on the corresponding side; rear doors are never selected. Restoration is
+scoped to successfully enqueued targets removed from the current warning.
+A removed side is restored before the next warning frame, one frame per fresh
+OEM frame. Require a genuine compatible OEM baseline selecting all four front
+zones, valid brightness and enabled RGB; never guess a per-zone original
+color. If OEM traffic, transport or template is unavailable, yield rather than
+inject unsafely. Physical restoration and actual per-zone acceptance remain
+unverified. Unknown day/night uses the lower configured brightness.
+Diagnostics distinguish detected warning zones, last successfully enqueued
+warning zones (not physical feedback), and compatible OEM template availability.
 
 Rapid-deceleration diagnostics use the candidate PARTY speed signal (0x257)
 and consecutive, time-bounded samples, with plausibility checks, cooldown

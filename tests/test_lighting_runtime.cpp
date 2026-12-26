@@ -60,6 +60,10 @@ void speedFrame(int32_t speedX100,uint8_t counter,uint8_t bus=P4_PARTY){
 }
 void fogOemOn(){uint8_t d[8]={1,2,0x80,4,5,6,7,8};lightingObserve(P4_BODY,0x273,8,d,canTxBarrierState.epoch,now);}
 void ambientCar(){uint8_t d[7]={0x08,17,34,51,120,0xf9,1};lightingObserve(P4_BODY,0x679,7,d,canTxBarrierState.epoch,now);}
+void ambientScopedCar(uint8_t zones=0x3f,uint8_t level=80,uint8_t mode=0x0a){
+ uint8_t d[7]={mode,17,34,51,level,0x06,0xa0};lightingAmbientSetZonesPure(d,zones);
+ lightingObserve(P4_BODY,0x679,7,d,canTxBarrierState.epoch,now);
+}
 void apSample(uint8_t state){dasAutopilotState4=state;dasAutopilotStateValid=true;gateAPActive=dasStateApActivePure(true,state);lastDASStatusMillis=now;}
 void fresh(){lastDASStatusMillis=gear118Ms=nagCtx.lastVehicleSpeedMs=now;}
 void stalk(uint8_t push,uint8_t turn=0,uint8_t bus=0){uint8_t d[4]={0,0xc7,0xb0,0x31};d[1]|=push<<4;d[2]|=turn;d[0]=leftStalkChecksumPure(d,7);lightingObserve(bus,0x249,4,d,3,now);}
@@ -281,11 +285,61 @@ int main(){
  now+=50;blindFrame(0,2,5);assert(lightingBlindWarningPure(lightingAutomation.blind[P4_PARTY],now));
  // Actual ambient arbitration on the host bench; normal builds never
  // emit blind ambient even for a valid-looking sequence and saved permission.
- ambientCar();lightingService();
- now+=300;blindFrame(0,2,6);ambientCar();now+=5;lightingService();
- if(lightingBenchOutput)assert(lightingState.ambAppliedOwner==LightingAmbientOwner::Blind&&sent.back().can_id==0x679);
+ ambientScopedCar();lightingService();
+ now+=300;blindFrame(0,2,6);ambientScopedCar();now+=5;lightingService();
+ if(lightingBenchOutput)assert(lightingState.ambAppliedOwner==LightingAmbientOwner::Blind&&sent.back().can_id==0x679&&
+   lightingAmbientZonesPure(sent.back().data)==LIGHTING_AMBIENT_ZONE_RIGHT);
  else assert(sent.empty());
  now+=510;lightingService();assert(!lightingBlindFreshPure(lightingAutomation.blind[P4_PARTY],now));
+ // All six named bits, preserve non-target fields, and independent side/SNA decoding.
+ assert(lightingAmbientBlindZonesPure(true,1,0)==0x11);
+ assert(lightingAmbientBlindZonesPure(true,0,2)==0x22);
+ assert(lightingAmbientBlindZonesPure(true,2,1)==0x33);
+ assert(lightingAmbientBlindZonesPure(true,3,1)==0x22);
+ assert(lightingAmbientBlindZonesPure(false,1,1)==0);
+ for(uint8_t zones=0;zones<64;++zones){
+   uint8_t d[7]={0x0a,17,34,51,80,7,0xfe};
+   lightingAmbientSetZonesPure(d,zones);
+   assert(lightingAmbientZonesPure(d)==zones&&(d[5]&7)==7&&(d[6]&0xfe)==0xfe);
+ }
+ // Run the actual production service with a compatible full OEM template.
+ // No message (including restore) may target the rear doors.
+ reset();assert(lightingConfigSave(integrated));
+ uint8_t k=0;
+ auto scopedTick=[&](uint8_t left,uint8_t right,uint8_t zones=0x3f,uint8_t level=80,uint8_t mode=0x0a){
+   now+=295;blindFrame(left,right,k++&15);ambientScopedCar(zones,level,mode);
+   now+=5;lightingService();
+ };
+ auto scopedExpect=[&](uint8_t zones,bool restore,uint8_t owned){
+   if(!lightingBenchOutput){assert(sent.empty()&&!lightingState.ambBlindAppliedZones);return;}
+   assert(!sent.empty()&&sent.back().can_id==0x679);
+   auto &f=sent.back();
+   assert(lightingAmbientZonesPure(f.data)==zones&&!(zones&0x0c));
+   assert((f.data[5]&7)==6&&(f.data[6]&0xfe)==0xa0);
+   assert(f.data[1]==(restore?17:255)&&f.data[2]==(restore?34:0)&&f.data[3]==(restore?51:0));
+   assert(f.data[4]==(restore?80:48));
+   assert(lightingState.ambBlindAppliedZones==owned);
+ };
+ scopedTick(1,0);scopedTick(1,0);assert(sent.empty());
+ scopedTick(1,0);scopedExpect(0x11,false,0x11);
+ scopedTick(1,2);scopedExpect(0x33,false,0x33);
+ // Right remains active; restore left only. Failed enqueue does not release.
+ txSuccess=false;scopedTick(0,2);scopedExpect(0x11,true,0x33);
+ txSuccess=true;scopedTick(0,2);scopedExpect(0x11,true,0x22);
+ scopedTick(0,2);scopedExpect(0x22,false,0x22);
+ scopedTick(3,0);scopedExpect(0x22,true,0);
+ // On OEM off, partial target template or SNA brightness, do not claim ownership.
+ n=sent.size();scopedTick(1,0,0x11);assert(sent.size()==n);
+ scopedTick(1,0,0x3f,127);assert(sent.size()==n);
+ scopedTick(1,0,0x3f,80,0x08);assert(sent.size()==n);
+ scopedTick(1,0);scopedExpect(0x11,false,0x11);
+ // Restore upon disabling config, including retaining the exact applied mask.
+ auto disabled=integrated;disabled.blind=0;assert(lightingConfigSave(disabled));
+ now+=295;ambientScopedCar();now+=5;lightingService();scopedExpect(0x11,true,0);
+ // A malformed/expired warning triggers only the previous owned side release.
+ reset();assert(lightingConfigSave(integrated));k=0;
+ scopedTick(0,1);scopedTick(0,1);scopedTick(0,1);scopedExpect(0x22,false,0x22);
+ now+=600;ambientScopedCar();now+=5;lightingService();scopedExpect(0x22,true,0);
  // Detection stays independent of brake/accelerator. 60 -> 50 km/h over
  // 500 ms is above 5 m/s^2. Only one trigger, even if the service is called repeatedly.
  reset();assert(lightingConfigSave(integrated));gear118Raw=4;apSample(1);

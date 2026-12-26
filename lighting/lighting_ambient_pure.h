@@ -212,3 +212,31 @@ static inline uint8_t lightingAmbientBlindLevel(const LightingAmbientBlindSample
     uint8_t day, uint8_t night){
   return (s.dayKnown&&s.daytime)?day:(night<day?night:day);
 }
+
+
+// Candidate ModelY 2026.26.6.5 UI_ambientLightingCtrls fields.
+// Compact mask bit order: DOORFL, DOORFR, DOORRL, DOORRR, IPFL, IPFR.
+// Isolated bench only: the gateway mapping and receiver behavior are not
+// proven on this vehicle. Never infer per-zone colors from partial OEM frames.
+static constexpr uint8_t LIGHTING_AMBIENT_ZONE_LEFT=0x11u;
+static constexpr uint8_t LIGHTING_AMBIENT_ZONE_RIGHT=0x22u;
+static constexpr uint8_t LIGHTING_AMBIENT_ZONE_FRONT=0x33u;
+static inline uint8_t lightingAmbientZonesPure(const uint8_t *frame){
+  return uint8_t((frame[5]>>3)|((frame[6]&1u)<<5));
+}
+static inline void lightingAmbientSetZonesPure(uint8_t *frame,uint8_t zones){
+  frame[5]=uint8_t((frame[5]&7u)|((zones&31u)<<3));
+  frame[6]=uint8_t((frame[6]&0xfeu)|((zones>>5)&1u));
+}
+static inline bool lightingAmbientScopedTemplatePure(const uint8_t *frame){
+  // A uniform genuine OEM baseline covering both front sides is required.
+  // DBC brightness is 0..100 percent; 127 (SNA) and reserved values fail closed.
+  const uint8_t enabled=(frame[0]>>1)&3u;
+  return (lightingAmbientZonesPure(frame)&LIGHTING_AMBIENT_ZONE_FRONT)==LIGHTING_AMBIENT_ZONE_FRONT&&
+    (enabled==1u||enabled==2u)&&(frame[4]&127u)<=100u;
+}
+static inline uint8_t lightingAmbientBlindZonesPure(bool fresh,uint8_t left,uint8_t right){
+  if(!fresh)return 0u;
+  return uint8_t(((left==1u||left==2u)?LIGHTING_AMBIENT_ZONE_LEFT:0u)|
+    ((right==1u||right==2u)?LIGHTING_AMBIENT_ZONE_RIGHT:0u));
+}

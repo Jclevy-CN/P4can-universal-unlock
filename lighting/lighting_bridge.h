@@ -111,6 +111,9 @@ static String ffLightingConfigJson() {
   const auto blindChassis=lightingAutomation.blind[P4_CHASSIS];
   const bool diagEpoch=lightingAutomation.epoch==lightingState.epoch;
   const bool blindFresh=diagEpoch&&lightingBlindFreshPure(blindParty,ambNow);
+  const uint8_t blindWarningZones=lightingAmbientBlindZonesPure(blindFresh,blindParty.left,blindParty.right);
+  const uint8_t blindEnqueuedZones=lightingState.ambBlindAppliedZones;
+  const bool blindScopedTemplate=ambCar&&lightingAmbientScopedTemplatePure(lightingState.ambCar);
   const bool decelFresh=diagEpoch&&lightingDecelFresh(lightingAutomation.decel,ambNow);
   const bool decelRateValid=decelFresh&&lightingAutomation.decel.hasRate;
   const int32_t decelRate=lightingAutomation.decel.decelX10;
@@ -207,6 +210,9 @@ static String ffLightingConfigJson() {
   j += ",\"blindWarning\":"; j += (blindFresh&&lightingBlindWarningPure(blindParty,ambNow)) ? "true" : "false";
   j += ",\"blindLeft\":"; j += String((unsigned)blindParty.left);
   j += ",\"blindRight\":"; j += String((unsigned)blindParty.right);
+  j += ",\"blindWarningZones\":"; j += String((unsigned)blindWarningZones);
+  j += ",\"blindEnqueuedZones\":"; j += String((unsigned)blindEnqueuedZones);
+  j += ",\"blindScopedTemplate\":"; j += blindScopedTemplate ? "true" : "false";
   j += ",\"blindPartyRx\":"; j += String((unsigned long)blindParty.frames);
   j += ",\"blindBodyRx\":"; j += String((unsigned long)blindBody.frames);
   j += ",\"blindChassisRx\":"; j += String((unsigned long)blindChassis.frames);

@@ -440,3 +440,12 @@ Build-only correction: accept only Arduino's exact leading #line 1 directive for
   bench coverage only. No live vehicle or road-use validation.
 - Migrate lighting settings atomically to v3, with new switches default OFF.
 - Add lighting runtime and dashboard renderer regressions for both variants.
+
+
+## v3.39.0-fsd-lite.4.5 (bench candidate)
+- Use candidate Model Y six-target RGB layout in isolated bench blind warning:
+  front door and instrument panel on the warned side, never rear doors.
+- Restore only released targets after a successful enqueue; keep ordinary
+  firmware read-only. Require a compatible genuine OEM baseline.
+- Expose detected and enqueued zone masks separately; neither proves physical
+  lamp operation. Leave legacy turn and AP output semantics unchanged.

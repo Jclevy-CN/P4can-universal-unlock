@@ -48,13 +48,15 @@ struct LightingRuntime {
   uint8_t ambPrev[7]={};
   // 车机推了新 0x679：下一 tick 立即回发，不必等 20 ms 保活间隔。
   bool ambCarPending=false;
-  // 上一次已响应的车机 0x679 内容签名（d1-d5）。音潮律动会持续推相同内容的帧，
+  // 上一次已响应的车机 0x679 内容签名（d1-d6）。音潮律动会持续推相同内容的帧，
   // 只有内容真正变化才算新事件，否则每帧都置 pending 会退化成 10 ms 泛洪。
-  uint8_t ambCarSig[5]={};
+  uint8_t ambCarSig[6]={};
   bool ambCarSigValid=false;
   LightingAmbientPulse ambApPulse={};
   LightingAmbientOwner ambOwner=LightingAmbientOwner::None, ambAppliedOwner=LightingAmbientOwner::None;
   bool ambReleasePrepared=false, ambApplied=false;
+  uint8_t ambBlindAppliedZones=0, ambBlindPreparedZones=0;
+  bool ambBlindPrepared=false;
   bool ambOverride=false;          // 正在接管：模板冻结，整段只发选中的那一种颜色
   uint8_t ambFrozen[7]={};         // 接管瞬间的车机模板：帧结构与亮度上限都基于它
   uint8_t ambRestore[7]={};        // 最近一次车机原色，退出时还一帧交还控制权
@@ -249,6 +251,7 @@ static bool lightingConfigSave(const LightingConfig &candidate){
     auto &next=lightingState;
     next.epoch=prior.epoch;
     next.ambOverride=true;next.ambApplied=true;next.ambAppliedOwner=prior.ambAppliedOwner;next.ambCarValid=prior.ambCarValid;next.ambCarMs=prior.ambCarMs;
+    next.ambBlindAppliedZones=prior.ambBlindAppliedZones;
     next.ambRestoreValid=prior.ambRestoreValid;next.ambTxMs=prior.ambTxMs;
     next.ambRxAnyMs=prior.ambRxAnyMs;next.ambRxIntervalMs=prior.ambRxIntervalMs;
     next.ambLastValid=prior.ambLastValid;next.ambLastMs=prior.ambLastMs;
@@ -346,18 +349,18 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
     if(id==0x3e2u&&dlc>=1u)lightingAmbientPhaseObservePure(s.ambPhase2,(data[0]&0x10u)!=0u,ms);
     if(id==0x3e3u&&dlc>=1u)lightingAmbientPhaseObservePure(s.ambPhase3,(data[0]&0x10u)!=0u,ms);
     // 车机氛围灯 0x679：自己发的帧会回环。回显判定必须比较「我们完全掌控的
-    // 字段」d1-d5（RGB + 亮度 + 模式），不能只比 RGB——amb6 只比 RGB 时，车机
+    // 字段」d1-d6（RGB + 亮度 + 模式/区域），不能只比 RGB——amb6 只比 RGB 时，车机
     // 改亮度但颜色不变的帧会被当成回显，既不补发也不更新恢复色，亮度就跟着
-    // 车机当前值走了。d0 的 changed 位不计（回环时可能被改写）。
+    // 车机当前值走了。d0 的 OEM enable/power 位也必须匹配；不比较动态效果字段。
     if(id==0x679u&&dlc==7u){
       // 车机在不在推：把「我们自己发出去的回环」排除掉就行（逐字节等于上一帧
       // 发出的内容），比走 echo 判定更可靠 —— echo 会因为颜色相同把我们自己
       // 的回环和车机的真帧混在一起。
       const bool recentLast=s.ambLastValid&&uint32_t(ms-s.ambLastMs)<LIGHTING_AMBIENT_ECHO_WINDOW_MS&&
-        memcmp(data+1,s.ambLast+1,5)==0;
+        ((data[0]^s.ambLast[0])&7u)==0&&memcmp(data+1,s.ambLast+1,6)==0;
       const bool recentPrev=s.ambPrevValid&&uint32_t(ms-s.ambLastMs)<LIGHTING_AMBIENT_ECHO_WINDOW_MS&&
-        memcmp(data+1,s.ambPrev+1,5)==0;
-      const bool pendingEcho=s.ambPreparedValid&&memcmp(data+1,s.ambPrepared+1,5)==0;
+        ((data[0]^s.ambPrev[0])&7u)==0&&memcmp(data+1,s.ambPrev+1,6)==0;
+      const bool pendingEcho=s.ambPreparedValid&&((data[0]^s.ambPrepared[0])&7u)==0&&memcmp(data+1,s.ambPrepared+1,6)==0;
       const bool echo=recentLast||recentPrev||pendingEcho;
       if(!echo){
         if(s.ambRxAnyMs!=0u)s.ambRxIntervalMs=ms-s.ambRxAnyMs;
@@ -373,9 +376,9 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
         // 只有车机 0x679 的内容（RGB+亮度+模式）真正变化才算新事件。音潮律动
         // 会以 20 ms 节奏持续推相同内容的帧，若每帧都置 pending，就等于每 10 ms
         // （TX_MIN_GAP）注入一帧、跑满 core0 饿死 IDLE0 喂狗 → TASK_WDT 热重启。
-        const bool sigChanged=!s.ambCarSigValid||memcmp(data+1,s.ambCarSig,5)!=0;
+        const bool sigChanged=!s.ambCarSigValid||memcmp(data+1,s.ambCarSig,6)!=0;
         if(sigChanged){
-          memcpy(s.ambCarSig,data+1,5);s.ambCarSigValid=true;
+          memcpy(s.ambCarSig,data+1,6);s.ambCarSigValid=true;
           if(s.ambOverride)s.ambCarPending=true;
         }
       }
@@ -428,22 +431,49 @@ static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &
     (lightingAmbientPhaseActivePure(s.ambPhase2,now)||lightingAmbientPhaseActivePure(s.ambPhase3,now));
   const auto &c=lightingAmbientConfig;
   const auto blind=lightingAmbientBlindSnapshot(now);
-  const bool verifiedBlind=lightingBlindAmbientSupported&&lightingAutomation.epoch==s.epoch&&c.blind&&
-    lightingAmbientBlindActive(blind,now,500u);
+  const auto &blindSource=lightingAutomation.blind[P4_PARTY];
+  const uint8_t desiredBlindZones=lightingBlindAmbientSupported&&lightingAutomation.epoch==s.epoch&&c.blind&&
+    lightingAmbientBlindActive(blind,now,500u)?
+    lightingAmbientBlindZonesPure(true,blindSource.left,blindSource.right):0u;
+  const bool verifiedBlind=desiredBlindZones!=0u;
   const auto ap=lightingAmbientApStep(s.ambApPulse,apState,now,c.apEnter,c.apExit,
       c.apEnterSec,c.apExitSec,!templateFresh||carBusy||turn||verifiedBlind);
-  const auto owner=lightingAmbientChoose(!templateFresh||carBusy,verifiedBlind,turn,ap);
+  // Release an earlier whole-cabin effect before starting a scoped warning.
+  const bool handoff=verifiedBlind&&s.ambApplied&&s.ambAppliedOwner!=LightingAmbientOwner::Blind;
+  const auto owner=handoff?LightingAmbientOwner::None:
+    lightingAmbientChoose(!templateFresh||carBusy,verifiedBlind,turn,ap);
   s.ambOwner=owner;
-  s.ambReleasePrepared=false;
+  s.ambReleasePrepared=false;s.ambBlindPrepared=false;
   if(!templateFresh||carBusy){
     // Yield to the original vehicle; never send even a restore frame during
     // fast OEM streaming. No queued AP pulse may resume afterward.
-    s.ambOverride=false;s.ambApplied=false;s.ambAppliedOwner=LightingAmbientOwner::None;s.ambRestoreValid=false;s.ambCarPending=false;
+    s.ambOverride=false;s.ambApplied=false;s.ambAppliedOwner=LightingAmbientOwner::None;s.ambRestoreValid=false;s.ambCarPending=false;s.ambBlindAppliedZones=0;
     if(!templateFresh){s.ambPhase2.timing=false;s.ambPhase3.timing=false;}
     return false;
   }
   uint8_t frame[7];
-  if(owner==LightingAmbientOwner::None){
+  if(!handoff&&(verifiedBlind||s.ambBlindAppliedZones)){
+    // A single frame carries one RGB value, so restore removed zones first,
+    // then reapply remaining/new warning zones on a later genuine OEM frame.
+    // Only accepted enqueues change the scoped ownership mask.
+    if(!lightingAmbientScopedTemplatePure(s.ambCar))return false;
+    const uint8_t removed=s.ambBlindAppliedZones&~desiredBlindZones;
+    const uint8_t zones=removed?removed:desiredBlindZones;
+    if(!zones)return false;
+    memcpy(frame,s.ambCar,7);
+    lightingAmbientSetZonesPure(frame,zones);
+    if(!removed){
+      const auto &color=LIGHTING_AMBIENT_PRESETS[lightingAmbientPresetIndexPure(c.blindColor)];
+      frame[1]=color.r;frame[2]=color.g;frame[3]=color.b;
+      const uint8_t percent=lightingAmbientBlindLevel(blind,c.blindDay,c.blindNight);
+      const uint8_t level=uint8_t(uint16_t(s.ambCar[4]&127u)*percent/100u);
+      frame[4]=uint8_t((frame[4]&128u)|level);
+      // DBC 3..7: 250ms ramp. Preserve OEM enable state and power override.
+      frame[0]=uint8_t((frame[0]&7u)|8u);
+    }
+    s.ambBlindPrepared=true;
+    s.ambBlindPreparedZones=removed?uint8_t(s.ambBlindAppliedZones&~removed):desiredBlindZones;
+  }else if(owner==LightingAmbientOwner::None){
     if(!s.ambOverride)return false;
     if(!s.ambApplied){s.ambOverride=false;return false;}
     // 转向灯结束或功能关闭：还一帧最近的车机原色，交还控制权。
@@ -472,11 +502,7 @@ static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &
     uint8_t ceiling=lightingAmbientHi;
     uint8_t floorLevel=lightingAmbientLo;
     if(floorLevel>ceiling)floorLevel=ceiling;
-    if(owner==LightingAmbientOwner::Blind){
-      const auto &color=LIGHTING_AMBIENT_PRESETS[lightingAmbientPresetIndexPure(c.blindColor)];
-      r=color.r;g=color.g;b=color.b;
-      level=uint8_t(uint16_t(s.ambBrightPeak)*lightingAmbientBlindLevel(blind,c.blindDay,c.blindNight)/100u);
-    }else if(owner==LightingAmbientOwner::ApEnter||owner==LightingAmbientOwner::ApExit){
+    if(owner==LightingAmbientOwner::ApEnter||owner==LightingAmbientOwner::ApExit){
       const bool entering=owner==LightingAmbientOwner::ApEnter;
       const auto &color=LIGHTING_AMBIENT_PRESETS[lightingAmbientPresetIndexPure(
         entering?c.apEnterColor:c.apExitColor)];
@@ -518,7 +544,7 @@ static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &
   const bool carStreaming=s.ambRxAnyMs!=0u&&uint32_t(now-s.ambRxAnyMs)<=40u;
   // New AP/Blind effects never free-run. Require a genuine recent OEM frame
   // and an observed non-streaming interval. Legacy turn cadence is unchanged.
-  const bool followOnly=owner==LightingAmbientOwner::ApEnter||owner==LightingAmbientOwner::ApExit||
+  const bool followOnly=s.ambBlindPrepared||handoff||owner==LightingAmbientOwner::ApEnter||owner==LightingAmbientOwner::ApExit||
     owner==LightingAmbientOwner::Blind||(s.ambReleasePrepared&&s.ambAppliedOwner!=LightingAmbientOwner::Turn);
   if(followOnly&&(!carStreaming||s.ambRxIntervalMs<=LIGHTING_AMBIENT_CAR_BUSY_MS))return false;
   if(carStreaming){
@@ -650,7 +676,11 @@ static void lightingService(){
       if(s.epoch==epoch){
         if(s.ambLastValid){memcpy(s.ambPrev,s.ambLast,7);s.ambPrevValid=true;}
         s.ambLastValid=true;s.ambLastMs=now;memcpy(s.ambLast,ambOut.data,7);
-        if(s.ambReleasePrepared){s.ambOverride=false;s.ambApplied=false;s.ambAppliedOwner=LightingAmbientOwner::None;}
+        if(s.ambBlindPrepared){
+          s.ambBlindAppliedZones=s.ambBlindPreparedZones;
+          s.ambOverride=s.ambApplied=s.ambBlindAppliedZones!=0u;
+          s.ambAppliedOwner=s.ambApplied?LightingAmbientOwner::Blind:LightingAmbientOwner::None;
+        }else if(s.ambReleasePrepared){s.ambOverride=false;s.ambApplied=false;s.ambAppliedOwner=LightingAmbientOwner::None;}
         else {s.ambApplied=true;s.ambAppliedOwner=s.ambOwner;}
       }
     }else lightingAmbientTxFail++;
