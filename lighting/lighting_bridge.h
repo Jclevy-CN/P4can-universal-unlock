@@ -235,7 +235,7 @@ static String ffLightingConfigJson() {
   j += ",\"blindChecksumOk\":"; j += blindParty.checksumOk ? "true" : "false";
   j += ",\"blindDayKnown\":false";
   j += ",\"fogAutoSupported\":true";
-  j += ",\"fogAutoOutputSupported\":"; j += lightingBenchOutput ? "true" : "false";
+  j += ",\"fogAutoOutputSupported\":"; j += lightingAutoFogOutputSupported() ? "true" : "false";
   j += ",\"fogAutoRunning\":"; j += autoFogRunning ? "true" : "false";
   j += ",\"fogAutoRateValid\":"; j += decelRateValid ? "true" : "false";
   // Separate magnitude and sign to preserve the exact signed fixed-point value
@@ -486,6 +486,7 @@ static void httpFfLightingUpdate() {
     *t.value=value;
   }
   if(server.hasArg("blind")&&next.blind&&!lightingBlindAmbientSupported()){server.send(409,"application/json","{\"error\":\"blind-output-unsupported\"}");return;}
+  if(server.hasArg("fogAuto")&&next.fogAuto&&!lightingAutoFogOutputSupported()){server.send(409,"application/json","{\"error\":\"fog-output-unsupported\"}");return;}
   if(!lightingConfigValid(next)){server.send(400,"application/json","{\"error\":\"invalid-config\"}");return;}
   if(!lightingConfigSave(next)){server.send(503,"application/json","{\"error\":\"save-failed-or-busy\"}");return;}
   httpFfLightingStats();

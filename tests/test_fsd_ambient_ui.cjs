@@ -15,8 +15,11 @@ assert(!el('lightingBlind').disabled&&el('lightingBlindStatus').textContent.incl
 render({...base,blind:false},false);assert(el('lightingBlind').disabled);
 render({...base,blind:false,blindAmbientSupported:true},false);assert(!el('lightingBlind').disabled);
 render(base,false);
-assert(!el('lightingFogAuto').disabled&&el('lightingFogAutoStatus').textContent.includes('不驱动'));
+assert(!el('lightingFogAuto').disabled&&el('lightingFogAutoStatus').textContent.includes('不支持后雾灯输出'));
 assert(el('lightingFogAutoDiagnostic').textContent.includes('5.6 m/s²'));
+render({...base,fogAuto:false},false);assert(el('lightingFogAuto').disabled);
+render({...base,fogAuto:false,fogAutoOutputSupported:true},false);assert(!el('lightingFogAuto').disabled);
+render(base,false);
 assert(!el('lightingApEnter').disabled&&el('lightingApEnter').checked&&!el('lightingApExit').checked);
 assert.equal(el('lightingApEnterLevel').value,'83');
 assert.equal(el('lightingApAmbientStatus').textContent,'待机');
@@ -32,7 +35,7 @@ for(const [patch,status] of [
 ]){render({...base,...patch},false);assert.equal(el('lightingApAmbientStatus').textContent,status);}
 render({...base,blindAmbientSupported:true,blindSignalFresh:true,blindEnqueuedZones:17,fogAutoOutputSupported:true,fogAutoRunning:true},false);
 assert.equal(el("lightingBlindStatus").textContent,"盲区提示已发送");
-assert.equal(el("lightingFogAutoStatus").textContent,"台架爆闪中");
+assert.equal(el("lightingFogAutoStatus").textContent,"爆闪请求中 · 非物理反馈");
 render(base,true);assert(el('lightingApEnter').disabled);
 render(null,false);assert(el('lightingApEnter').disabled);
 console.log('PASS ambient settings: capability gating, independent AP permissions, template/freshness, OEM contention and status rendering');

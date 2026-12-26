@@ -119,31 +119,32 @@ day/night uses the lower configured value. Normal firmware retains legacy turn a
 warning or release is active. During blind warning/release, only scoped blind
 output is allowed; interrupted AP pulses are not replayed.
 No hardware validation of candidate target routing, physical color restoration,
-or timing has been performed. The v4 configuration introduces explicit normal-output opt-in.
+or timing has been performed. The v5 configuration introduces explicit normal-output opt-in.
 Diagnostics distinguish warning zones, compatible baseline zones, enqueued
 ownership by effect, relinquished and expired regions (not lamp feedback).
 
 Rapid-deceleration diagnostics use the candidate PARTY speed signal (0x257)
 and consecutive, time-bounded samples, with plausibility checks, cooldown
-and rearm. The speed frame checksum has not been validated. The design
+and rearm. The speed frame is checked using openDBC Tesla DI_speed additive checksum (byte 0). The Model Y hardware mapping and physical lamp behavior remain unvalidated. The design
 includes brake and regenerative deceleration without requiring pedal input.
 
 Both diagnostics are available in normal firmware. Blind ambient output may be
 explicitly enabled on a valid configured profile with supported standard BODY
 control topology; setup, profile errors and unsupported topology inhibit output.
-Automatic fog and experimental scoped turn/AP remain restricted to an explicitly
-isolated bench build (P4_LIGHTING_ISOLATED_BENCH). The flag does not verify physical
-isolation. Candidate blind routing remains supplemental and unvalidated on hardware.
+Automatic fog has an independent default-off opt-in on the configured standard
+BODY topology for closed-course testing; do not enable on public roads. Only
+experimental scoped turn/AP require P4_LIGHTING_ISOLATED_BENCH. The flag does
+not verify physical isolation. Candidate blind routing remains supplemental and
+unvalidated on hardware.
 Manual/OEM lighting takes precedence over the simulated automatic fog request.
 Automatic fog output is bounded to six seconds plus a bounded release attempt.
 No road-use compliance or physical lamp acceptance is established.
 
 The atomically committed lighting record grows from 18-byte v1 and 30-byte v2
-to 36-byte v4 (same length as v3). Old prefixes migrate in memory; old blind
-permission is cleared while color/brightness and unrelated settings are retained.
-Explicit opt-in persists across reboot after saving v4. Legacy scalar migration
-still works. Settings use the existing features namespace and reset mechanisms.
-Older firmware cannot read v4.
+to 36-byte v5 (same length as v3/v4). Old prefixes migrate in memory; old fog
+monitor/bench permission is cleared; v4 blind permission is retained. Colors,
+thresholds and unrelated settings remain. Explicit opt-in persists after v5 save.
+Legacy scalar migration still works. Older firmware cannot read v5.
 
 Host regressions exercise both build variants, strict API validation, migration,
 freshness, arbitration, timing, restoration and the settings renderer. A real

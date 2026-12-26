@@ -55,9 +55,10 @@ void blindFrame(uint8_t left,uint8_t right,uint8_t counter,uint8_t bus=P4_PARTY,
  d[7]=teslaAdditiveChecksumPure(0x39b,d);if(!checksum)d[7]^=1;
  lightingObserve(bus,0x39b,8,d,canTxBarrierState.epoch,now);
 }
-void speedFrame(int32_t speedX100,uint8_t counter,uint8_t bus=P4_PARTY){
+void speedFrame(int32_t speedX100,uint8_t counter,uint8_t bus=P4_PARTY,bool checksum=true){
  const uint16_t raw=uint16_t((speedX100+4000)/8);
  uint8_t d[8]={0,uint8_t((raw<<4)|(counter&15u)),uint8_t(raw>>4),0,0,0,0,0};
+ d[0]=lightingSpeedChecksumPure(d);if(!checksum)d[0]^=1;
  lightingObserve(bus,0x257,8,d,canTxBarrierState.epoch,now);
 }
 void fogOemOn(){uint8_t d[8]={1,2,0x80,4,5,6,7,8};lightingObserve(P4_BODY,0x273,8,d,canTxBarrierState.epoch,now);}
@@ -191,7 +192,7 @@ int main(){
  LightingConfig legacy;legacy.version=1;legacy.ambient=1;legacy.preset=4;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&legacy),18));
  lightingSettingsLoad();auto migrated=lightingConfigSnapshot();
- assert(lightingConfigOk&&migrated.version==4&&migrated.ambient&&migrated.preset==4);
+ assert(lightingConfigOk&&migrated.version==5&&migrated.ambient&&migrated.preset==4);
  assert(!migrated.apEnter&&!migrated.apExit&&!migrated.blind&&migrated.blindNight==60);
  server.args={{"apEnter","1"},{"apExit","1"},{"apEnterSec","2"},{"apExitSec","2"}};
  httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();
@@ -265,7 +266,7 @@ int main(){
  // V2 migration retains independent AP settings, all new fog permissions OFF.
  reset();LightingConfig v2;v2.version=2;v2.apEnter=1;v2.apExitColor=4;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v2),30));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==4&&lightingAmbientConfig.apEnter&&lightingAmbientConfig.apExitColor==4);
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==5&&lightingAmbientConfig.apEnter&&lightingAmbientConfig.apExitColor==4);
  assert(!lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==40&&lightingAmbientConfig.fogAutoSec==6);
  server.args={{"fogAuto","1"},{"fogDecelX10","50"},{"fogAutoSec","6"},{"fogCooldown","10"}};
  httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.fogAuto);
@@ -275,13 +276,20 @@ int main(){
  // V3 monitor permission is not carried into new live-output permission.
  reset();LightingConfig v3;v3.version=3;v3.blind=1;v3.blindColor=4;v3.blindNight=40;v3.apEnter=1;v3.fogAuto=1;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v3),36));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==4&&!lightingAmbientConfig.blind&&
-   lightingAmbientConfig.blindColor==4&&lightingAmbientConfig.blindNight==40&&lightingAmbientConfig.apEnter&&lightingAmbientConfig.fogAuto);
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==5&&!lightingAmbientConfig.blind&&
+   lightingAmbientConfig.blindColor==4&&lightingAmbientConfig.blindNight==40&&lightingAmbientConfig.apEnter&&!lightingAmbientConfig.fogAuto);
  bodyProfileSupported=false;server.args={{"blind","1"}};httpFfLightingUpdate();assert(server.status==409&&!lightingAmbientConfig.blind);
  bodyProfileSupported=true;httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.blind);
  vehicleProfileSetupMode=true;assert(!lightingBlindAmbientSupported());vehicleProfileSetupMode=false;
  vehicleProfileNvsError=true;assert(!lightingBlindAmbientSupported());vehicleProfileNvsError=false;
  bodyProfileSupported=false;server.args={{"blind","0"}};httpFfLightingUpdate();assert(server.status==200&&!lightingAmbientConfig.blind);
+ // v4 retains existing blind permission while clearing legacy fog-monitor permission.
+ reset();LightingConfig v4;v4.version=4;v4.blind=1;v4.fogAuto=1;v4.fogMinKph=55;
+ assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v4),36));
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==5&&lightingAmbientConfig.blind&&
+   !lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==55);
+ bodyProfileSupported=false;server.args={{"fogAuto","1"}};httpFfLightingUpdate();assert(server.status==409);
+ bodyProfileSupported=true;httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.fogAuto);
  // Read-only 39B decoder: physical routes are separate, checksum/counter
  // continuity and both SNA values cannot produce a valid warning.
  reset();LightingConfig integrated;integrated.blind=1;integrated.fogAuto=1;assert(lightingConfigSave(integrated));
@@ -410,9 +418,8 @@ int main(){
  reset();assert(lightingConfigSave(integrated));gear118Raw=4;apSample(1);
  for(int i=0;i<=5;i++){now=100+100*i;fresh();fogTemplate();speedFrame(6000-200*i,i);lightingService();}
  assert(lightingAutomation.decel.events==1&&lightingAutomation.decel.decelX10>=50);
- assert(lightingState.strobe.fogAutomatic==lightingBenchOutput);
- if(lightingBenchOutput)assert(sent.size()==1&&sent.back().can_id==0x273);
- else assert(sent.empty());
+ assert(lightingState.strobe.fogAutomatic);
+ assert(sent.size()==1&&sent.back().can_id==0x273);
  n=sent.size();lightingService();assert(sent.size()==n);
  // Sustained speed and fresh template: bounded six seconds from start, no
  // new light-on edge after deadline; no replay from the same detection.
@@ -423,19 +430,19 @@ int main(){
  n=sent.size();now+=100;fresh();fogTemplate();speedFrame(5000,66);lightingService();assert(sent.size()==n);
  // Ordinary braking, low initial speed, jumped samples and wrong-bus frames
  // are rejected as events. A counter duplicate never refreshes speed.
- for(int scenario=0;scenario<4;++scenario){
+ for(int scenario=0;scenario<5;++scenario){
    reset();assert(lightingConfigSave(integrated));gear118Raw=4;
    for(int i=0;i<=5;++i){
      now=100+100*i;fresh();fogTemplate();
      const int sp=scenario==0?6000-80*i:scenario==1?3000-200*i:scenario==2?(i<5?6000:0):6000-200*i;
-     speedFrame(sp,i,scenario==3?P4_BODY:P4_PARTY);lightingService();
+     speedFrame(sp,i,scenario==3?P4_BODY:P4_PARTY,scenario!=4);lightingService();
    }
    assert(lightingAutomation.decel.events==0&&!lightingState.strobe.fogAutomatic&&sent.empty());
  }
  reset();assert(lightingConfigSave(integrated));speedFrame(6000,1);auto speedMs=lightingAutomation.decel.rawMs;
  now+=100;speedFrame(6000,1);assert(lightingAutomation.decel.rawMs==speedMs);
  now+=201;assert(!lightingDecelFresh(lightingAutomation.decel,now));
- // In an isolated bench build, automatic strobe never overrides a genuine
+ // In either build, automatic strobe never overrides a genuine
  // OEM ON; missed/rejected events are not queued for later replay.
  reset();assert(lightingConfigSave(integrated));gear118Raw=4;
  for(int i=0;i<=5;i++){now=100+100*i;fresh();fogOemOn();speedFrame(6000-200*i,i);lightingService();}
@@ -447,8 +454,33 @@ int main(){
  for(int i=0;i<=5;i++){now=100+100*i;fresh();fogTemplate();speedFrame(6000-200*i,i);lightingService();}
  now+=250;fresh();fogTemplate();lightingService();
  assert(!lightingState.strobe.fogAutomatic&&!lightingState.strobe.fogEdges);
- if(lightingBenchOutput)assert(sent.size()==2&&!(sent.back().data[2]&0x80u));
+ assert(sent.size()==2&&!(sent.back().data[2]&0x80u));
  n=sent.size();canTxBarrierState.epoch++;lightingService();assert(sent.size()==n);
+ // Successful disable, corrupt speed and active OEM takeover stop the
+ // automatic owner; no synthetic OFF against a genuine OEM ON.
+ for(int cancel=0;cancel<3;++cancel){
+   reset();assert(lightingConfigSave(integrated));gear118Raw=4;
+   for(int i=0;i<=5;++i){now=100+100*i;fresh();fogTemplate();speedFrame(6000-200*i,i);lightingService();}
+   assert(sent.size()==1&&lightingState.strobe.fogAutomatic);
+   now+=100;fresh();
+   if(cancel==0){auto cfg=integrated;cfg.fogAuto=0;assert(lightingConfigSave(cfg));fogTemplate();}
+   else if(cancel==1){fogTemplate();speedFrame(4800,6,P4_PARTY,false);}
+   else{fogOemOn();speedFrame(4800,6);}
+   lightingService();assert(!lightingState.strobe.fogAutomatic&&!lightingState.strobe.fogEdges);
+   if(cancel==2)assert(sent.size()==1);else assert(sent.size()==2&&!(sent.back().data[2]&0x80u));
+ }
+ // No template at trigger time: consume event, do not replay later.
+ reset();assert(lightingConfigSave(integrated));gear118Raw=4;
+ for(int i=0;i<=5;++i){now=100+100*i;fresh();speedFrame(6000-200*i,i);lightingService();}
+ assert(lightingAutomation.decel.events==1&&sent.empty());
+ now+=100;fresh();fogTemplate();speedFrame(4800,6);lightingService();assert(sent.empty());
+ // Default OFF, unsupported profile and profile setup prohibit automatic output.
+ for(int blocked=0;blocked<3;++blocked){
+   reset();auto cfg=integrated;cfg.fogAuto=blocked!=0;assert(lightingConfigSave(cfg));gear118Raw=4;
+   if(blocked==1)bodyProfileSupported=false;if(blocked==2)vehicleProfileSetupMode=true;
+   for(int i=0;i<=5;i++){now=100+100*i;fresh();fogTemplate();speedFrame(6000-200*i,i);lightingService();}
+   assert(sent.empty()&&!lightingState.strobe.fogAutomatic);
+ }
  // Passive diagnostics are read-only even with bench output compiled in.
  reset();assert(lightingConfigSave(integrated));gear118Raw=4;passive=true;
  for(int i=0;i<=5;i++){now=100+100*i;fresh();fogTemplate();speedFrame(6000-200*i,i);lightingService();}

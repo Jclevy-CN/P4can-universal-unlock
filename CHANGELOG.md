@@ -465,3 +465,8 @@ Build-only correction: accept only Arduino's exact leading #line 1 directive for
 - Independent default-off blind ambient opt-in for normal builds on configured supported BODY topology; retains fresh OEM template and per-side zone gates.
 - Migrate older lighting records without silently promoting monitor permission. Keep automatic fog and experimental scoped turn/AP bench-only.
 - Report enqueued warning rather than physical lamp feedback; hardware acceptance remains pending.
+
+## v3.39.0-fsd-lite.4.8
+- Default-off automatic rear-fog opt-in for closed-course testing in normal firmware with supported configured topology. Do not use on public roads.
+- Validate DI_speed checksum per openDBC; retain bounded duration, OEM priority and freshness; recheck prepared automatic frames before enqueue.
+- V5 migration clears legacy fog monitor permission but preserves v4 blind opt-in and other settings; hardware acceptance pending.

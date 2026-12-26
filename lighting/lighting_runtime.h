@@ -115,14 +115,17 @@ static bool lightingApSnapshot(uint32_t now) {
   // No reference harness exception: missing DAS data always closes the gate.
   return valid && ms!=0u && lightingApGateActivePure(ap,valid,state,ms,now);
 }
-// Automatic fog and experimental scoped turn/AP still require an isolated bench build.
-// Blind ambient is independently opt-in on supported configured topology.
+// Only experimental scoped turn/AP require the isolated bench build.
+// Blind ambient and closed-course automatic fog are independent opt-ins.
 #if defined(P4_LIGHTING_ISOLATED_BENCH) && P4_LIGHTING_ISOLATED_BENCH == 1
 static constexpr bool lightingBenchOutput=true;
 #else
 static constexpr bool lightingBenchOutput=false;
 #endif
 static bool lightingBlindAmbientSupported(){
+  return !vehicleProfileSetupMode&&!vehicleProfileNvsError&&activeProfileBodyControlsSupported();
+}
+static bool lightingAutoFogOutputSupported(){
   return !vehicleProfileSetupMode&&!vehicleProfileNvsError&&activeProfileBodyControlsSupported();
 }
 struct LightingAutomationDiagnostics {
@@ -149,7 +152,7 @@ static LightingAmbientApState lightingAmbientApSnapshot(uint32_t now){
 }
 // Canonical byte-only schema; older individual keys are read-only migration inputs.
 struct LightingConfig {
-  uint8_t version=4, permission=0, brakeMode=0, high=0, fog=0,
+  uint8_t version=5, permission=0, brakeMode=0, high=0, fog=0,
       highSec=6, fogSec=6, highTrig=0, fogTrig=1, half=70, share=50,
       ambient=0, preset=5, mode=0, hi=255, lo=0, rate=100, color2=0;
   uint8_t blind=0, blindColor=5, blindDay=100, blindNight=60,
@@ -166,7 +169,7 @@ static bool lightingAmbTmpPrevEnabled=false;
 static uint8_t lightingAmbTmpActive=0u;
 static uint32_t lightingAmbTmpUntil=0u;
 static bool lightingConfigValid(const LightingConfig &c){
-  return c.version==4&&c.permission<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
+  return c.version==5&&c.permission<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
     (c.highSec==0||(c.highSec>=LIGHTING_SEC_MIN&&c.highSec<=LIGHTING_SEC_MAX))&&
     c.fogSec>=LIGHTING_SEC_MIN&&c.fogSec<=LIGHTING_SEC_MAX&&c.highTrig<=LIGHTING_HIGH_TRIG_MAX&&
     c.fogTrig<=1&&c.half>=LIGHTING_HIGH_HALF_MIN_MS&&c.half<=LIGHTING_HIGH_HALF_MAX_MS&&
@@ -209,9 +212,10 @@ static void lightingSettingsLoad(){
   LightingConfig c;size_t n=0;
   const auto state=configtxn::load("features",lightingConfigKeys,reinterpret_cast<uint8_t*>(&c),sizeof(c),n);
   // Older monitor/bench permission must not silently authorize newly available output.
-  if(state==configtxn::Result::Valid&&((n==18u&&c.version==1u)||(n==30u&&c.version==2u)||(n==36u&&c.version==3u))){
-    c.version=4;n=sizeof(c);
-    if(lightingConfigValid(c))c.blind=0;
+  if(state==configtxn::Result::Valid&&((n==18u&&c.version==1u)||(n==30u&&c.version==2u)||(n==36u&&(c.version==3u||c.version==4u)))){
+    const uint8_t oldVersion=c.version;
+    c.version=5;n=sizeof(c);
+    if(lightingConfigValid(c)){if(oldVersion<4u)c.blind=0;c.fogAuto=0;}
   }
   lightingConfigOk=state==configtxn::Result::Valid&&n==sizeof(c)&&lightingConfigValid(c);
   if(state==configtxn::Result::Missing){
@@ -265,7 +269,7 @@ static bool lightingConfigSave(const LightingConfig &candidate){
   }
   // On a successful configuration change, retain only a bounded release
   // of an auto-owned lamp when a fresh genuine OFF request is still known.
-  if(ok&&lightingBenchOutput&&prior.strobe.fogAutomatic&&prior.strobe.fogOn&&
+  if(ok&&lightingAutoFogOutputSupported()&&prior.strobe.fogAutomatic&&prior.strobe.fogOn&&
      prior.strobe.fog.valid&&uint32_t(millis()-prior.strobe.fog.ms)<=1500u&&
      !(prior.strobe.fog.data[2]&0x80u)){
     auto &next=lightingState;
@@ -606,7 +610,7 @@ static void lightingService(){
   portENTER_CRITICAL(&blinkAMux);
   const bool blinkerBusy=activeTurn!=STALK_IDLE||blinkerTxRequestState.pendingDir!=0u;
   portEXIT_CRITICAL(&blinkAMux);
-  CanFrame out={};out.bus=P4_BODY;bool send=false;uint8_t counter=0;bool requested=false;uint8_t strobeKind=0;
+  CanFrame out={};out.bus=P4_BODY;bool send=false;uint8_t counter=0;bool requested=false;uint8_t strobeKind=0;bool autoFogPrepared=false;
   const auto ambientAp=lightingAmbientApSnapshot(now);
   CanFrame ambOut={};ambOut.bus=P4_BODY;bool ambSend=false;
   // 0x3E9 强制远光决策独立成帧：不能和爆闪/补发列车共用 out 的 else-if 链，
@@ -647,13 +651,16 @@ static void lightingService(){
     // even if no valid lamp template exists at that instant.
     const auto &autoCfg=lightingAmbientConfig;
     const bool decelFresh=diagnosticEpoch&&lightingDecelFresh(lightingAutomation.decel,now);
-    const bool autoGate=lightingBenchOutput&&autoCfg.fogAuto&&decelFresh&&
+    const bool autoGate=lightingAutoFogOutputSupported()&&autoCfg.fogAuto&&decelFresh&&
       gearMs!=0u&&uint32_t(now-gearMs)<=500u&&gear==4u;
+    if(!lightingAutoFogOutputSupported()&&s.strobe.fogAutomatic){
+      s.strobe.fogEdges=0;s.strobe.fogRelease=false;s.strobe.fogOn=false;s.strobe.fogAutomatic=false;
+    }
     lightingStrobeAutoFogTick(s.strobe,now,autoGate);
     if(decelEvent&&autoGate)lightingStrobeStartAutoFog(s.strobe,now,autoCfg.fogAutoSec);
     // Own four-frame train yields to normal blinker work; never replace a real stalk action.
     strobeKind=lightingStrobePrepare(s.strobe,s.stalk,now,blinkerBusy,out);
-    if(strobeKind){send=true;}
+    if(strobeKind){send=true;autoFogPrepared=strobeKind==2u&&s.strobe.fogAutomatic;}
     else if(train&&!lightingStrobeOwns249(s.strobe)&&!blinkerBusy&&s.stalk.valid&&uint32_t(now-s.stalk.ms)<=200u&&uint32_t(now-s.lastStalkAttempt)>=10u&&((s.stalk.data[1]>>4)&3u)==0u&&(s.stalk.data[2]&15u)==0u){
       send=true;out.can_id=0x249u;out.can_dlc=4;memcpy(out.data,s.stalk.data,4);
       counter=(s.stalk.counter+1u)&15u;out.data[1]=(out.data[1]&0xc0u)|0x20u|counter;
@@ -671,6 +678,21 @@ static void lightingService(){
     }
   }
   portEXIT_CRITICAL(&lightingSettingsMux);
+  if(send&&autoFogPrepared){
+    portENTER_CRITICAL(&lightingSettingsMux);
+    const auto &fog=s.strobe.fog;
+    const uint32_t checkNow=millis();
+    const bool on=(out.data[2]&0x80u)!=0;
+    bool same=s.epoch==epoch&&s.strobe.fogAutomatic&&lightingAutoFogOutputSupported()&&
+      fog.valid&&uint32_t(checkNow-fog.ms)<=1500u&&!(fog.data[2]&0x80u);
+    for(uint8_t i=0;i<8&&same;++i)
+      same=(i==2u?((out.data[i]^fog.data[i])&0x7fu)==0u:out.data[i]==fog.data[i]);
+    if(on) same=same&&lightingAmbientConfig.fogAuto&&lightingAutomation.epoch==epoch&&
+      lightingDecelFresh(lightingAutomation.decel,checkNow)&&
+      uint32_t(checkNow-s.strobe.fogAutoStart)<s.strobe.fogAutoDuration;
+    if(!same)send=false;
+    portEXIT_CRITICAL(&lightingSettingsMux);
+  }
   if(send){
     const esp_err_t result=p4CanSendFrame(&out);
     portENTER_CRITICAL(&lightingSettingsMux);

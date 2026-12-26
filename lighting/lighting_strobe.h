@@ -222,7 +222,7 @@ static void lightingStrobeStopFog(LightingStrobeRuntime &s){
   s.fogAttempted=false;      // 让下一个半周期立刻发，不等 100 ms 网格
   s.fogStallMs=0;
 }
-// Isolated-bench automatic path shares the existing rear-fog owner. Do
+// Opt-in closed-course automatic path shares the existing rear-fog owner. Do
 // not extend a manual run or take over an OEM lamp already requested ON.
 static void lightingStrobeStartAutoFog(LightingStrobeRuntime &s,uint32_t now,uint8_t seconds){
   if(s.fogEdges||s.fogRelease||s.fogOn||s.fogAutomatic||!s.fog.valid||

@@ -52,11 +52,18 @@ static inline void lightingDecelClearSamples(LightingDecelState &s){
 static inline bool lightingDecelFresh(const LightingDecelState &s,uint32_t now){
   return s.hasRaw&&uint32_t(now-s.rawMs)<=200u;
 }
+// openDBC Tesla DI_speed checksum is byte 0, additive CAN ID and
+// payload excluding that byte. Physical Model Y variant acceptance is pending.
+static inline uint8_t lightingSpeedChecksumPure(const uint8_t *data){
+  uint16_t sum=0x02u+0x57u;
+  for(uint8_t i=1;i<8;++i)sum+=data[i];
+  return uint8_t(sum);
+}
 static inline void lightingDecelObservePure(LightingDecelState &s,
     const uint8_t *data,uint8_t dlc,uint32_t now,bool enabled,
     uint8_t minKph,uint8_t thresholdX10,uint8_t window100ms,uint8_t cooldownSec){
   uint16_t raw=0;
-  if(!data||dlc!=8u||!nagDecodePartySpeedRawPure(data,dlc,raw)){
+  if(!data||dlc!=8u||!nagDecodePartySpeedRawPure(data,dlc,raw)||data[0]!=lightingSpeedChecksumPure(data)){
     ++s.rejected;lightingDecelClearSamples(s);return;
   }
   const int32_t speed=nagPartySpeedKphX100Pure(raw);
