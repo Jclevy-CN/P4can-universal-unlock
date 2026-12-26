@@ -14,6 +14,7 @@ struct LightingStrobeRuntime {
   bool stalkActive=false;
   uint8_t prevDir=0, fogEdges=0;
   bool fogHeld=true, fogKnown=false, fogOn=false, fogRelease=false;
+  bool fogAutomatic=false;uint32_t fogAutoStart=0,fogAutoDuration=0;
   bool highAttempted=false, fogAttempted=false, highAttemptLevel=false;
   uint32_t highAttemptMs=0, fogAttemptMs=0, fogStallMs=0;
   // 按住拨杆模式：真实 PULL 的上升沿起闪，回到 IDLE/PUSH 立即停止。
@@ -208,7 +209,7 @@ static void lightingStrobeConfigure(LightingStrobeRuntime &s,bool high,bool fog)
 }
 // 后雾灯真正开闪（双击成立）。次数由 lightingDurationGuard 按秒数改写。
 static void lightingStrobeFireFog(LightingStrobeRuntime &s){
-  if(!lightingRearFogPermission||s.fogEdges!=0u||s.fogRelease)return;
+  if(!lightingRearFogPermission||s.fogEdges!=0u||s.fogRelease||s.fogAutomatic)return;
   s.fogEdges=LIGHTING_REAR_FOG_FLASHES*2u;s.fogOn=false;s.fogAttempted=false;s.fogStallMs=0;
 }
 // 后雾灯立即停止（正在闪时再双击一次）。剩余边沿直接清零，不再往下闪；
@@ -220,6 +221,27 @@ static void lightingStrobeStopFog(LightingStrobeRuntime &s){
   s.fogRelease=s.fogOn;      // 只有还亮着才需要补发灭帧
   s.fogAttempted=false;      // 让下一个半周期立刻发，不等 100 ms 网格
   s.fogStallMs=0;
+}
+// Isolated-bench automatic path shares the existing rear-fog owner. Do
+// not extend a manual run or take over an OEM lamp already requested ON.
+static void lightingStrobeStartAutoFog(LightingStrobeRuntime &s,uint32_t now,uint8_t seconds){
+  if(s.fogEdges||s.fogRelease||s.fogOn||s.fogAutomatic||!s.fog.valid||
+      uint32_t(now-s.fog.ms)>1500u||(s.fog.data[2]&0x80u))return;
+  s.fogAutomatic=true;s.fogAutoStart=now;s.fogAutoDuration=uint32_t(seconds)*1000u;
+  s.fogEdges=uint8_t(seconds*10u);s.fogOn=false;s.fogAttempted=false;s.fogStallMs=0;
+}
+static void lightingStrobeAutoFogTick(LightingStrobeRuntime &s,uint32_t now,bool gate){
+  if(!s.fogAutomatic)return;
+  const bool templateFresh=s.fog.valid&&uint32_t(now-s.fog.ms)<=1500u;
+  const uint32_t elapsed=now-s.fogAutoStart;
+  if(!templateFresh||(s.fog.data[2]&0x80u)||elapsed>=s.fogAutoDuration+100u){
+    // No synthetic OFF against a genuine OEM ON or a lost source.
+    s.fogEdges=0;s.fogRelease=false;s.fogOn=false;s.fogAutomatic=false;return;
+  }
+  if(!gate||elapsed>=s.fogAutoDuration){
+    if(s.fogEdges)lightingStrobeStopFog(s);
+  }
+  if(!s.fogEdges&&!s.fogRelease)s.fogAutomatic=false;
 }
 // 左滚轮按压（车机上的「播放/暂停」键）：d0 bit5-6 的 1→2 上升沿计数。
 // 只服务后雾灯双击（fogTrig=1），满 2 下触发。只读按压位，不读 d2 音量刻度。
@@ -362,7 +384,7 @@ static void lightingStrobeObserveFog(LightingStrobeRuntime &s,uint32_t id,uint8_
   }else{
     const bool held=lightingRearFogGesturePure(data,true);
     // First observe a released gesture: enabling a saved permission never fires.
-    if(lightingRearFogPermission&&s.fogKnown&&!s.fogHeld&&held&&s.fogEdges==0u&&!s.fogRelease){
+    if(lightingRearFogPermission&&s.fogKnown&&!s.fogHeld&&held&&s.fogEdges==0u&&!s.fogRelease&&!s.fogAutomatic){
       s.fogEdges=LIGHTING_REAR_FOG_FLASHES*2u;s.fogOn=false;s.fogAttempted=false;s.fogStallMs=0;
     }
     s.fogKnown=true;s.fogHeld=held;
@@ -462,6 +484,7 @@ static void lightingStrobeSent(LightingStrobeRuntime &s,LightingTemplate &stalk,
     s.fog.sent=true;s.fog.sentMs=now;memcpy(s.fog.last,out.data,8);s.fogStallMs=0;
     s.fogOn=(out.data[2]&0x80u)!=0u;
     if(s.fogRelease)s.fogRelease=false;else if(s.fogEdges)s.fogEdges--;
+    if(!s.fogEdges&&!s.fogRelease)s.fogAutomatic=false;
   }
 }
 

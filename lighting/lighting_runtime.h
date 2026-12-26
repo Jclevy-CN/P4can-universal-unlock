@@ -2,6 +2,7 @@
 #include "../config_transaction.h"
 #include "lighting_reference_pure.h"
 #include "lighting_ambient_pure.h"
+#include "lighting_automation_pure.h"
 #include "../auto_blinker_pure.h"
 #include "../tesla_can_fields_pure.h"
 
@@ -38,7 +39,8 @@ struct LightingRuntime {
   uint32_t ambCarMs=0;
   uint8_t ambCar[7]={};
   LightingAmbientPhasePure ambPhase2={}, ambPhase3={};
-  bool ambLastValid=false;
+  bool ambLastValid=false, ambPreparedValid=false;
+  uint8_t ambPrepared[7]={};
   uint32_t ambLastMs=0, ambTxMs=0;
   uint8_t ambLast[7]={};
   // 上一帧我们的颜色：交替时两色都在 600 ms 回显窗内，只比最后一帧会误判。
@@ -50,6 +52,9 @@ struct LightingRuntime {
   // 只有内容真正变化才算新事件，否则每帧都置 pending 会退化成 10 ms 泛洪。
   uint8_t ambCarSig[5]={};
   bool ambCarSigValid=false;
+  LightingAmbientPulse ambApPulse={};
+  LightingAmbientOwner ambOwner=LightingAmbientOwner::None, ambAppliedOwner=LightingAmbientOwner::None;
+  bool ambReleasePrepared=false, ambApplied=false;
   bool ambOverride=false;          // 正在接管：模板冻结，整段只发选中的那一种颜色
   uint8_t ambFrozen[7]={};         // 接管瞬间的车机模板：帧结构与亮度上限都基于它
   uint8_t ambRestore[7]={};        // 最近一次车机原色，退出时还一帧交还控制权
@@ -105,31 +110,76 @@ static bool lightingApSnapshot(uint32_t now) {
   // No reference harness exception: missing DAS data always closes the gate.
   return valid && ms!=0u && lightingApGateActivePure(ap,valid,state,ms,now);
 }
+// DBC decoding and detection are live read-only in all builds. The unverified
+// automatic light outputs require an explicitly isolated bench build; a saved
+// permission, a valid-looking frame, or a UI request cannot enable them in a
+// normal firmware build.
+#if defined(P4_LIGHTING_ISOLATED_BENCH) && P4_LIGHTING_ISOLATED_BENCH == 1
+static constexpr bool lightingBenchOutput=true;
+#else
+static constexpr bool lightingBenchOutput=false;
+#endif
+static constexpr bool lightingBlindAmbientSupported=lightingBenchOutput;
+struct LightingAutomationDiagnostics {
+  uint32_t epoch=0;
+  LightingBlindObservation blind[3]={};
+  LightingDecelState decel={};
+};
+static LightingAutomationDiagnostics lightingAutomation;
+static inline LightingAmbientBlindSample lightingAmbientBlindSnapshot(uint32_t now){
+  const auto &s=lightingAutomation.blind[P4_PARTY];
+  return {lightingBlindFreshPure(s,now),lightingBlindWarningPure(s,now),false,false,s.ms};
+}
+static LightingAmbientApState lightingAmbientApSnapshot(uint32_t now){
+  portENTER_CRITICAL(&stateMux);
+  const bool valid=dasAutopilotStateValid;
+  const uint8_t state=dasAutopilotState4;
+  const uint32_t ms=lastDASStatusMillis;
+  portEXIT_CRITICAL(&stateMux);
+  if(!valid||!ms||uint32_t(now-ms)>LIGHTING_AP_GATE_FRESH_MS)
+    return LightingAmbientApState::Unknown;
+  if(dasStateApActivePure(true,state))return LightingAmbientApState::Engaged;
+  if(dasStateManualPure(true,state))return LightingAmbientApState::Manual;
+  return LightingAmbientApState::Unknown;
+}
 // Canonical byte-only schema; older individual keys are read-only migration inputs.
 struct LightingConfig {
-  uint8_t version=1, permission=0, brakeMode=0, high=0, fog=0,
+  uint8_t version=3, permission=0, brakeMode=0, high=0, fog=0,
       highSec=6, fogSec=6, highTrig=0, fogTrig=1, half=70, share=50,
       ambient=0, preset=5, mode=0, hi=255, lo=0, rate=100, color2=0;
+  uint8_t blind=0, blindColor=5, blindDay=100, blindNight=60,
+      apEnter=0, apExit=0, apEnterColor=2, apExitColor=6,
+      apEnterLevel=80, apExitLevel=80, apEnterSec=2, apExitSec=2;
+  uint8_t fogAuto=0, fogMinKph=40, fogDecelX10=50, fogWindow=5, fogAutoSec=6, fogCooldown=10;
 };
-static_assert(sizeof(LightingConfig)==18,"lighting record format");
+static_assert(sizeof(LightingConfig)==36,"lighting record format");
 static constexpr configtxn::Keys lightingConfigKeys{"ltCfgA","ltCfgB","ltCfgCommit"};
 static bool lightingConfigOk=true;
+static LightingConfig lightingAmbientConfig;
 static uint8_t lightingAmbTmpPrevPreset=5u;
 static bool lightingAmbTmpPrevEnabled=false;
 static uint8_t lightingAmbTmpActive=0u;
 static uint32_t lightingAmbTmpUntil=0u;
 static bool lightingConfigValid(const LightingConfig &c){
-  return c.version==1&&c.permission<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
+  return c.version==3&&c.permission<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
     (c.highSec==0||(c.highSec>=LIGHTING_SEC_MIN&&c.highSec<=LIGHTING_SEC_MAX))&&
     c.fogSec>=LIGHTING_SEC_MIN&&c.fogSec<=LIGHTING_SEC_MAX&&c.highTrig<=LIGHTING_HIGH_TRIG_MAX&&
     c.fogTrig<=1&&c.half>=LIGHTING_HIGH_HALF_MIN_MS&&c.half<=LIGHTING_HIGH_HALF_MAX_MS&&
     c.share>=20&&c.share<=80&&c.ambient<=1&&lightingAmbientPresetValidPure(c.preset)&&
     c.mode<=1&&c.lo<=128&&c.hi>c.lo&&c.rate>=LIGHTING_AMBIENT_RATE_MIN&&
-    c.rate<=LIGHTING_AMBIENT_RATE_MAX&&c.color2<=LIGHTING_AMBIENT_PRESET_COUNT;
+    c.rate<=LIGHTING_AMBIENT_RATE_MAX&&c.color2<=LIGHTING_AMBIENT_PRESET_COUNT&&
+    c.blind<=1&&
+    lightingAmbientPresetValidPure(c.blindColor)&&c.blindDay<=100&&c.blindNight<=100&&
+    c.apEnter<=1&&c.apExit<=1&&lightingAmbientPresetValidPure(c.apEnterColor)&&
+    lightingAmbientPresetValidPure(c.apExitColor)&&c.apEnterLevel<=100&&c.apExitLevel<=100&&
+    c.apEnterSec>=1&&c.apEnterSec<=5&&c.apExitSec>=1&&c.apExitSec<=5&&
+    c.fogAuto<=1&&c.fogMinKph>=40&&c.fogMinKph<=120&&
+    c.fogDecelX10>=40&&c.fogDecelX10<=80&&c.fogWindow>=3&&c.fogWindow<=8&&
+    c.fogAutoSec>=2&&c.fogAutoSec<=6&&c.fogCooldown>=10&&c.fogCooldown<=60;
 }
 static LightingConfig lightingConfigSnapshot(){
   portENTER_CRITICAL(&lightingSettingsMux);
-  LightingConfig c;
+  LightingConfig c=lightingAmbientConfig;
   c.permission=lightingPermission;c.brakeMode=lightingBrakeMode;c.high=lightingHighStrobePermission;
   c.fog=lightingRearFogPermission;c.highSec=lightingHighSec;c.fogSec=lightingFogSec;
   c.highTrig=lightingHighTrigger;c.fogTrig=lightingFogTrigger;c.half=lightingHighHalfMs;c.share=lightingHighShare;
@@ -140,6 +190,8 @@ static LightingConfig lightingConfigSnapshot(){
 }
 // Caller owns settings lock (or is at startup).
 static void lightingConfigApplyLocked(const LightingConfig &c){
+  lightingAmbientConfig=c;
+  lightingAutomation=LightingAutomationDiagnostics{};
   lightingPermission=c.permission;lightingBrakeMode=c.brakeMode;lightingHighStrobePermission=c.high;
   lightingRearFogPermission=c.fog;lightingHighSec=c.highSec;lightingFogSec=c.fogSec;
   lightingHighTrigger=c.highTrig;lightingFogTrigger=c.fogTrig;lightingHighHalfMs=c.half;lightingHighShare=c.share;
@@ -151,6 +203,10 @@ static void lightingConfigApplyLocked(const LightingConfig &c){
 static void lightingSettingsLoad(){
   LightingConfig c;size_t n=0;
   const auto state=configtxn::load("features",lightingConfigKeys,reinterpret_cast<uint8_t*>(&c),sizeof(c),n);
+  // Extend the compatible v1/v2 prefixes in memory; new permissions default OFF.
+  if(state==configtxn::Result::Valid&&((n==18u&&c.version==1u)||(n==30u&&c.version==2u))){
+    c.version=3;n=sizeof(c);
+  }
   lightingConfigOk=state==configtxn::Result::Valid&&n==sizeof(c)&&lightingConfigValid(c);
   if(state==configtxn::Result::Missing){
     c={};
@@ -186,8 +242,30 @@ static bool lightingConfigSave(const LightingConfig &candidate){
      xSemaphoreTake(canTxBarrierMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
   const bool ok=configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&candidate),sizeof(candidate));
   portENTER_CRITICAL(&lightingSettingsMux);
+  const auto prior=lightingState;
   lightingConfigOk=ok;
   lightingConfigApplyLocked(ok?candidate:LightingConfig{});
+  if(ok&&prior.ambApplied){
+    auto &next=lightingState;
+    next.epoch=prior.epoch;
+    next.ambOverride=true;next.ambApplied=true;next.ambAppliedOwner=prior.ambAppliedOwner;next.ambCarValid=prior.ambCarValid;next.ambCarMs=prior.ambCarMs;
+    next.ambRestoreValid=prior.ambRestoreValid;next.ambTxMs=prior.ambTxMs;
+    next.ambRxAnyMs=prior.ambRxAnyMs;next.ambRxIntervalMs=prior.ambRxIntervalMs;
+    next.ambLastValid=prior.ambLastValid;next.ambLastMs=prior.ambLastMs;
+    next.ambPrevValid=prior.ambPrevValid;
+    memcpy(next.ambCar,prior.ambCar,7);memcpy(next.ambRestore,prior.ambRestore,7);
+    memcpy(next.ambLast,prior.ambLast,7);memcpy(next.ambPrev,prior.ambPrev,7);
+  }
+  // On a successful configuration change, retain only a bounded release
+  // of an auto-owned lamp when a fresh genuine OFF request is still known.
+  if(ok&&lightingBenchOutput&&prior.strobe.fogAutomatic&&prior.strobe.fogOn&&
+     prior.strobe.fog.valid&&uint32_t(millis()-prior.strobe.fog.ms)<=1500u&&
+     !(prior.strobe.fog.data[2]&0x80u)){
+    auto &next=lightingState;
+    next.epoch=prior.epoch;next.strobe.fog=prior.strobe.fog;
+    next.strobe.fogOn=true;next.strobe.fogRelease=true;next.strobe.fogAutomatic=true;
+    next.strobe.fogAutoStart=prior.strobe.fogAutoStart;next.strobe.fogAutoDuration=prior.strobe.fogAutoDuration;
+  }
   // Never resume the previous lighting action after any configuration commit.
   portEXIT_CRITICAL(&lightingSettingsMux);
   xSemaphoreGive(canTxBarrierMutex);return ok;
@@ -238,8 +316,24 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
   if(!data||dlc>8u||id>0x7ffu||epoch==0u)return;
   const bool ap=lightingApSnapshot(ms);
   portENTER_CRITICAL(&lightingSettingsMux);
-  if(lightingState.epoch!=epoch){lightingState=LightingRuntime{};lightingState.epoch=epoch;lightingState.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);}
+  if(lightingState.epoch!=epoch){
+    if(lightingState.epoch&&int32_t(epoch-lightingState.epoch)<0){portEXIT_CRITICAL(&lightingSettingsMux);return;}
+    lightingState=LightingRuntime{};lightingState.epoch=epoch;lightingState.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);
+  }
   auto &s=lightingState;
+  if(lightingAutomation.epoch!=epoch){
+    if(!lightingAutomation.epoch||int32_t(epoch-lightingAutomation.epoch)>0){
+      lightingAutomation=LightingAutomationDiagnostics{};lightingAutomation.epoch=epoch;
+    }
+  }
+  if(lightingAutomation.epoch==epoch){
+    if(id==0x39bu&&bus<3u)lightingBlindObservePure(lightingAutomation.blind[bus],data,dlc,ms);
+    if(id==0x257u&&bus==P4_PARTY){
+      const auto &c=lightingAmbientConfig;
+      lightingDecelObservePure(lightingAutomation.decel,data,dlc,ms,lightingConfigOk&&c.fogAuto,
+          c.fogMinKph,c.fogDecelX10,c.fogWindow,c.fogCooldown);
+    }
+  }
   if(bus==P4_CHASSIS&&((id==0x145u&&dlc==8u)||(id==0x39du&&dlc==5u))){
     const uint8_t i=id==0x145u?0u:1u;
     s.brake[i]=i==0?lightingDecodeBrake145Pure(data,dlc):lightingDecodeBrake39DPure(data,dlc);s.brakeMs[i]=ms;s.brakeSeen[i]=true;
@@ -259,25 +353,22 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
       // 车机在不在推：把「我们自己发出去的回环」排除掉就行（逐字节等于上一帧
       // 发出的内容），比走 echo 判定更可靠 —— echo 会因为颜色相同把我们自己
       // 的回环和车机的真帧混在一起。
-      if(!(s.ambLastValid&&memcmp(data+1,s.ambLast+1,6)==0)){
-        if(s.ambRxAnyMs!=0u)s.ambRxIntervalMs=ms-s.ambRxAnyMs;
-        s.ambRxAnyMs=ms;
-      }
       const bool recentLast=s.ambLastValid&&uint32_t(ms-s.ambLastMs)<LIGHTING_AMBIENT_ECHO_WINDOW_MS&&
         memcmp(data+1,s.ambLast+1,5)==0;
       const bool recentPrev=s.ambPrevValid&&uint32_t(ms-s.ambLastMs)<LIGHTING_AMBIENT_ECHO_WINDOW_MS&&
         memcmp(data+1,s.ambPrev+1,5)==0;
-      // 回显帧可能是上一色的延迟环回（交替半周期约 355 ms），最后一帧与上一帧
-      // 都比，避免把旧色的回环当成车机新色污染颜色2「当前氛围灯颜色」。
-      const bool echo=recentLast||recentPrev;
+      const bool pendingEcho=s.ambPreparedValid&&memcmp(data+1,s.ambPrepared+1,5)==0;
+      const bool echo=recentLast||recentPrev||pendingEcho;
       if(!echo){
+        if(s.ambRxAnyMs!=0u)s.ambRxIntervalMs=ms-s.ambRxAnyMs;
+        s.ambRxAnyMs=ms;
         // 记录车机实际用过的亮度范围，作为我们写入 d4 的安全上限。
         s.ambCarD4=data[4];
         if(data[4]>s.ambBrightPeak&&data[4]<=200u)s.ambBrightPeak=data[4];
         // 始终记下最近的车机原色：闪烁结束要还这一帧，音潮律动下就是当前色。
         memcpy(s.ambRestore,data,7);s.ambRestoreValid=true;
         // 接管期间模板冻结，不再跟着车机的音乐节奏改结构/亮度上限。
-        if(!s.ambOverride){memcpy(s.ambCar,data,7);s.ambCarMs=ms;s.ambCarValid=true;}
+        memcpy(s.ambCar,data,7);s.ambCarMs=ms;s.ambCarValid=true;
         s.ambCarEventMs=ms;
         // 只有车机 0x679 的内容（RGB+亮度+模式）真正变化才算新事件。音潮律动
         // 会以 20 ms 节奏持续推相同内容的帧，若每帧都置 pending，就等于每 10 ms
@@ -327,29 +418,45 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
 // 生成下一帧氛围闪。调用方持有 lightingSettingsMux 与 TX 屏障；帧在解锁后发送。
 //
 // 单色呼吸：接管期间 RGB 永远是要选的颜色，只有亮度随转向灯周期起伏；
-// 车机每次推 0x679（音潮律动）都在下一 tick 回发，防止原色漏出来；
+// 原车高速推送时完全暂停联动，优先让给车机；
 // 退出时只还一帧最近的车机原色，之后完全交还车机。
-static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &out,bool alert){
+static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &out,LightingAmbientApState apState){
   const bool templateFresh=s.ambCarValid&&uint32_t(now-s.ambCarMs)<=LIGHTING_AMBIENT_TEMPLATE_MAX_AGE_MS;
-  if(!templateFresh){s.ambOverride=false;s.ambRestoreValid=false;s.ambCarPending=false;s.ambPhase2.timing=false;s.ambPhase3.timing=false;return false;}
-  bool active=false;
-  if(lightingAmbientEnabled&&(s.ambOverride||templateFresh)){
-    active=lightingAmbientPhaseActivePure(s.ambPhase2,now)||lightingAmbientPhaseActivePure(s.ambPhase3,now);
+  const bool carLive=s.ambRxAnyMs!=0u&&uint32_t(now-s.ambRxAnyMs)<=240u;
+  const bool carBusy=carLive&&s.ambRxIntervalMs!=0u&&s.ambRxIntervalMs<=LIGHTING_AMBIENT_CAR_BUSY_MS;
+  const bool turn=lightingAmbientEnabled&&
+    (lightingAmbientPhaseActivePure(s.ambPhase2,now)||lightingAmbientPhaseActivePure(s.ambPhase3,now));
+  const auto &c=lightingAmbientConfig;
+  const auto blind=lightingAmbientBlindSnapshot(now);
+  const bool verifiedBlind=lightingBlindAmbientSupported&&lightingAutomation.epoch==s.epoch&&c.blind&&
+    lightingAmbientBlindActive(blind,now,500u);
+  const auto ap=lightingAmbientApStep(s.ambApPulse,apState,now,c.apEnter,c.apExit,
+      c.apEnterSec,c.apExitSec,!templateFresh||carBusy||turn||verifiedBlind);
+  const auto owner=lightingAmbientChoose(!templateFresh||carBusy,verifiedBlind,turn,ap);
+  s.ambOwner=owner;
+  s.ambReleasePrepared=false;
+  if(!templateFresh||carBusy){
+    // Yield to the original vehicle; never send even a restore frame during
+    // fast OEM streaming. No queued AP pulse may resume afterward.
+    s.ambOverride=false;s.ambApplied=false;s.ambAppliedOwner=LightingAmbientOwner::None;s.ambRestoreValid=false;s.ambCarPending=false;
+    if(!templateFresh){s.ambPhase2.timing=false;s.ambPhase3.timing=false;}
+    return false;
   }
   uint8_t frame[7];
-  alert=alert&&(s.ambOverride||templateFresh);
-  if(!active&&!alert){
+  if(owner==LightingAmbientOwner::None){
     if(!s.ambOverride)return false;
+    if(!s.ambApplied){s.ambOverride=false;return false;}
     // 转向灯结束或功能关闭：还一帧最近的车机原色，交还控制权。
     if(uint32_t(now-s.ambTxMs)<LIGHTING_AMBIENT_TX_MIN_GAP_MS)return false;
-    s.ambOverride=false;
-    if(!s.ambRestoreValid)return false;
+    if(!s.ambRestoreValid){s.ambOverride=false;s.ambApplied=false;return false;}
+    s.ambReleasePrepared=true;
     memcpy(frame,s.ambRestore,7);
     frame[0]=(uint8_t)((frame[0]&0xF7u)|0x08u);  // 让执行器重新应用原色
   }else{
     // 进入接管：冻结车机模板，后面不再跟车机的音乐节奏走。
     if(!s.ambOverride){
       memcpy(s.ambFrozen,s.ambCar,7);
+      if(!s.ambRestoreValid){memcpy(s.ambRestore,s.ambCar,7);s.ambRestoreValid=true;}
       s.ambOverride=true;
       s.ambCarHandledMs=s.ambCarEventMs;
     }
@@ -365,7 +472,18 @@ static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &
     uint8_t ceiling=lightingAmbientHi;
     uint8_t floorLevel=lightingAmbientLo;
     if(floorLevel>ceiling)floorLevel=ceiling;
-    if(alert){ r=255;g=104;b=8;level=ceiling>128?128:ceiling; }else if(lightingAmbientMode==1u){
+    if(owner==LightingAmbientOwner::Blind){
+      const auto &color=LIGHTING_AMBIENT_PRESETS[lightingAmbientPresetIndexPure(c.blindColor)];
+      r=color.r;g=color.g;b=color.b;
+      level=uint8_t(uint16_t(s.ambBrightPeak)*lightingAmbientBlindLevel(blind,c.blindDay,c.blindNight)/100u);
+    }else if(owner==LightingAmbientOwner::ApEnter||owner==LightingAmbientOwner::ApExit){
+      const bool entering=owner==LightingAmbientOwner::ApEnter;
+      const auto &color=LIGHTING_AMBIENT_PRESETS[lightingAmbientPresetIndexPure(
+        entering?c.apEnterColor:c.apExitColor)];
+      r=color.r;g=color.g;b=color.b;
+      // Percentage of the observed OEM brightness bound, not an assumed raw maximum.
+      level=uint8_t((uint16_t(s.ambBrightPeak)*(entering?c.apEnterLevel:c.apExitLevel))/100u);
+    }else if(lightingAmbientMode==1u){
       // 双色交替：跟随转向灯的真实亮/灭相位（亮=颜色1 灭=颜色2），与转向灯
       // 同频。呼吸频率 rate 只作用于呼吸模式，不再缩放交替周期——否则降到
       // 20% 时交替周期 3.5 s，远大于 active 窗口，整段闪只停在一种颜色。
@@ -387,7 +505,7 @@ static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &
       r=c.r;g=c.g;b=c.b;
       level=lightingAmbientBreathPure(phase,now,floorLevel,ceiling,lightingAmbientRate);
     }
-    memcpy(frame,s.ambFrozen,7);
+    memcpy(frame,owner==LightingAmbientOwner::Turn?s.ambFrozen:s.ambCar,7);
     // d4/d5 显式写我们的亮度与 0xF9；其余未知字段保留车机模板。
     // 这样即使车机把亮度改回自己的值，我们下一帧仍是设定的亮度。
     frame[1]=r;frame[2]=g;frame[3]=b;frame[4]=level;frame[5]=0xF9u;
@@ -395,42 +513,24 @@ static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &
     // amb6 把它改成「仅颜色变化才置位」后，交替模式里亮度帧全被忽略，亮度
     // 就退回跟车机当前值走了。交替两色的区分靠上面 last+prev 的回显过滤。
     frame[0]=(uint8_t)((frame[0]&0xF7u)|0x08u);
-    // 注入节拍（crumb16）：车机自己在推 0x679 时必须**跟发**，不能自由跑。
-    // 音潮律动下 GTW 是 20 ms 一帧持续推，我们再按 20 ms 自由注入，就是两个
-    // 节点对同一个 ID 各 50 帧/秒 —— 一旦在同一个起始位同时起步，仲裁对相同
-    // ID 分不出胜负，进数据段数据不同 → 位错误 → 双方重发 → 再次对齐 → 连读
-    // 32 次就能把 TEC 顶到 256，节点 BUS OFF。实车 20 秒转向灯 + 氛围灯联动
-    // 掉了 2 次线（总线错误 64、恢复启动 2）就是这条路径。
-    //
-    // 现在的规则：车机在流（40 ms 内见过真帧）→ 只回「这一帧」，且必须落在
-    // 车机帧结束后的 2~14 ms 窗口里（此时总线空闲、下一次车机帧还有 6 ms 以上），
-    // 一帧车机帧只回一帧。车机安静（音乐停、0x679 回归 500 ms 周期）→ 退回
-    // 自己按 21 ms 保活（21 与 500 互质，不会周期对齐）。
-    const bool carStreaming=s.ambRxAnyMs!=0u&&uint32_t(now-s.ambRxAnyMs)<=40u;
-    // 车机自己在高速推（播放音乐 / 音潮律动，帧率随音频抖动）→ 这一段完全让给
-    // 车机，我们一帧都不注入。实车证据：不播音乐 20 s 转向灯 TEC 0/总线错误 0；
-    // 一播音乐同样的操作 TEC 70、总线错误 16；紧跟几秒爆闪就把 TEC 顶过 256，
-    // BUS OFF 1、恢复启动 1。固定回发窗口挡不住变速的音频节拍，只能退出。
-    // 音乐停止后 GTW 回到 DBC 的 500 ms 周期（GenMsgCycleTime=500），自动恢复。
-    const bool carLive=s.ambRxAnyMs!=0u&&uint32_t(now-s.ambRxAnyMs)<=240u;
-    const bool carBusy=carLive&&s.ambRxIntervalMs!=0u&&s.ambRxIntervalMs<=LIGHTING_AMBIENT_CAR_BUSY_MS;
-    if(carBusy)return false;
-    if(carStreaming){
-      const uint32_t since=uint32_t(now-s.ambRxAnyMs);
-      if(since<LIGHTING_AMBIENT_FOLLOW_MIN_MS||since>LIGHTING_AMBIENT_FOLLOW_MAX_MS)return false;
-      // 这一帧车机帧已经回过了（我们上一次发送晚于它）→ 等下一帧，别连发。
-      if((int32_t)(s.ambTxMs-s.ambRxAnyMs)>=0)return false;
-    }else{
-      const bool urgent=s.ambCarPending;
-      if(!urgent&&uint32_t(now-s.ambTxMs)<LIGHTING_AMBIENT_TX_INTERVAL_MS)return false;
-    }
-    if(uint32_t(now-s.ambTxMs)<LIGHTING_AMBIENT_TX_MIN_GAP_MS)return false;
-    s.ambCarHandledMs=s.ambCarEventMs;
-    s.ambCarPending=false;
   }
-  if(s.ambLastValid){memcpy(s.ambPrev,s.ambLast,7);s.ambPrevValid=true;}
+  // Both override and restore use the same OEM cadence and TX rate limits.
+  const bool carStreaming=s.ambRxAnyMs!=0u&&uint32_t(now-s.ambRxAnyMs)<=40u;
+  // New AP/Blind effects never free-run. Require a genuine recent OEM frame
+  // and an observed non-streaming interval. Legacy turn cadence is unchanged.
+  const bool followOnly=owner==LightingAmbientOwner::ApEnter||owner==LightingAmbientOwner::ApExit||
+    owner==LightingAmbientOwner::Blind||(s.ambReleasePrepared&&s.ambAppliedOwner!=LightingAmbientOwner::Turn);
+  if(followOnly&&(!carStreaming||s.ambRxIntervalMs<=LIGHTING_AMBIENT_CAR_BUSY_MS))return false;
+  if(carStreaming){
+    const uint32_t since=uint32_t(now-s.ambRxAnyMs);
+    if(since<LIGHTING_AMBIENT_FOLLOW_MIN_MS||since>LIGHTING_AMBIENT_FOLLOW_MAX_MS)return false;
+    if(int32_t(s.ambTxMs-s.ambRxAnyMs)>=0)return false;
+  }else if(!s.ambReleasePrepared&&!s.ambCarPending&&uint32_t(now-s.ambTxMs)<LIGHTING_AMBIENT_TX_INTERVAL_MS)return false;
+  if(uint32_t(now-s.ambTxMs)<LIGHTING_AMBIENT_TX_MIN_GAP_MS)return false;
+  s.ambCarHandledMs=s.ambCarEventMs;
+  s.ambCarPending=false;
   s.ambTxMs=now;
-  s.ambLastValid=true;s.ambLastMs=now;memcpy(s.ambLast,frame,7);
+  s.ambPreparedValid=true;memcpy(s.ambPrepared,frame,7);
   out.can_id=0x679u;out.can_dlc=7;memcpy(out.data,frame,7);
   return true;
 }
@@ -455,10 +555,7 @@ static void lightingService(){
   const bool blinkerBusy=activeTurn!=STALK_IDLE||blinkerTxRequestState.pendingDir!=0u;
   portEXIT_CRITICAL(&blinkAMux);
   CanFrame out={};out.bus=P4_BODY;bool send=false;uint8_t counter=0;bool requested=false;uint8_t strobeKind=0;
-  // v3.36 does not carry the separate Unlock-more FFLab telemetry module;
-  // keep the lighting runtime's ambient path enabled instead of referencing
-  // an unavailable symbol from that optional module.
-  const bool ffAlert=false;
+  const auto ambientAp=lightingAmbientApSnapshot(now);
   CanFrame ambOut={};ambOut.bus=P4_BODY;bool ambSend=false;
   // 0x3E9 强制远光决策独立成帧：不能和爆闪/补发列车共用 out 的 else-if 链，
   // 否则列车期间整拍不发 0x3E9，车机 decision=OFF 趁空窗把灯拉回近光。
@@ -466,9 +563,11 @@ static void lightingService(){
   portENTER_CRITICAL(&lightingSettingsMux);
   auto &s=lightingState;
   if(s.epoch!=epoch){s=LightingRuntime{};s.epoch=epoch;s.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);}
+  const bool diagnosticEpoch=lightingAutomation.epoch==epoch;
+  const bool decelEvent=diagnosticEpoch&&lightingDecelConsume(lightingAutomation.decel,now);
   if(!transport||!lightingConfigOk){s=LightingRuntime{};s.epoch=epoch;s.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);}
   else {
-    ambSend=lightingAmbientStepLocked(s,now,ambOut,ffAlert);
+    ambSend=lightingAmbientStepLocked(s,now,ambOut,ambientAp);
     if (!s.stalk.valid || uint32_t(now-s.stalk.ms)>200u) { s.run={}; s.train={}; }
     lightingAp1RunStepPure(s.run,lightingPermission&&ap&&activeTurnSignalVariant==TURN_SIGNAL_STALK,false,true,now);
     const bool beam=lightingPermission&&ap&&s.run.running&&!lightingStrobeOwns249(s.strobe);
@@ -491,6 +590,15 @@ static void lightingService(){
       // Lx 的 rearmTimeout：配额用尽即放弃，直到下一次真实拨杆重新武装。
       if(!wasSpent&&s.train.spent)s.rearmFailCount++;
     }
+    // Automatic fog uses the existing single strobe owner, but never a
+    // manual run's edge quota or duration. A read-only event is consumed once
+    // even if no valid lamp template exists at that instant.
+    const auto &autoCfg=lightingAmbientConfig;
+    const bool decelFresh=diagnosticEpoch&&lightingDecelFresh(lightingAutomation.decel,now);
+    const bool autoGate=lightingBenchOutput&&autoCfg.fogAuto&&decelFresh&&
+      gearMs!=0u&&uint32_t(now-gearMs)<=500u&&gear==4u;
+    lightingStrobeAutoFogTick(s.strobe,now,autoGate);
+    if(decelEvent&&autoGate)lightingStrobeStartAutoFog(s.strobe,now,autoCfg.fogAutoSec);
     // Own four-frame train yields to normal blinker work; never replace a real stalk action.
     strobeKind=lightingStrobePrepare(s.strobe,s.stalk,now,blinkerBusy,out);
     if(strobeKind){send=true;}
@@ -536,7 +644,18 @@ static void lightingService(){
   // 不在临界区内发送，避免 p4CanSendFrame 内部持锁造成嵌套。
   if(ambSend){
     const esp_err_t ambResult=p4CanSendFrame(&ambOut);
-    if(ambResult==ESP_OK)lightingAmbientTxOk++;else lightingAmbientTxFail++;
+    portENTER_CRITICAL(&lightingSettingsMux);
+    if(ambResult==ESP_OK){
+      lightingAmbientTxOk++;
+      if(s.epoch==epoch){
+        if(s.ambLastValid){memcpy(s.ambPrev,s.ambLast,7);s.ambPrevValid=true;}
+        s.ambLastValid=true;s.ambLastMs=now;memcpy(s.ambLast,ambOut.data,7);
+        if(s.ambReleasePrepared){s.ambOverride=false;s.ambApplied=false;s.ambAppliedOwner=LightingAmbientOwner::None;}
+        else {s.ambApplied=true;s.ambAppliedOwner=s.ambOwner;}
+      }
+    }else lightingAmbientTxFail++;
+    if(s.epoch==epoch)s.ambPreparedValid=false;
+    portEXIT_CRITICAL(&lightingSettingsMux);
   }
   xSemaphoreGive(canTxBarrierMutex);
 }
@@ -568,7 +687,7 @@ static void lightingDurationGuard(uint32_t now){
   }
   // 后雾灯：作者在 observe 里固定写 LIGHTING_REAR_FOG_FLASHES*2(=40) 边沿，
   // 这里在上升沿按配置秒数改写（100 ms 半周期 => sec*10 边沿，2-15s => 20-150）。
-  if(s.fogEdges!=0u&&lightingLastFogEdges==0u)s.fogEdges=(uint8_t)(lightingFogSec*10u);
+  if(!s.fogAutomatic&&s.fogEdges!=0u&&lightingLastFogEdges==0u)s.fogEdges=(uint8_t)(lightingFogSec*10u);
   lightingLastFogEdges=s.fogEdges;
   // 绝对上限：只在「持续活动」超时的那一拍调一次停（之后 StartMs 归零，不重复调，
   // 免得反复重置 stall 计时把补发灭帧卡住）。
@@ -576,7 +695,7 @@ static void lightingDurationGuard(uint32_t now){
   if(fogActive&&!lightingLastFogActive)lightingFogStartMs=now?now:1u;
   if(!fogActive)lightingFogStartMs=0;
   lightingLastFogActive=fogActive;
-  if(fogActive&&lightingFogStartMs&&
+  if(!s.fogAutomatic&&fogActive&&lightingFogStartMs&&
      (uint32_t)(now-lightingFogStartMs)>=((uint32_t)lightingFogSec*1000u+3000u)){
     lightingStrobeStopFog(s);lightingFogStartMs=0;lightingLastFogActive=false;
   }

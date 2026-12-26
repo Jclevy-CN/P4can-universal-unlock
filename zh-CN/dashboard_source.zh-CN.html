@@ -729,7 +729,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <div class="listrow" id="isaSuppressionRow"><div><div class="listkey">减少限速提示音</div><div class="listdesc" id="isaSuppressionDesc">抑制限速提示音，包括未启用自动驾驶时。</div><div class="listdesc" id="isaSuppressionSaveState" aria-live="polite"></div></div><label class="toggle"><input id="isaSuppressionToggle" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="listrow" id="driverMonitoringRow"><div><div class="listkey">车内摄像头监控</div><div class="listdesc" id="driverMonitoringDesc">自动驾驶时关闭车内摄像头监控。</div><div class="listdesc" id="driverMonitoringSaveState" aria-live="polite"></div></div><label class="toggle"><input id="driverMonitoringToggle" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="listrow clickable" data-panel="panelPedalMap" id="pedalMapSettingsRow"><div><div class="listkey">加速模式</div><div class="listdesc" id="pedalMapSettingsDesc">选择舒适、运动或高性能加速。</div></div><span class="chev">›</span></div>
-<div class="listrow clickable" data-panel="panelLighting"><div><div class="listkey">灯光功能</div><div class="listdesc">远光控制、动态刹车灯、爆闪和转向氛围灯。</div></div><span class="chev">›</span></div>
+<div class="listrow clickable" data-panel="panelLighting"><div><div class="listkey">灯光功能</div><div class="listdesc">远光控制、动态刹车灯、爆闪和氛围灯联动。</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" data-panel="panelDoorHazard" id="doorHazardSettingsRow"><div><div class="listkey">开门警示灯扩展</div><div class="listdesc">所选车门打开时自动开启双闪。</div><div class="listdesc" id="ffDoorHzState">等待固件响应</div></div><div class="rowRight"><span class="expBadge" id="expDoorHzState">关闭</span><span class="chev">›</span></div></div>
 <div class="listrow clickable" data-panel="panelBatteryPreheat" id="batteryPreheatSettingsRow"><div><div class="listkey">充电前电池预热</div><div class="listdesc">低温充电前加热电池。</div></div><span class="chev">›</span></div>
 <div class="listrow"><div><div class="listkey">蓝牙按键</div><div class="listdesc" id="s3xyFeatureDesc">给蓝牙按键分配车辆操作。</div></div><label class="toggle"><input id="s3xyFeatureToggle" type="checkbox"/><span class="track"></span></label></div>
@@ -893,7 +893,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <section class="panel" id="panelLighting"><div class="panelin">
 <div class="paneltop"><button aria-label="返回" class="backbtn">‹</button><div class="paneltitle">设置</div></div>
 <div class="panelHero">灯光功能</div>
-<div class="panelSub">辅助驾驶远光、动态刹车灯、爆闪和转向氛围灯。爆闪仅限台架验证。</div>
+<div class="panelSub">辅助驾驶远光、动态刹车灯、爆闪和氛围灯联动。爆闪仅限台架验证。</div>
 <section class="card">
 <div class="labControlRow"><div><div class="labControlTitle">辅助驾驶远光灯</div><div class="labControlSub">辅助驾驶时前推拨杆切换远光灯。</div></div><label class="toggle"><input aria-label="Manual high beam in Autopilot" id="lightingAp" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="labControlRow"><div><div class="labControlTitle">远光爆闪</div><div class="labControlSub">支持拨杆或无拨杆车型的方向盘远光按键。</div></div><label class="toggle"><input aria-label="High beam strobe" id="lightingHighStrobe" type="checkbox" disabled/><span class="track"></span></label></div>
@@ -912,6 +912,9 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <div class="labControlRow"><div><div class="labControlTitle">呼吸最低亮度</div><div class="labControlSub">设为 0 时完全熄灭。</div></div><div class="labRangeWrap"><input aria-label="Breath low brightness" class="labRange" id="lightingAmbientLo" type="range" min="0" max="128" step="1" value="0" disabled/><div class="labRangeVal" id="lightingAmbientLoVal">0%</div></div></div>
 <div class="labControlRow"><div><div class="labControlTitle">呼吸速度</div><div class="labControlSub">100% 表示跟随转向灯节奏。</div></div><div class="labRangeWrap"><input aria-label="Breath speed" class="labRange" id="lightingAmbientRate" type="range" min="20" max="200" step="10" value="100" disabled/><div class="labRangeVal" id="lightingAmbientRateVal">1.0×</div></div></div>
 </section>
+<section class="card"><div class="labControlRow"><div><div class="labControlTitle">急减速后雾灯爆闪</div><div class="labControlSub">按实际减速度识别急减速，不依赖刹车踏板。普通固件仅监测。</div></div><label class="toggle"><input id="lightingFogAuto" aria-label="急减速后雾灯爆闪" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div class="labControlTitle">最低起始车速</div><select id="lightingFogMinKph" aria-label="最低起始车速" class="selectArrow labSelect" disabled><option value="40">40 km/h</option><option value="50">50 km/h</option><option value="60">60 km/h</option><option value="70">70 km/h</option><option value="80">80 km/h</option><option value="90">90 km/h</option><option value="100">100 km/h</option><option value="110">110 km/h</option><option value="120">120 km/h</option></select></div><div class="labControlRow"><div class="labControlTitle">减速度阈值</div><select id="lightingFogDecel" aria-label="减速度阈值" class="selectArrow labSelect" disabled><option value="40">4.0 m/s²</option><option value="45">4.5 m/s²</option><option value="50">5.0 m/s²</option><option value="55">5.5 m/s²</option><option value="60">6.0 m/s²</option><option value="65">6.5 m/s²</option><option value="70">7.0 m/s²</option><option value="75">7.5 m/s²</option><option value="80">8.0 m/s²</option></select></div><div class="labControlRow"><div class="labControlTitle">检测窗口</div><select id="lightingFogWindow" aria-label="检测窗口" class="selectArrow labSelect" disabled><option value="3">300 ms</option><option value="4">400 ms</option><option value="5">500 ms</option><option value="6">600 ms</option><option value="7">700 ms</option><option value="8">800 ms</option></select></div><div class="labControlRow"><div class="labControlTitle">爆闪时长上限</div><select id="lightingFogAutoSec" aria-label="爆闪时长上限" class="selectArrow labSelect" disabled><option value="2">2 秒</option><option value="3">3 秒</option><option value="4">4 秒</option><option value="5">5 秒</option><option value="6">6 秒</option></select></div><div class="labControlRow"><div class="labControlTitle">冷却时间</div><select id="lightingFogCooldown" aria-label="冷却时间" class="selectArrow labSelect" disabled><option value="10">10 秒</option><option value="20">20 秒</option><option value="30">30 秒</option><option value="40">40 秒</option><option value="50">50 秒</option><option value="60">60 秒</option></select></div><div class="softNote" id="lightingFogAutoStatus" role="status">加载中…</div><div class="softNote" id="lightingFogAutoDiagnostic" role="status">减速度：— · 事件：—</div></section>
+<section class="card"><div class="labControlRow"><div><div class="labControlTitle">盲区氛围灯</div><div class="labControlSub">根据原车 0x39B 盲区预警。普通固件只读，隔离台架版本可测试灯光输出。</div></div><label class="toggle"><input id="lightingBlind" aria-label="盲区氛围灯" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div class="labControlTitle">提示颜色</div><select id="lightingBlindColor" aria-label="提示颜色" class="selectArrow labSelect" disabled><option value="1">暖白</option><option value="2">蓝色</option><option value="3">紫色</option><option value="4">品红</option><option value="5">红色</option><option value="6">橙色</option><option value="7">薄荷绿</option></select></div><div class="labControlRow"><div class="labControlTitle">白天亮度</div><select id="lightingBlindDay" aria-label="白天亮度" class="selectArrow labSelect" disabled><option value="0">0%</option><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option></select></div><div class="labControlRow"><div class="labControlTitle">夜间亮度</div><select id="lightingBlindNight" aria-label="夜间亮度" class="selectArrow labSelect" disabled><option value="0">0%</option><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option></select></div><div class="softNote" id="lightingBlindStatus" role="status">待验证</div><div class="softNote" id="lightingBlindDiagnostic" role="status">PARTY 左 / 右：—</div></section>
+<section class="card"><div class="labControlRow"><div><div class="labControlTitle">进入 AP 氛围灯</div><div class="labControlSub">辅助驾驶进入时短暂提示。</div></div><label class="toggle"><input id="lightingApEnter" aria-label="进入 AP 氛围灯" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div class="labControlTitle">提示颜色</div><select id="lightingApEnterColor" aria-label="提示颜色" class="selectArrow labSelect" disabled><option value="1">暖白</option><option value="2">蓝色</option><option value="3">紫色</option><option value="4">品红</option><option value="5">红色</option><option value="6">橙色</option><option value="7">薄荷绿</option></select></div><div class="labControlRow"><div class="labControlTitle">亮度</div><select id="lightingApEnterLevel" aria-label="亮度" class="selectArrow labSelect" disabled><option value="0">0%</option><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option></select></div><div class="labControlRow"><div class="labControlTitle">持续时间</div><select id="lightingApEnterSec" aria-label="持续时间" class="selectArrow labSelect" disabled><option value="1">1 秒</option><option value="2">2 秒</option><option value="3">3 秒</option><option value="4">4 秒</option><option value="5">5 秒</option></select></div><div class="labControlRow"><div><div class="labControlTitle">退出 AP 氛围灯</div><div class="labControlSub">辅助驾驶退出时短暂提示。</div></div><label class="toggle"><input id="lightingApExit" aria-label="退出 AP 氛围灯" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div class="labControlTitle">提示颜色</div><select id="lightingApExitColor" aria-label="提示颜色" class="selectArrow labSelect" disabled><option value="1">暖白</option><option value="2">蓝色</option><option value="3">紫色</option><option value="4">品红</option><option value="5">红色</option><option value="6">橙色</option><option value="7">薄荷绿</option></select></div><div class="labControlRow"><div class="labControlTitle">亮度</div><select id="lightingApExitLevel" aria-label="亮度" class="selectArrow labSelect" disabled><option value="0">0%</option><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option></select></div><div class="labControlRow"><div class="labControlTitle">持续时间</div><select id="lightingApExitSec" aria-label="持续时间" class="selectArrow labSelect" disabled><option value="1">1 秒</option><option value="2">2 秒</option><option value="3">3 秒</option><option value="4">4 秒</option><option value="5">5 秒</option></select></div><div class="softNote" id="lightingApAmbientStatus" role="status">加载中…</div><div class="softNote">提示结束后恢复原车颜色；音潮律动期间暂停联动。</div></section>
 <div class="softNote" id="lightingStatus" role="status">加载中…</div>
 </div></section>
 <section class="panel" id="panelDoorHazard"><div class="panelin"><div class="paneltop"><button aria-label="返回" class="backbtn">‹</button><div class="paneltitle">设置</div></div><div class="panelHero">开门警示灯扩展</div><div class="panelSub">所选车门打开时自动开启双闪。</div>
@@ -1208,6 +1211,72 @@ window.lightingHalfDirty=false;window.lightingShareDirty=false;
 window.ambientHiDirty=false;window.ambientLoDirty=false;window.ambientRateDirty=false;
 function lightingSetValue(id,value){const e=$(id);if(e&&value!==undefined&&value!==null)e.value=String(value);return e;}
 function lightingSetDisabled(id,disabled){const e=$(id);if(e)e.disabled=!!disabled;}
+const ambientSettingFields={
+  blind:['lightingBlind',false],blindColor:['lightingBlindColor',5],blindDay:['lightingBlindDay',100],blindNight:['lightingBlindNight',60],
+  apEnter:['lightingApEnter',false],apExit:['lightingApExit',false],
+  apEnterColor:['lightingApEnterColor',2],apExitColor:['lightingApExitColor',6],
+  apEnterLevel:['lightingApEnterLevel',80],apExitLevel:['lightingApExitLevel',80],
+  apEnterSec:['lightingApEnterSec',2],apExitSec:['lightingApExitSec',2],
+  fogAuto:['lightingFogAuto',false],fogMinKph:['lightingFogMinKph',40],fogDecelX10:['lightingFogDecel',50],
+  fogWindow:['lightingFogWindow',5],fogAutoSec:['lightingFogAutoSec',6],fogCooldown:['lightingFogCooldown',10]
+};
+function renderAmbientSettings(s,busy){
+  const ready=!!s&&s.configOk!==false;
+  for(const [key,[id,fallback]] of Object.entries(ambientSettingFields)){
+    const e=$(id);if(!e)continue;
+    const blind=key.startsWith('blind'),fog=key.startsWith('fog'),supported=blind?s?.blindDecoderSupported===true:fog?s?.fogAutoSupported===true:s?.apAmbientSupported===true;
+    if(e.type==='checkbox')e.checked=s?.[key]===true;
+    else{
+      const val=String(s?.[key]??fallback);
+      // Preserve exact API settings, even if not aligned to 10% UI steps.
+      if(e.options&&!Array.from(e.options).some(o=>o.value===val)){
+        const option=document.createElement('option');option.value=val;option.textContent=key==='fogMinKph'?val+' km/h':key==='fogDecelX10'?(Number(val)/10).toFixed(1)+' m/s²':key==='fogWindow'?Number(val)*100+' ms':key==='fogCooldown'||key==='fogAutoSec'||key.endsWith('Sec')?val+' 秒':val+'%';e.appendChild(option);
+      }
+      e.value=val;
+    }
+    e.disabled=busy||!ready||!supported;
+  }
+  const blind=$('lightingBlindStatus');if(blind){
+    if(!ready)blind.textContent='控制器不可用';
+    else if(s.blindDecoderSupported!==true)blind.textContent='当前固件不支持盲区解码';
+    else if(!s.blind)blind.textContent='未启用联动 · 只读诊断';
+    else if(s.blindAmbientSupported!==true)blind.textContent='只读监测 · 灯光输出未开放';
+    else if(!s.blindSignalFresh)blind.textContent='等待有效 PARTY 盲区信号';
+    else if(s.ambientOemBusy)blind.textContent='原车氛围灯控制中 · 暂停';
+    else if(!s.ambientTemplate)blind.textContent='等待原车氛围灯信号';
+    else if(s.ambientOwner===4)blind.textContent='盲区提示中';
+    else blind.textContent=s.blindWarning?'盲区告警 · 等待输出条件':'待机';
+  }
+  const bd=$('lightingBlindDiagnostic');if(bd){
+    const names=['无告警','一级','二级','不可用'];
+    const side=v=>Number.isInteger(v)&&v>=0&&v<=3?String(v)+' '+names[v]:'—';
+    bd.textContent=!s?'PARTY 左 / 右：—':
+      'PARTY 左 '+side(s.blindLeft)+' / 右 '+side(s.blindRight)+' · '+(s.blindSignalFresh?'有效':'未确认')+
+      ' · RX '+String(s.blindPartyRx??0)+' / 拒绝 '+String(s.blindRejected??0)+
+      ' · BODY '+String(s.blindBodyRx??0)+' / CHASSIS '+String(s.blindChassisRx??0)+' · 昼夜未知，采用较低亮度';
+  }
+  const fog=$('lightingFogAutoStatus');if(fog){
+    if(!ready)fog.textContent='控制器不可用';
+    else if(s.fogAutoSupported!==true)fog.textContent='当前固件不支持';
+    else if(!s.fogAuto)fog.textContent='未启用';
+    else if(s.fogAutoOutputSupported!==true)fog.textContent='只读监测 · 不驱动后雾灯';
+    else if(s.fogAutoRunning)fog.textContent='台架爆闪中';
+    else if(!s.fogAutoRateValid)fog.textContent='等待连续车速样本';
+    else fog.textContent='台架待机';
+  }
+  const fd=$('lightingFogAutoDiagnostic');if(fd)fd.textContent='减速度：'+(s?.fogAutoRateValid===true&&Number.isFinite(s.fogAutoDecelX10)?(s.fogAutoDecelX10/10).toFixed(1)+' m/s²':'—')+' · 事件：'+String(s?.fogAutoEvents??'—')+' · 异常样本：'+String(s?.fogAutoRejected??'—');
+  const ap=$('lightingApAmbientStatus');if(ap){
+    if(!ready)ap.textContent='控制器不可用';
+    else if(s.apAmbientSupported!==true)ap.textContent='当前固件不支持';
+    else if(!s.apEnter&&!s.apExit)ap.textContent='未启用';
+    else if(s.ambientOemBusy)ap.textContent='原车氛围灯控制中 · 暂停';
+    else if(!s.ambientTemplate)ap.textContent='等待原车氛围灯信号';
+    else if(s.apAmbientSignalFresh!==true)ap.textContent='等待辅助驾驶状态';
+    else if(s.ambientOwner===1)ap.textContent='进入 AP 提示中';
+    else if(s.ambientOwner===2)ap.textContent='退出 AP 提示中';
+    else ap.textContent='待机';
+  }
+}
 function renderLighting(s){
   const ready=!!s, busy=lightingBusy, highReady=ready&&s.highStrobeSupported!==false;
   const ap=$("lightingAp"), hs=$("lightingHighStrobe"), rf=$("lightingRearFog"), br=$("lightingBrake");
@@ -1253,6 +1322,7 @@ function renderLighting(s){
     const canPick=!!(ready&&s.ambientBlink&&s.ambientTemplate&&!busy);
     Array.from(sw.children).forEach((button,index)=>{button.setAttribute('aria-checked',String(index+1)===String(preset)?'true':'false');button.disabled=!canPick;});
   }
+  renderAmbientSettings(s,busy);
   const status=$("lightingStatus");
   if(!status)return;
   if(!ready){status.textContent=busy?'保存中…':'控制器不可用';return;}
@@ -1281,6 +1351,7 @@ async function updateLighting(key){
   let value;
   if(key==='highShare'){const e=$("lightingHighShare");value=String(100-(e&&e.value!==''?Number(e.value):50));}
   else if(key==='ambientPreset')value=String(window.lightingAmbientPreset||5);
+  else if(ambientSettingFields[key]){const e=$(ambientSettingFields[key][0]);if(!e||e.disabled)return;value=e.type==='checkbox'?(e.checked?'1':'0'):e.value;}
   else{const id={highTrig:'lightingHighTrig',highSec:'lightingHighSec',fogTrig:'lightingFogTrig',fogSec:'lightingFogSec',highHalf:'lightingHighHalf',ambientHi:'lightingAmbientHi',ambientLo:'lightingAmbientLo',ambientRate:'lightingAmbientRate',ambientMode:'lightingAmbientMode',ambientColor2:'lightingAmbientColor2'}[key]||map[key]||'lightingBrake';const e=$(id);value=e?.type==='checkbox'?(e.checked?'1':'0'):(e?.value??'0');}
   lightingBusy=true;lightingGeneration++;renderLighting(lightingSaved);
   const status=$("lightingStatus");
@@ -1292,6 +1363,7 @@ window.fetchLighting=fetchLighting;window.updateLighting=updateLighting;window.l
 window.setAmbientPreset=function(preset){if(lightingBusy||!lightingSaved)return;window.lightingAmbientPreset=preset;updateLighting('ambientPreset');};
 [['lightingHighStrobe','highBeamStrobe'],['lightingRearFog','rearFogStrobe'],['lightingAp','apForcedHighBeam'],['lightingBrake','dynamicBrakeMode'],['lightingHighTrig','highTrig'],['lightingHighSec','highSec'],['lightingFogTrig','fogTrig'],['lightingFogSec','fogSec'],['lightingAmbient','ambientBlink'],['lightingAmbientMode','ambientMode'],['lightingAmbientColor2','ambientColor2']].forEach(([id,key])=>{const e=$(id);if(e)e.onchange=()=>updateLighting(key);});
 [['lightingHighHalf','highHalf','lightingHalfDirty'],['lightingHighShare','highShare','lightingShareDirty'],['lightingAmbientHi','ambientHi','ambientHiDirty'],['lightingAmbientLo','ambientLo','ambientLoDirty'],['lightingAmbientRate','ambientRate','ambientRateDirty']].forEach(([id,key,dirty])=>{const e=$(id);if(!e)return;e.oninput=()=>{window[dirty]=true;renderLighting(lightingSaved);};e.onchange=()=>updateLighting(key);});
+Object.entries(ambientSettingFields).forEach(([key,[id]])=>{const e=$(id);if(e)e.onchange=()=>updateLighting(key);});
 const lightingSwatches=$("lightingAmbientColors");
 if(lightingSwatches&&!lightingSwatches.dataset.ready){
   lightingSwatches.dataset.ready='1';

@@ -432,3 +432,11 @@ Build-only correction: accept only Arduino's exact leading #line 1 directive for
 - Project validated read-only vehicle observations; unsupported or stale values remain unknown. Do not change control decisions or send CAN for the dashboard.
 - Derive per-bus RX rate from device sample times and counters; preserve controller and cumulative RX/TX-admission/error details.
 - Add host freshness and mobile HOME layout regressions.
+
+## v3.39.0-fsd-lite.4.4 (bench candidate)
+- Integrate independent AP entry/exit ambient settings and guarded restoration.
+- Add read-only blind warning and rapid-deceleration diagnostics; new blind and
+  automatic rear fog outputs are disabled in normal firmware, isolated host
+  bench coverage only. No live vehicle or road-use validation.
+- Migrate lighting settings atomically to v3, with new switches default OFF.
+- Add lighting runtime and dashboard renderer regressions for both variants.

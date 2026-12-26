@@ -78,3 +78,46 @@ Host verification (from the project root, Linux/WSL with g++):
 g++ -std=c++17 -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,undefined -I . tests/test_lighting_runtime.cpp -o /tmp/p4_lighting_test
 /tmp/p4_lighting_test
 ```
+
+## FSD Lite integrated lighting extension
+
+AP enter and exit are independent, default OFF, on the lighting settings page.
+Each transition uses a bounded 1–5 second window (default 2 s), configurable
+color (default blue on entry, orange on exit) and brightness. Initial, stale
+and recovered DAS samples establish a baseline instead of generating events.
+Transitions between engaged modes do not restart the pulse.
+
+The new ambient effects follow fresh genuine OEM frames; they do not free-run.
+Arbitration is OEM/transport hold, blind warning, turn indication, then AP
+transition. Interrupted AP transitions are not queued for replay. Restoration
+uses the latest genuine template and relinquishes on unavailable transport.
+Existing manual lighting and legacy turn effects retain their cadence.
+
+Blind diagnostics decode the openDBC Model 3 PARTY DAS_status definition
+(0x39B), track each bus separately, reject malformed/checksum-invalid frames,
+and require counter continuity and fresh samples. Values 1 and 2 indicate
+warning, 3 unavailable. The actual Model Y HW4 interface mapping and checksum
+are not validated on hardware. Independent left/right lamp control and a
+day/night signal are not established; use the lower configured brightness.
+
+Rapid-deceleration diagnostics use the candidate PARTY speed signal (0x257)
+and consecutive, time-bounded samples, with plausibility checks, cooldown
+and rearm. The speed frame checksum has not been validated. The design
+includes brake and regenerative deceleration without requiring pedal input.
+
+Both diagnostics are available in normal firmware; blind ambient and automatic
+fog output are disabled in normal builds. Their output tests are restricted to
+an explicitly isolated bench build (P4_LIGHTING_ISOLATED_BENCH), which must never
+be connected to a road vehicle. The flag does not verify physical isolation.
+Manual/OEM lighting takes precedence over the simulated automatic fog request.
+Automatic fog output is bounded to six seconds plus a bounded release attempt.
+No road-use compliance or physical lamp acceptance is established.
+
+The atomically committed lighting record grows from 18-byte v1 and 30-byte v2
+to 36-byte v3. Old prefixes migrate in memory with new switches OFF; the next
+save persists v3. Legacy scalar migration still works. Settings use the existing
+features namespace and reset mechanisms. Older firmware cannot read v3.
+
+Host regressions exercise both build variants, strict API validation, migration,
+freshness, arbitration, timing, restoration and the settings renderer. A real
+ESP32-P4 build and physical acceptance require separate verification.
