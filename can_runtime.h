@@ -369,15 +369,16 @@ static void p4CanDrainExtra() {
     // cooperative budget. A single decoder callback is not preempted.
     if (boundedBody && count != 0u &&
         (uint32_t)((uint32_t)millis() - drainStartMs) >= 1u) break;
+    const uint32_t rxEpoch=canTxEpochSnapshot();
     if (p4CanReadFrame(p4CanBusExtra(), &frame) != ESP_OK) break;
+    const uint32_t rxMs=(uint32_t)millis();
     __atomic_store_n(&lastCanFrameMs, (unsigned long)millis(), __ATOMIC_RELAXED);
     canUsbObserve(frame.bus, frame.can_id & 0x1fffffffUL,
         ((frame.can_id & 0x80000000UL) ? 1 : 0) |
         ((frame.can_id & 0x40000000UL) ? 2 : 0), frame.can_dlc, frame.data);
-    gearHintDisplayObserveRaw(frame.bus,frame.can_id&0x1fffffffUL,frame.can_dlc,(frame.can_id&0x80000000UL)!=0,(frame.can_id&0x40000000UL)!=0,frame.data);
+    gearHintDisplayObserveRaw(frame.bus,frame.can_id&0x1fffffffUL,frame.can_dlc,(frame.can_id&0x80000000UL)!=0,(frame.can_id&0x40000000UL)!=0,frame.data,rxEpoch,rxMs);
     if ((frame.can_id & 0xc0000000UL) != 0) continue;
     preheatRuntimeIngestPhysical(frame.bus, frame.can_id, frame.can_dlc, frame.data);
-    const uint32_t rxEpoch=canTxEpochSnapshot(), rxMs=(uint32_t)millis();
     lightingObserve(frame.bus,frame.can_id,frame.can_dlc,frame.data,rxEpoch,rxMs);
     doorHazardObserve(frame.bus,(uint16_t)(frame.can_id&0x7ffu),frame.data,frame.can_dlc,rxMs,rxEpoch);
     isaSuppressParty39B(frame,rxEpoch,rxMs);
@@ -507,7 +508,7 @@ static void canTaskNativeA(void* arg) {
                                        CAN_TASK_STAGE_PROCESS,
                                        (uint32_t)millis());
       const struct CanFrame &rxf = prefetched[bi];
-      gearHintDisplayObserveRaw(rxf.bus,rxf.can_id&0x1fffffffUL,rxf.can_dlc,(rxf.can_id&0x80000000UL)!=0,(rxf.can_id&0x40000000UL)!=0,rxf.data);
+      gearHintDisplayObserveRaw(rxf.bus,rxf.can_id&0x1fffffffUL,rxf.can_dlc,(rxf.can_id&0x80000000UL)!=0,(rxf.can_id&0x40000000UL)!=0,rxf.data,rxEpochLite,prefetchedRxMs[bi]);
       processed++;
       const uint32_t frameNow = (uint32_t)millis();
       lastCanAFrameMs = frameNow;
@@ -680,9 +681,7 @@ static void canTaskTwai(void* arg) {
       // v3.6d2 R79 fast path: this is deliberately before millis(), RX-gap
       // accounting, capture, and normal decoding. Preserve the existing d1
       // fail-open/manual-latch authorization policy inside the fast function.
-      if (!canUsbPassive() && !f.extd && !f.rtr && f.data_length_code <= 8 && f.identifier <= 0x7ff)
-
-      gearHintDisplayObserveRaw(p4CanBusB(),f.identifier,f.data_length_code,f.extd,f.rtr,f.data);
+      gearHintDisplayObserveRaw(p4CanBusB(),f.identifier,f.data_length_code,f.extd,f.rtr,f.data,rxEpochLite,stockRxMs);
       // Only the existing standalone monitoring path remains on this frame.
       if (!canUsbPassive() && !f.extd && !f.rtr &&
           f.identifier == 0x3FD && f.data_length_code == 8u) {

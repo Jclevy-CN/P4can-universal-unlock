@@ -28,7 +28,13 @@ const dom = new JSDOM(read('zh-CN/dashboard_source.zh-CN.html'), {
           ok: true, supported: doorSupported, doorFresh: true, lightFresh: true, setupMode: false, profile: 2, topology: 2, turn: 1, configured: true,
           nagSupported: true, preheatSupported: true, pedalMapSupported: true,
           stalkSupported: true, canEnter: true, s3xy: true, fwVersion: 'test',
-          torque: [], devices: [], fast: {}, slow: {}
+          torque: [], devices: [], fast: {
+            blink: {enabled:true,noaSessionStateName:'READY',dasStateValid:true,dasState:0},
+            cantraffic: Object.fromEntries([1,2,3].flatMap(n=>[
+              ['can'+n+'State',1],['can'+n+'Ready',true],['can'+n+'TrafficSeen',true],
+              ['can'+n+'TrafficOnline',true],['can'+n+'TrafficAgeMs',20]
+            ]))
+          }, slow: {}
         });
       }
     });
@@ -39,6 +45,12 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 (async () => {
   const w = dom.window;
   await wait(250);
+  await w.fetchHomeSnapshot(true);
+  for (let n=1;n<=3;n++) {
+    assert.equal(w.document.getElementById('can'+n+'Badge').textContent,'运行中');
+    assert.equal(w.document.getElementById('can'+n+'Traffic').textContent,'通信正常');
+  }
+  assert.equal(w.document.getElementById('blinkerState').textContent,'就绪');
   w.showPage('settings');
   const ids = [...w.document.querySelectorAll('[data-page=settings] [data-panel]')].map(n => n.dataset.panel);
   assert.equal(ids.length, 13);

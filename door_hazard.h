@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <string.h>
+#include "config_transaction.h"
 
 // ─────────────────────────────────────────────────────────────
 // 任意门开门自动双闪
@@ -104,6 +105,8 @@ struct Runtime {
   bool waitingFeedback = false;
   uint32_t commandMs = 0;
   bool autoOwned = false;
+  bool handoffRequired = false; // Sticky until fresh OFF or explicit manual action.
+  uint8_t handoffReason = 0; // 1=observation loss, 2=feedback uncertainty, 3=config change
   bool closeLatch = false;     // 关门后待熄灭：只等待首次有效发送窗口
   uint32_t autoOnMs = 0;       // 自动点亮时刻，用于 5 分钟兜底熄灭
   uint32_t closeLatchMs = 0;   // 关灯意图起始时刻
@@ -148,10 +151,14 @@ static bool doorHazardSupported() {
 
 // Caller owns the TX barrier (or runs before CAN tasks start). Never carry
 // ownership, stored observations or a pending toggle across an invalidation.
-static void doorHazardInvalidateLocked() {
+static void doorHazardInvalidateLocked(uint8_t reason = 1u) {
   auto &rt = doorHzRt;
   const auto old = rt;
   rt = {};
+  rt.handoffRequired = old.handoffRequired || old.autoOwned ||
+      old.waitingFeedback || old.pulsePressed;
+  rt.handoffReason = old.handoffRequired ? old.handoffReason :
+      rt.handoffRequired ? reason : 0u;
   rt.txOk = old.txOk; rt.txFail = old.txFail;
   rt.retries = old.retries; rt.skips = old.skips;
   rt.userBlocks = old.userBlocks; rt.rx3C2 = old.rx3C2;
@@ -161,6 +168,10 @@ static void doorHazardInvalidateLocked() {
 // Incomplete observation sets must be allowed to accumulate across ticks.
 static void doorHazardCancelIntentLocked() {
   auto &rt = doorHzRt;
+  if (rt.autoOwned || rt.waitingFeedback || rt.pulsePressed) {
+    rt.handoffRequired = true;
+    if (!rt.handoffReason) rt.handoffReason = 1u;
+  }
   rt.baselineClosed = rt.prevAnyOpen = false;
   rt.allClosedMs = 0;
   rt.wantToggle = rt.pulsePressed = rt.waitingFeedback = false;
@@ -188,21 +199,29 @@ static bool doorHazardDecodeConfig(const uint8_t *raw, size_t size, doorhazard::
 
 static bool doorHazardConfigSave(const doorhazard::Config &c);
 
+static constexpr configtxn::Keys doorHazardConfigKeys{"dhCfgA","dhCfgB","dhCfgCommit"};
+static bool doorHzConfigOk=true;
 static void doorHazardConfigLoad() {
-  doorHzCfg = {};
-  Preferences p;
-  if (!p.begin("dhzLite", true)) return;
-  uint8_t raw[4] = {};
-  const bool v2 = p.isKey("cfg_v2");
-  const char *key = v2 ? "cfg_v2" : "cfg_v1";
-  const size_t n = v2 ? 4u : 2u;
-  const bool read = p.getBytesLength(key) == n && p.getBytes(key, raw, n) == n;
-  p.end();
+  doorHzCfg={};doorHzConfigOk=true;uint8_t raw[4]={};size_t n=0;
+  const auto status=configtxn::load("dhzLite",doorHazardConfigKeys,raw,sizeof(raw),n);
   doorhazard::Config c;
-  if (read && doorHazardDecodeConfig(raw, n, c)) {
-    if (!doorHazardSupported() || !v2) c.enabled = false;
-    doorHzCfg = c;
-    if (!v2 && doorHazardSupported()) (void)doorHazardConfigSave(c);
+  if(status==configtxn::Result::Valid){
+    doorHzConfigOk=doorHazardDecodeConfig(raw,n,c);
+    if(doorHzConfigOk){c.enabled=c.enabled&&doorHazardSupported();doorHzCfg=c;}
+    return;
+  }
+  if(status==configtxn::Result::Fault){doorHzConfigOk=false;return;}
+  ConfigReadPreferences p;
+  if(!p.begin("dhzLite",true)){doorHzConfigOk=false;return;}
+  const bool v2=p.isKey("cfg_v2"),v1=!v2&&p.isKey("cfg_v1");
+  if(!configReadHealthy(p)){doorHzConfigOk=false;return;}
+  if(!v2&&!v1)return;
+  const char *key=v2?"cfg_v2":"cfg_v1";n=v2?4u:2u;
+  doorHzConfigOk=p.getBytesLength(key)==n&&p.getBytes(key,raw,n)==n&&configReadHealthy(p)&&doorHazardDecodeConfig(raw,n,c);
+  p.end();
+  if(doorHzConfigOk){
+    if(!doorHazardSupported()||!v2)c.enabled=false;
+    doorHzCfg=c;
   }
 }
 
@@ -212,20 +231,14 @@ static bool doorHazardConfigSave(const doorhazard::Config &c) {
   if (!guard.held) return false;
   uint8_t raw[4] = {(uint8_t)(c.enabled ? 1u : 0u), (uint8_t)(c.doors & 0x0Fu),
                     (uint8_t)(c.holdSec & 0xFFu), (uint8_t)((c.holdSec >> 8) & 0xFFu)};
-  Preferences p;
-  if (!p.begin("dhzLite", false)) return false;
-  uint8_t check[4] = {};
-  const bool saved = p.putBytes("cfg_v2", raw, sizeof(raw)) == sizeof(raw) &&
-      p.getBytesLength("cfg_v2") == sizeof(raw) &&
-      p.getBytes("cfg_v2", check, sizeof(check)) == sizeof(check) &&
-      memcmp(check, raw, sizeof(raw)) == 0;
-  p.end();
+  const bool saved=configtxn::save("dhzLite",doorHazardConfigKeys,raw,sizeof(raw));
+  doorHzConfigOk=saved;
   if (!saved) {
-    doorHazardInvalidateLocked();
+    doorHazardInvalidateLocked(3u);
     doorHzCfg.enabled = false;
     return false;
   }
-  doorHazardInvalidateLocked();
+  doorHazardInvalidateLocked(3u);
   doorHzCfg = c;
   return true;
 }
@@ -353,6 +366,10 @@ static void doorHazardObserve(uint8_t bus, uint16_t id, const uint8_t *d, uint8_
       rt.lightOn = (d[0] & 0x10u) != 0u;
       rt.lightSeen = true;
       rt.lightMs = now;
+      if (!rt.lightOn && rt.handoffRequired) {
+        rt.handoffRequired = false; rt.handoffReason = 0;
+        rt.baselineClosed = false;
+      }
     } else { rt.lightSeen = false; }
     return;
   }
@@ -383,6 +400,7 @@ static void doorHazardObserve(uint8_t bus, uint16_t id, const uint8_t *d, uint8_
       // immediately after our own request. Never suppress it on a timer.
       rt.tplValid = false;
       rt.userSuppressUntil = now + doorhazard::USER_SUPPRESS_MS;
+      rt.handoffRequired = false; rt.handoffReason = 0;
       rt.autoOwned = false;
       rt.closeLatch = false;   // 车主接管，撤销我们的待熄灭意图
       rt.autoOnMs = 0;
@@ -405,7 +423,7 @@ static void doorHazardTick(uint32_t now) {
     doorHazardInvalidateLocked();
     return;
   }
-  if (!doorHzCfg.enabled) return;
+  if (!doorHzCfg.enabled || rt.handoffRequired) return;
 
   const bool lightFresh = rt.lightSeen && uint32_t(now - rt.lightMs) <= doorhazard::LIGHT_MAX_AGE_MS;
   const bool doorsFresh = doorHazardDoorsFresh(rt, doorHzCfg, now);
@@ -443,7 +461,7 @@ static void doorHazardTick(uint32_t now) {
       rt.autoOnMs = rt.autoOwned ? now : 0u;
       rt.tries = 0u;
     } else if (uint32_t(now - rt.commandMs) >= doorhazard::COOLDOWN_MS + doorhazard::RELEASE_MS) {
-      doorHazardInvalidateLocked();
+      doorHazardInvalidateLocked(2u);
     }
     return;
   }
@@ -613,12 +631,12 @@ static String doorHazardStatsJson(bool &ok) {
   doorhazard::Runtime rt;
   doorhazard::Config cfg;
   bool supported;
-  bool missed;
+  bool missed, configOk;
   {
     DoorHazardGuard guard(pdMS_TO_TICKS(100));
     if (!guard.held) { ok = false; return "{\"ok\":false,\"error\":\"busy\"}"; }
     rt = doorHzRt;
-    cfg = doorHzCfg;
+    cfg = doorHzCfg; configOk=doorHzConfigOk;
     supported = doorHazardSupported();
     missed = __atomic_load_n(&doorHzRxMissed, __ATOMIC_ACQUIRE);
   }
@@ -630,6 +648,7 @@ static String doorHazardStatsJson(bool &ok) {
   j += "{\"ok\":true,\"enabled\":";
   j += (supported && cfg.enabled) ? "true" : "false";
   j += ",\"supported\":"; j += supported ? "true" : "false";
+  j += ",\"configOk\":"; j += configOk ? "true" : "false";
   j += ",\"doorFresh\":"; j += fresh ? "true" : "false";
   j += ",\"doors\":"; j += String((unsigned)cfg.doors);
   j += ",\"holdSec\":"; j += String((unsigned)cfg.holdSec);
@@ -652,6 +671,8 @@ static String doorHazardStatsJson(bool &ok) {
   j += ",\"lightFresh\":";
   j += (supported && !missed && rt.lightSeen && (uint32_t)(millis() - rt.lightMs) <= doorhazard::LIGHT_MAX_AGE_MS)
            ? "true" : "false";
+  j += ",\"handoffRequired\":"; j += (rt.handoffRequired || (missed && (rt.autoOwned || rt.waitingFeedback || rt.pulsePressed))) ? "true" : "false";
+  j += ",\"handoffReason\":"; j += String((unsigned)rt.handoffReason);
   j += ",\"owned\":";
   j += rt.autoOwned ? "true" : "false";
   j += ",\"closeLatch\":"; j += rt.closeLatch ? "true" : "false";

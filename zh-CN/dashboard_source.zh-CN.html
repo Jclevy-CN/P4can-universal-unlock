@@ -687,7 +687,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <div class="metric visuallyHidden" id="homeNagMetric"><div class="v" id="nagState">—</div><div class="k">NAG</div></div>
 </div></section>
 <div class="homeInjectionGrid">
-<section class="card homeCanCard" id="homeCanCard"><div class="homeCanColumns"><div class="homeBus"><div class="homeBusName" data-role="BODY" id="homeCan1Name">CAN 1<span class="homeBusRole">车身</span></div><div class="badge" id="can1Badge">—</div><div class="homeBusVal" id="can1Traffic">等待中</div></div><div class="homeBus"><div class="homeBusName" data-role="CHASSIS" id="homeCan2Name">CAN 2<span class="homeBusRole">底盘</span></div><div class="badge" id="can2Badge">—</div><div class="homeBusVal" id="can2Traffic">等待中</div></div><div class="homeBus"><div class="homeBusName" data-role="PARTY" id="homeCan3Name">CAN 3<span class="homeBusRole">PARTY</span></div><div class="badge" id="can3Badge">—</div><div class="homeBusVal" id="can3Traffic">等待中</div></div></div><details id="homeCanDetails"><summary>详情<span class="chev">›</span></summary><div class="body"><div class="r"><span class="rk2">CAN 1 · <span data-can-role="1">车身</span></span><span id="can1Age">尚无报文</span></div><div class="r"><span class="rk2">CAN 2 · <span data-can-role="2">底盘</span></span><span id="can2Age">尚无报文</span></div><div class="r"><span class="rk2">CAN 3 · <span data-can-role="3">PARTY</span></span><span id="can3Age">尚无报文</span></div></div><div class="softNote">“已连接”表示仪表盘连接正常；“运行中”表示 CAN 控制器已启动；“实时”表示近期收到过报文。TX OK 仅统计驱动队列接受的报文，不代表报文已在线路上传输完成或已被 ECU 接受。</div></details></section>
+<section class="card homeCanCard" id="homeCanCard"><div class="homeCanColumns"><div class="homeBus"><div class="homeBusName" data-role="BODY" id="homeCan1Name">CAN 1<span class="homeBusRole">车身</span></div><div class="badge" id="can1Badge">—</div><div class="homeBusVal" id="can1Traffic">状态未知</div></div><div class="homeBus"><div class="homeBusName" data-role="CHASSIS" id="homeCan2Name">CAN 2<span class="homeBusRole">底盘</span></div><div class="badge" id="can2Badge">—</div><div class="homeBusVal" id="can2Traffic">状态未知</div></div><div class="homeBus"><div class="homeBusName" data-role="PARTY" id="homeCan3Name">CAN 3<span class="homeBusRole">PARTY</span></div><div class="badge" id="can3Badge">—</div><div class="homeBusVal" id="can3Traffic">状态未知</div></div></div><details id="homeCanDetails"><summary>详情<span class="chev">›</span></summary><div class="body"><div class="r"><span class="rk2">CAN 1 · <span data-can-role="1">车身</span></span><span id="can1Age">尚无报文</span></div><div class="r"><span class="rk2">CAN 2 · <span data-can-role="2">底盘</span></span><span id="can2Age">尚无报文</span></div><div class="r"><span class="rk2">CAN 3 · <span data-can-role="3">PARTY</span></span><span id="can3Age">尚无报文</span></div></div><div class="softNote">“已连接”表示仪表盘连接正常；“运行中”表示 CAN 控制器已启动；“实时”表示近期收到过报文。TX OK 仅统计驱动队列接受的报文，不代表报文已在线路上传输完成或已被 ECU 接受。</div></details></section>
 </div>
 </main>
 <main class="page" data-page="devices">
@@ -1105,7 +1105,7 @@ async function refreshHeaderTemperature(){
  }catch(e){showHeaderTemperature(null)}finally{headerTempBusy=false}
 }
 setInterval(refreshHeaderTemperature,5000);
-function setConn(good){if(!good){showHeaderTemperature(null);renderHomeUptime(null);}document.querySelectorAll('[data-conn]').forEach(e=>{if(otaUiPhase==='uploading'){e.textContent='Updating…';e.className='live busy';return}if(otaUiPhase==='rebooting'){e.textContent='Rebooting…';e.className='live busy';return}if(otaUiPhase==='reconnecting'){e.textContent='正在重新连接…';e.className='live busy';return}if(downloadInProgress){e.textContent=downloadProgress===null?'Downloading…':`Downloading… ${downloadProgress}%`;e.className='live busy';return}e.textContent=good?'已连接':'已断开';e.className='live'+(good?' ok':'')})}
+function setConn(good){if(!good){showHeaderTemperature(null);renderHomeUptime(null);renderHomeCanStatus(null);}document.querySelectorAll('[data-conn]').forEach(e=>{if(otaUiPhase==='uploading'){e.textContent='Updating…';e.className='live busy';return}if(otaUiPhase==='rebooting'){e.textContent='Rebooting…';e.className='live busy';return}if(otaUiPhase==='reconnecting'){e.textContent='正在重新连接…';e.className='live busy';return}if(downloadInProgress){e.textContent=downloadProgress===null?'Downloading…':`Downloading… ${downloadProgress}%`;e.className='live busy';return}e.textContent=good?'已连接':'已断开';e.className='live'+(good?' ok':'')})}
 function ok(){lastOk=Date.now();setConn(true)}setInterval(()=>{if(otaUiPhase!=='idle'){setConn(true);return}if(downloadInProgress){setConn(true);return}if(Date.now()-lastOk>4200)setConn(false);else expireHomeUptime()},700);
 async function downloadFile(url,name,label){return managedDownload(url,name,false)}
 function setDownloadProgress(value){downloadProgress=value===null?null:Math.max(0,Math.min(100,Math.round(Number(value)||0)));setConn(true)}
@@ -1173,6 +1173,7 @@ const autoShiftNumbers={maxKph:['maxSpeedKph',0,8],hardCutKph:['hardCutSpeedKph'
 const autoShiftSelects=['protocol','speedBus','pressParkMode','scrollLP','scrollLN','scrollRP','scrollRN'];
 const autoShiftKeys=[...autoShiftSwitches,...autoShiftSelects,...Object.keys(autoShiftNumbers)];
 function renderSmartShift(s){ensureSmartShiftExtras();const cfg=s?.config||{};for(const key of autoShiftKeys){const el=$('autoShift_'+key);el.disabled=smartShiftBusy||!s||s.profileSupported!==true;if(autoShiftEditing.has(key)&&!smartShiftBusy)continue;if(autoShiftSwitches.includes(key))el.checked=key==='enabled'?!!s?.executionEnabled:!!cfg[key];else el.value=key==='protocol'?(s?.configuredProtocol||s?.protocol||'AUTO'):key==='speedBus'?(cfg.speedBus??''):(cfg[autoShiftNumbers[key]?.[0]||key]??el.defaultValue);}
+ const bypass=$('autoShift_brakeBypass');if(bypass&&s?.brakeBypassSupported===false){bypass.disabled=true;bypass.checked=false;bypass.title='安全门控：必须满足有效物理制动条件';}
  const speed=$('autoShift_speedBus'), expected=s?.expectedSpeedBus;
  for(const option of speed.options)option.disabled=expected!==Number(option.value);
  if(s?.profileSupported===true&&(s?.speedBusSupported!==true||s?.protocolSupported!==true)){
@@ -1240,6 +1241,7 @@ function renderLighting(s){
   if(!status)return;
   if(!ready){status.textContent=busy?'保存中…':'控制器不可用';return;}
   const parts=[];
+  if(s.configOk===false)parts.push('配置存储异常，自动控制已停止，请重新保存或重置');
   if(s.strobeRunning)parts.push('爆闪中（再次按下停止）');
   if(s.apRunning)parts.push('辅助驾驶远光');
   if(s.fogRunning)parts.push('后雾灯 '+(s.fogEdge??0)+'/'+((s.fogSec??6)*10));
@@ -1294,14 +1296,14 @@ function renderDoorHazard(s){
   const desc=$("doorHzHoldDesc");
   if(desc)desc.textContent=!s?'等待固件响应':s.holdForever?'持续闪烁，手动停止或正常通信时 10 分钟后自动关闭':Number(s.holdSec||0)>0?String(s.holdSec)+' 秒后自动关闭，无需关门':'关门后关闭';
   const open=$("doorHzOpen");if(open)open.textContent=!s?'—':(s.doorFresh?(s.anyOpen?'车门开启':'车门已关闭'):'车门状态未知')+' · '+(s.lightFresh?(s.hazardOn?'双闪开启':'双闪关闭'):'双闪状态未知');
-  const own=$("doorHzOwn");if(own)own.textContent=!s?'—':(s.owned?'已接管':'未接管')+' · 目标 '+(s.expectOn?'开':'关')+' · 尝试 '+(s.tries||0);
+  const own=$("doorHzOwn");if(own)own.textContent=!s?'—':(s.handoffRequired?'控制结果不确定，请人工确认双闪':s.owned?'已接管':'未接管')+' · 目标 '+(s.expectOn?'开':'关')+' · 尝试 '+(s.tries||0);
   const tpl=$("doorHzTpl");if(tpl)tpl.textContent=!s?'—':(s.tplSeen?'模板 '+(s.tplAgeMs||0)+' ms':'无模板')+' · 0x3F5 '+(s.rx3F5||0)+' 帧';
   const tx=$("doorHzTx");if(tx)tx.textContent=!s?'—':[s.txOk||0,s.txFail||0,s.retries||0,s.skips||0].join(' / ');
   const cnt=$("doorHzCnt");if(cnt)cnt.textContent=!s?'—':[(s.triggers||0),(s.userBlocks||0)].join(' / ');
   const holdState=$("doorHzHoldState");if(holdState){const label=!s?'—':s.holdForever?'持续闪烁':Number(s.holdSec||0)>0?String(s.holdSec)+' 秒后关闭':'关门后关闭';const remain=Math.ceil(Number(s?.holdRemainMs||0)/1000);holdState.textContent=label+(s?.owned?(remain>0?' · '+remain+' 秒剩余':' · 时间已到'):'');}
   const row=$("ffDoorHzState");if(row)row.textContent=!s?'等待固件响应':!ready?'当前车型不支持':s.enabled?'已开启 · 车门 0x'+doorHazardDoors.toString(16).toUpperCase()+(s.hazardOn?' · 双闪开启':''):'已关闭';
   const badge=$("expDoorHzState");if(badge)badge.textContent=!ready?'不可用':s.enabled?'开':'关';
-  const status=$("doorHazardStatus");if(status)status.textContent=!s?(doorHazardBusy?'保存中…':'控制器不可用'):!ready?'当前车型不支持':s.enabled?(s.doorFresh&&s.lightFresh?'驾驶员操作优先':'等待有效车门和灯光状态'):'已关闭';
+  const status=$("doorHazardStatus");if(status)status.textContent=!s?(doorHazardBusy?'保存中…':'控制器不可用'):!ready?'当前车型不支持':s.handoffRequired?'控制结果不确定，请通过原车确认双闪':s.configOk===false?'配置存储异常，自动控制已停止':s.enabled?(s.doorFresh&&s.lightFresh?'驾驶员操作优先':'等待有效车门和灯光状态'):'已关闭';
 }
 async function fetchDoorHazard(){
   if(doorHazardBusy)return;
@@ -1402,7 +1404,26 @@ function renderNagCfg(){
 function nm(b2,b3){return((((b2&15)<<8)|(b3&255))*.01-20.5)}function renderTorque(){const w=$('torqueRows'),fixedH=Number(nagCfg?.mode)===7||Number(nagCfg?.method)===1;w.innerHTML='';(nagCfg?.torque||[]).forEach((t,i)=>{const r=document.createElement('div');r.className='torqueRow';r.innerHTML=`<span>${i}</span><input ${fixedH?'disabled':''} data-i="${i}" data-k="b2" value="0x${Number(t.b2).toString(16).padStart(2,'0').toUpperCase()}"><input ${fixedH?'disabled':''} data-i="${i}" data-k="b3" value="0x${Number(t.b3).toString(16).padStart(2,'0').toUpperCase()}"><span id="tnm${i}">${nm(t.b2,t.b3).toFixed(2)} Nm</span>`;w.appendChild(r)});w.querySelectorAll('input').forEach(x=>x.oninput=e=>{const i=+e.target.dataset.i,k=e.target.dataset.k,v=parseInt(e.target.value,0);if(Number.isFinite(v)&&nagCfg?.torque?.[i]){nagCfg.torque[i][k]=v&255;$('tnm'+i).textContent=nm(nagCfg.torque[i].b2,nagCfg.torque[i].b3).toFixed(2)+' Nm'}})}
 async function fetchNag(prefetched=null){try{const s=lastNag=prefetched||await jget('/api/nag/stats');$('torque').textContent=(s.torque>=0?'+':'')+Number(s.torque).toFixed(2)+' Nm';const enabled=!!nagCfg?.enabled,m=Number(nagCfg?.mode),isH=m===7,stoppedPaused=enabled&&!!s.stoppedGate,stopCarrier=stoppedPaused&&!!s.stopCarrierActive,active=!!s.apActive,apBypass=enabled&&!active&&Number(nagCfg?.method)===0&&!!nagCfg?.ignoreApState;$('nagState').textContent=!enabled?'OFF':stopCarrier?'CARRIER':stoppedPaused?'PAUSED':active?'ACTIVE':apBypass?'BYPASS':'STANDBY';$('nagState').className='v '+(stoppedPaused||apBypass?'warn':active?'good':'');$('nagPanelState').textContent=!enabled?'已关闭':stopCarrier?'已暂停 · 原厂载波':stoppedPaused?(isH?'已暂停 · '+(s.humanMotion||'车速门控'):'已暂停 · 0 km/h'):apBypass?'绕过 AP 门控 · 其他门控仍有效':active?(isH?'已启用 · '+(s.humanPhase||'待机'):'运行中'):'待机';$('nagDiagAp').textContent=(s.dasStateValid?'VALID':'INVALID')+' · '+(s.dasState??'—')+' · age '+fmtMs(s.dasAgeMs);$('nagDiagGap').textContent=(Number(s.lastTxAgeMs)>=999999?'—':fmtMs(s.lastTxAgeMs))+' / '+fmtMs(s.maxTxGapMs||0);$('nagDiagSessionTx').textContent=s.sessionTxOk||0;$('nagDiagLastSkip').textContent=(s.lastSkip||'NONE')+' · '+(Number(s.lastSkipAgeMs)>=999999?'—':fmtMs(s.lastSkipAgeMs));$('nagDiagSpeed').textContent=(s.vehicleSpeedValid?(Number(s.vehicleSpeedKph).toFixed(2)+' km/h'):'INVALID')+' · '+(s.vehicleSpeedFresh?'FRESH':'STALE')+' · '+(s.stopCarrierActive?'PAUSED / CARRIER':s.stoppedGate?'BLOCKED':'ALLOW');$('nagDiagHumanPhase').textContent=isH?(s.humanPhase+' · '+s.humanMotion):'—';const hdir=Number(s.humanDirection)>0?'RIGHT(+)':Number(s.humanDirection)<0?'LEFT(-)':'—';$('nagDiagHumanEvent').textContent=isH?((s.humanEventType||'NONE')+' · #'+(s.humanEventCount||0)+' · '+hdir):'—';$('nagDiagHumanOutput').textContent=isH?(s.stopCarrierActive?('STOCK · STOP CARRIER · TX '+Number(s.stopCarrierTxOk||0)):((Number(s.humanOutputNm)>=0?'+':'')+Number(s.humanOutputNm||0).toFixed(2)+' Nm · '+(s.humanCarrier?'CARRIER':'EVENT')+' · '+fmtMs(s.humanSessionAgeMs||0))):'—';$('nagDiagStopped').textContent=(s.skipStopped||0)+' / '+(s.skipSpeedStale||0);$('nagDiagStateSkips').textContent=(s.skipApInvalid||0)+' / '+(s.skipApInactive||0)+' / '+(s.skipHandsOn||0);$('nagDiagBarrier').textContent=(s.blockFreshMask||0)+' / '+(s.blockEpoch||0)+' / '+(s.blockMutex||0);$('nagDiagTransport').textContent=(s.blockNativeANotReady||0)+' / '+(s.sendError||0);$('nagDiagLastBlock').textContent=(s.lastTxBlock||'NONE')+' · '+(Number(s.lastTxBlockAgeMs)>=999999?'—':fmtMs(s.lastTxBlockAgeMs));const st=['READY','RUNNING','BUS OFF','ERROR'][s.canAState]||String(s.canAState);}catch(e){}}
 const fetchNagTorqueBase=fetchNag;fetchNag=async function(prefetched=null){await fetchNagTorqueBase(prefetched);const s=lastNag||{},tsl9=Number(nagCfg?.method)===1;if($('nagDiagTsl9'))$('nagDiagTsl9').textContent=(s.tsl9Rx||0)+' / '+(s.tsl9Modified||0)+' / '+(s.tsl9TxOk||0)+' / '+(s.tsl9TxFail||0);if(tsl9){$('nagDiagHumanPhase').textContent='—';$('nagDiagHumanEvent').textContent='—';$('nagDiagHumanOutput').textContent='—';$('nagPanelState').textContent=!nagCfg?.enabled?'已关闭':s.apActive?'TSL9 已启用 · '+nagTsl9RouteInfo().id:'TSL9 待机'}};
-function renderHomeBlinkerState(s){const e=$('blinkerState');if(!e)return;const n=blinkerNoaSessionName(s);let label='空闲',tone='';if(!s?.enabled)label='关闭';else if(s?.cancelPaused){label='已暂停';tone='warn'}else if(n==='STABILIZATION'){const remainingMs=Number(s?.noaStabilizationRemainingMs),configuredSeconds=Number(s?.noaStabilizationSeconds),seconds=Number.isFinite(remainingMs)?Math.max(1,Math.ceil(remainingMs/1000)):Math.max(1,Number.isFinite(configuredSeconds)?Math.ceil(configuredSeconds):1);label=seconds+'s';tone='warn'}else if(n==='READY'){label='就绪';tone='good'}else if(n==='EXIT_WAIT'){label='退出等待';tone='warn'}const size=label==='退出等待'?' blinkStateMedium':'';e.textContent=label;e.className='v '+tone+size}
+function blinkerNoaSessionName(s){
+  const names=['INACTIVE','STABILIZATION','READY','EXIT_WAIT'];
+  if(names.includes(s?.noaSessionStateName))return s.noaSessionStateName;
+  return Number.isInteger(s?.noaSessionState)?names[s.noaSessionState]||'UNKNOWN':'UNKNOWN';
+}
+function renderHomeBlinkerState(s){
+  const e=$('blinkerState');if(!e)return;
+  const n=blinkerNoaSessionName(s);let label='—',tone='';
+  if(s?.enabled===false)label='关闭';
+  else if(s?.enabled===true){
+    if(s.cancelPaused){label='已暂停';tone='warn'}
+    else if(n==='STABILIZATION'){
+      const remainingMs=s.noaStabilizationRemainingMs;
+      label=Number.isFinite(remainingMs)&&remainingMs>=0?Math.max(1,Math.ceil(remainingMs/1000))+'s':'稳定等待';tone='warn';
+    }else if(n==='READY'){label='就绪';tone='good'}
+    else if(n==='EXIT_WAIT'){label='退出等待';tone='warn'}
+    else if(n==='INACTIVE')label='空闲';
+  }
+  e.textContent=label;e.className='v '+tone+(['退出等待','稳定等待'].includes(label)?' blinkStateMedium':'');
+}
 // CAN_GPIO_SETTINGS_BEGIN
 const canGpioInUse=[6,14,15,16,17,18,19,24,25,54];
 const canGpioAllowed=Array.from({length:55},(_,pin)=>pin).filter(pin=>!canGpioInUse.includes(pin));
@@ -1758,20 +1779,42 @@ function acceptHomeUptime(seconds){
 function expireHomeUptime(){
   if(homeUptimeLastMs!==null&&Date.now()-homeUptimeLastMs>12000)renderHomeUptime(null);
 }
+// Report controller state independently of recent RX traffic. Missing data
+// must never look like a healthy bus or a confirmed lack of frames.
+function renderHomeCanStatus(t){
+  for(let n=1;n<=3;n++){
+    const key='can'+n, state=t?.[key+'State'],ready=t?.[key+'Ready'],
+      seen=t?.[key+'TrafficSeen'],online=t?.[key+'TrafficOnline'],age=t?.[key+'TrafficAgeMs'];
+    const badge=$(key+'Badge'),v=$(key+'Traffic'),a=$(key+'Age');
+    const role=$('homeCan'+n+'Name')?.dataset.role||'';
+    const controller=['已停止','运行中','BUS OFF','恢复中'];
+    badge.textContent=Number.isInteger(state)?controller[state]||'—':'—';
+    badge.className='badge '+(state===2?'bad':state===1&&ready===true?'good':'warn');
+    let label='状态未知',tone='nodata';
+    if(state===2){label='总线故障';tone='bad'}
+    else if(state===3)label='恢复中';
+    else if(state===0)label='已停止';
+    else if(state===1&&ready===false)label='未就绪';
+    else if(state===1&&ready===true){
+      if(seen===true&&online===true){label='通信正常';tone='good'}
+      else if(seen===true&&online===false)label='通信超时';
+      else if(seen===false&&online===false)label='等待中';
+    }
+    v.textContent=label;v.className='homeBusVal '+tone;
+    a.textContent=seen===false?'尚无报文':seen===true&&Number.isSafeInteger(age)&&age>=0?
+      (role?role+' · ':'')+badge.textContent+'\n'+fmtMs(age)+' 自上次报文起':'报文状态未知';
+  }
+}
 function renderHomeFast(s){
   acceptHomeUptime(s?.uptimeS);
-  const n=s?.nag||{},b=s?.blink||{},sum=s?.summon||{},t=s?.cantraffic||{},r=s?.r79||{};
+  renderHomeCanStatus(s?.cantraffic);
+  const n=s?.nag||{},b=s?.blink||{};
   // HOME-only fast telemetry. Never mutates hidden Settings/LAB/feature-panel DOM.
   const tsl9=Number(nagCfg?.method)===1,signal=$('torque'),signalLabel=$('homeNagSignalLabel');if(tsl9){signal.textContent=String(n.handsOnState??'—');signalLabel.textContent='方向盘接管状态'}else{signal.textContent=(Number(n.torque)>=0?'+':'−')+Math.abs(Number(n.torque||0)).toFixed(2);signalLabel.textContent='原厂扭矩（Nm）'}
   const nagEnabled=!!nagCfg?.enabled,stoppedPaused=nagEnabled&&!!n.stoppedGate,stopCarrier=stoppedPaused&&!!n.stopCarrierActive,nagActive=!!n.apActive,apBypass=nagEnabled&&!nagActive&&Number(nagCfg?.method)===0&&!!nagCfg?.ignoreApState;
   $('nagState').textContent=!nagEnabled?'OFF':stopCarrier?'CARRIER':stoppedPaused?'PAUSED':nagActive?'ACTIVE':apBypass?'BYPASS':'STANDBY';$('nagState').className='v '+(stoppedPaused||apBypass?'warn':nagActive?'good':'');
-  const aState=['READY','RUNNING','BUS OFF','ERROR'][n.canAState]||String(n.canAState??'—');
-  const ap=renderApPresentation(b.displayState??b.dasState,b.displayStateValid??b.dasStateValid);
+  renderApPresentation(b.displayState??b.dasState,b.displayStateValid??b.dasStateValid);
   renderHomeBlinkerState(b);
-  const bState=sum.canStateName||['STOPPED','RUNNING','BUS OFF','RECOVERING'][sum.canState]||String(sum.canState??'—');
-  const renderTraffic=(valueId,ageId,nameId,badgeId,seen,online,age)=>{const v=$(valueId),a=$(ageId),role=$(nameId)?.dataset.role||'',badge=$(badgeId)?.textContent||'—';seen=!!seen;online=!!online;age=Number(age)||0;v.textContent=online?'LIVE':seen?'NO DATA':'WAITING';v.className='homeBusVal '+(online?'good':'nodata');a.textContent=!seen?'尚无报文':((role?role+' · ':'')+badge+'\n'+fmtMs(age)+(online?' 自报文起':' 自上次报文起'))};
-  for(let n=1;n<=3;n++){const badge=$('can'+n+'Badge');badge.textContent=['STOPPED','RUNNING','BUS OFF','RECOVERING'][t['can'+n+'State']]||'—';badge.className='badge '+(t['can'+n+'State']===2?'bad':t['can'+n+'Ready']?'good':'warn');}
-  for(let n=1;n<=3;n++)renderTraffic('can'+n+'Traffic','can'+n+'Age','homeCan'+n+'Name','can'+n+'Badge',t['can'+n+'TrafficSeen'],t['can'+n+'TrafficOnline'],t['can'+n+'TrafficAgeMs']);
 }
 function renderHomeSlow(s){
   const temp=s?.chipTemperatureC;showHeaderTemperature(temp);

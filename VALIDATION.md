@@ -528,3 +528,41 @@ Le script `tools/build_p4.py` produit `P4-CAN-build/compile.log` et `P4-CAN-buil
 Aucun matériel flashé. Aucun essai de communication réelle avec le C6, de Wi-Fi/BLE, de transceiver, de bus CAN ou de véhicule. Les tests sur PC ne mesurent ni les ACK ni la charge, la latence et la récupération des trois réseaux physiques. Les tests ciblés ne simulent pas l'intégralité des fonctions du véhicule.
 
 L'original et les fichiers retirés du projet sont conservés hors du livrable dans `P4-CAN-migration-backup` sur le Bureau. Les anciens résultats de validation ne sont pas repris comme preuve de fonctionnement sur P4.
+
+## FSD Lite.4 hardening candidate (bench only)
+
+Base: fsd-lite.3, remote commit 065446b945a2842caff13e9ff2368c93e0591dd1.
+H04 (HTTP/OTA authentication) explicitly excluded. No live vehicle validation.
+Do not merge or deploy onto a vehicle until independent review and hardware
+bench validation.
+
+- H01: standard physical BODY/CHASSIS/PARTY admission; captured RX epoch
+  checked under TX barrier. YL SmartShift is unavailable pending a complete
+  independently validated source map (the existing source notes conflict).
+- H02: physical brake evidence required for every active request, including
+  stored legacy bypass preferences (readable but disabled); Park also needs
+  fresh consistent lamp evidence. Unconfirmed requests are not replayed.
+  Recovery invalidates brake observation and pending actions.
+- H03: stale lighting templates stop active control, including manual
+  continuous modes. On invalid transport all templates are discarded; a
+  config change cancels existing activity instead of replaying output.
+  Normal source periods, behavior after stopping, and controller contention
+  still require hardware measurement.
+- H05: `config_transaction.h` implements per-module canonical records in
+  existing namespaces, two slots, CRC and a separate commit marker. Legacy
+  keys are migration inputs only until first successful save. Corrupt or
+  interrupted newer records fail closed; explicit reset is required for a
+  corrupt marker. Legacy lighting trigger 2 is ambiguous, so its high-beam
+  permission is disabled and its trigger reset until user confirms. A total
+  NVS write failure cannot durably record the failure; cold boot can still
+  recover an earlier readable committed record. No claims of atomicity across
+  modules or power-loss guarantees beyond the storage contract. Profile
+  storage retains its existing checked implementation. Namespace resets
+  already remove both slots and marker alongside legacy records.
+- H06: confirmed ownership loss or uncertain feedback is reported as sticky
+  handoff; no blind toggle and no automatic claim after recovery until fresh
+  OFF or manual action. API/UI expose handoff and configuration health.
+- Regression uses actual `httpFfLightingUpdate`, not the legacy handler.
+  Host tests simulate faults; they do not transmit on vehicle CAN. Physical
+  bench, REV3 compiler CI, measured bus timing and independent verification
+  are release gates. H04 remains open.

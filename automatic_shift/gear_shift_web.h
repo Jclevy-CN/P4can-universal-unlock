@@ -108,7 +108,7 @@ static String gearShiftStatusToJson() {
   j.boolean("speedBusSupported",speedSupported);
   j.u32("expectedSpeedBus",gearShiftExpectedSpeedBus(activeProfileIsYl()));
   j.boolean("protocolSupported",protocolSupported);
-  j.boolean("profileSupported",profileSupported); j.boolean("brakeRequired",true);
+  j.boolean("profileSupported",profileSupported); j.boolean("brakeRequired",true); j.boolean("brakeBypassSupported",false);
   j.string("brakeRule", (activeVehicleProfile==VEHICLE_MODEL_Y_JUNIPER)
       ? "MODEL_Y_JUNIPER_DRIVER_STATE_2" : "DRIVER_STATE_2_AND_APPLY_1");
   j.boolean("heldPrearmFix",P4CAN_SMARTSHIFT_HELD_PREARM_FIX!=0);
@@ -264,7 +264,8 @@ static void httpGearShiftConfig() {
   if(!changed) {server.send(400,"application/json","{\"ok\":false,\"error\":\"missing settings\"}");return;}
   next.speedBus=static_cast<uint8_t>(speed); next.requireSeatbelt=belt!=0;
   next.requireSteering=steer!=0; next.steeringFallback=steerFallback!=0; next.parkSteeringFallback=parkSteer!=0;
-  next.brakeBypass=brakeBypass!=0; next.shiftLimit=static_cast<uint8_t>(shiftLimit);
+  if(brakeBypass!=0){server.send(409,"application/json","{\"ok\":false,\"error\":\"physical brake required\"}");return;}
+  next.brakeBypass=false; next.shiftLimit=static_cast<uint8_t>(shiftLimit);
   next.scrollEnabled=scrollEnabled!=0; next.scrollBrakeAuth=scrollBrakeAuth!=0;
   next.scrollLP=static_cast<uint8_t>(scrollLP); next.scrollLN=static_cast<uint8_t>(scrollLN);
   next.scrollRP=static_cast<uint8_t>(scrollRP); next.scrollRN=static_cast<uint8_t>(scrollRN);

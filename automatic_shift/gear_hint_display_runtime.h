@@ -24,17 +24,23 @@ static gearshiftdiag::Journal gearShiftDiag;
 // separate from the driver-brake switch in 0x145 so Park requests can wait for
 // the actual lamp state when Unlock-more Park synchronization is enabled.
 struct BrakeLightObserver {
-  uint8_t status = 0;
-  uint32_t observedMs = 0;
-  bool seen = false;
-  void reset() { status = 0; observedMs = 0; seen = false; }
-  void observe(uint8_t bus, uint32_t id, uint8_t dlc, const uint8_t *data,
-               uint32_t now) {
-    if (bus == 0 && (id == 0x3E2 || id == 0x3E3) && dlc >= 1 && data) {
-      status = data[0] & 3;
-      observedMs = now;
-      seen = true;
+  struct Lamp {uint8_t status=0;uint32_t ms=0;bool seen=false,valid=false;};
+  Lamp lamps[2]={};bool seen=false;
+  void reset(){*this={};}
+  void observe(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *data,uint32_t now){
+    if(bus!=0||(id!=0x3E2&&id!=0x3E3))return;
+    auto &lamp=lamps[id==0x3E2?0:1];lamp.seen=true;seen=true;lamp.ms=now;
+    lamp.valid=dlc>0&&data&&(data[0]&3u)<=1u;
+    if(lamp.valid)lamp.status=data[0]&3u;
+  }
+  int value(uint32_t now)const{
+    int status=-1;
+    for(const auto &lamp:lamps){
+      if(!lamp.seen||uint32_t(now-lamp.ms)>=1000u)continue;
+      if(!lamp.valid||(status>=0&&status!=lamp.status))return -1;
+      status=lamp.status;
     }
+    return status;
   }
 };
 static BrakeLightObserver gearShiftBrakeLightObserver;
@@ -46,6 +52,9 @@ static inline bool gearHintChassisPort(uint8_t physicalBus) {
   return activeProfileIsYl() ? physicalBus == 2u : physicalBus == 1u;
 }
 static inline int gearHintLogicalBus(uint8_t physicalBus, uint32_t id) {
+  // YL has no independently validated complete SmartShift source map.
+  // Do not infer vision/body sources from duplicated identifiers.
+  if (activeProfileIsYl() || !activeCanAIsBody() || !activeCanBIsChassis()) return -1;
   switch (id) {
     case 0x118:  // VCLEFT gear
     case 0x145:  // ESP status / brake
@@ -61,11 +70,11 @@ static inline int gearHintLogicalBus(uint8_t physicalBus, uint32_t id) {
     case 0x678:  // V13/V14 stalk template
     case 0x3E2:  // left brake light
     case 0x3E3:  // right brake light
-      return 0;
+      return physicalBus == 0u ? 0 : -1;
     case 0x255:  // V13/V14 gear suggestion
     case 0x12B:  // V13/V14 direction
     case 0x30A:
-      return 2;
+      return physicalBus == 2u ? 2 : -1;
     default:
       return -1;
   }
@@ -74,10 +83,15 @@ static inline int gearHintLogicalBus(uint8_t physicalBus, uint32_t id) {
 // Logical routing is independent of feature A/B route names. This observer is
 // read-only and never modifies a received frame.
 static inline void gearHintDisplayObserveRaw(uint8_t bus, uint32_t id,
-    uint8_t dlc, bool extended, bool remote, const uint8_t *data) {
+    uint8_t dlc, bool extended, bool remote, const uint8_t *data,
+    uint32_t epoch, uint32_t now) {
   const int logical = gearHintLogicalBus(bus, id);
   if (logical < 0 || extended || remote || dlc > 8 || (dlc && !data)) return;
-  const uint32_t now = static_cast<uint32_t>(millis());
+  // Compare captured RX epoch while holding the same barrier as recovery.
+  if (!epoch || !canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE) return;
+  if (epoch != canTxBarrierState.epoch || canTxAdministrativeHold) {
+    xSemaphoreGive(canTxBarrierMutex); return;
+  }
   const uint8_t engineBus = static_cast<uint8_t>(logical);
   portENTER_CRITICAL(&gearHintDisplayMux);
   if (id == 0x229 || id == 0x678) {
@@ -109,6 +123,7 @@ static inline void gearHintDisplayObserveRaw(uint8_t bus, uint32_t id,
     }
   }
   portEXIT_CRITICAL(&gearHintDisplayMux);
+  xSemaphoreGive(canTxBarrierMutex);
 }
 
 static inline void gearHintDisplayInvalidateBus(uint8_t bus) {

@@ -21,7 +21,7 @@ assert 'fsd-lite' in ino
 assert not re.search(r'\b(?:seatControlTask|sruTask|eapNrLoad|sruLoad|dcasLoad|r79CfgLoad|summonCfgLoad|seatLoad|hcEchoLoad)\b',ino)
 assert not re.search(r'\b(?:injectTLSSC|r79ProcessStockFrame|r79FixedTick|r79TransportSliceTick|injectDriverAssistControl|eapNrObserve331|hcEchoObserve|dcasObserve|seatObserve|blinkATxTick|sruHandlePhone|chinaRestoreEcho|injectUlcSnooze3fdMux1)\(',rx)
 assert 'gearShiftObserveStalk(' in rx and 'gearStalkYieldActive()' in read('automatic_shift/gear_shift_runtime.h')
-assert 'loaded.enabled = false;' in read('automatic_shift/gear_shift_runtime.h')
+assert 'loaded.enabled=present && gearShiftConfigReadOk && loaded.enabled' in read('automatic_shift/gear_shift_runtime.h')
 assert 'labMenuEnabled = true;' in ino and 'researchCaptureInit();' in ino
 routes = set(re.findall(r'server\.on\("(/[^"]*)"',web))
 for route in routes:
@@ -66,7 +66,6 @@ struct Preferences {
 snippet+=re.search(r'static constexpr uint32_t kGearStalkYieldMs[^;]+;',shift)[0]+'\n'
 snippet+=function(shift,'static inline void gearShiftObserveStalk')+'\n'
 snippet+=function(shift,'static inline bool gearStalkYieldActive')+'\n'
-snippet+=lamp[lamp.index('static void lightingSettingsLoad()'):lamp.index('  uint32_t secs=0;',lamp.index('static void lightingSettingsLoad()'))]+'}'+'\n'
 snippet+='''
 int main(){
   uint8_t stalk[3]={0,0,0};
@@ -76,19 +75,11 @@ int main(){
   gearShiftObserveStalk(stalk,30);assert(gearStalkActionMs==20);
   now=20+kGearStalkYieldMs;assert(!gearStalkYieldActive());
   stalk[1]=0;stalk[2]=1;gearShiftObserveStalk(stalk,now);assert(gearStalkYieldActive());
-  for(int profile=0;profile<2;++profile) for(unsigned v=0;v<32;++v){
-    lite=profile;lightingHighStrobePermission=lightingRearFogPermission=false;
-    rawConfig=0x100|v;lightingPermission=false;lightingBrakeMode=0;lightingSettingsLoad();
-    const auto mode=(v>>1)&3;
-    assert(lightingPermission==(mode<=2 && (v&1)));
-    assert(lightingHighStrobePermission==(lite && mode<=2 && (v&8)));
-    assert(lightingRearFogPermission==(lite && mode<=2 && (v&16)));
-    assert(lightingBrakeMode==(mode<=2?mode:0));
-  }
+
 }
 '''
 with tempfile.TemporaryDirectory() as temp:
     exe=Path(temp)/'lite'
     subprocess.run([os.environ.get('CXX','g++'),'-std=c++17','-x','c++','-','-o',exe],input=snippet,text=True,check=True)
     subprocess.run([exe],check=True)
-print('PASS Lite routes, dispatch, dashboard, manual priority and retained lighting configuration')
+print('PASS Lite routes, dispatch, dashboard, manual priority; lighting config is covered by the production runtime test')

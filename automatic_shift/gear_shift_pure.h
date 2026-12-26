@@ -491,39 +491,21 @@ class ExecutionEngine {
         if (state.failures != UINT32_MAX) ++state.failures;
         return {Deny::ConfirmTimeout};
       }
-      if (state.fromGear == 1 && state.burstCount < kParkMaxBursts &&
-          static_cast<uint32_t>(now - state.lastBurstMs) >= kParkBurstIntervalMs) {
-        // A retry must not outlive its original physical brake evidence.
-        // Re-check the live gate and template; never use brake bypass here.
-        Config strict = cfg; strict.brakeBypass = false;
-        Decision held; held.authorizeDuringBrakeHold = true;
-        const Deny guard = safetyDeny(in, strict, held);
-        const bool fresh = state.lastCanId == 0x229 ? templateReady(templates.v12, now) :
-                           state.lastCanId == 0x678 && templateReady(templates.v13V14, now);
-        if (guard != Deny::NoCandidate || in.gear != state.fromGear ||
-            in.brakeLamp != 1 || !fresh) {
-          cancelPending(now);
-          return {guard != Deny::NoCandidate ? guard : !fresh ? Deny::TemplateStale : Deny::BrakeInvalid};
-        }
-        state.burstCount++;
-        state.lastBurstMs = now;
-        if (state.sends != UINT32_MAX) ++state.sends;
-        if (state.lastCanId == 0x229 && (state.lastDlc == 3 || state.lastDlc == 8)) {
-          editGear229(state.lastData, state.lastDlc, static_cast<Target>(state.target));
-        } else if (state.lastCanId == 0x678 && state.lastDlc == 7) {
-          editGear678(state.lastData, state.lastDlc, static_cast<Target>(state.target));
-        }
-        Action out;
-        out.send = true; out.reason = Deny::Ready;
-        out.canId = state.lastCanId; out.dlc = state.lastDlc;
-        out.target = static_cast<Target>(state.target);
-        memcpy(out.data, state.lastData, sizeof(out.data));
-        return out;
+      // Confirmation is read-only. Never replay an uncertain vehicle action.
+      Config strict = cfg; strict.brakeBypass = false;
+      Decision held; held.authorizeDuringBrakeHold = true;
+      const Deny guard = safetyDeny(in, strict, held);
+      const bool fresh = state.lastCanId == 0x229 ? templateReady(templates.v12, now) :
+          state.lastCanId == 0x678 && templateReady(templates.v13V14, now);
+      if (guard != Deny::NoCandidate || in.gear != state.fromGear || !fresh ||
+          (state.fromGear == 1 && in.brakeLamp != 1)) {
+        cancelPending(now);
+        return {guard != Deny::NoCandidate ? guard : !fresh ? Deny::TemplateStale : Deny::BrakeInvalid};
       }
       return {Deny::WaitConfirm};
     }
     if (state.state == ExecutionState::Confirmed) {
-      const uint8_t limit = (cfg.brakeBypass || decision.pressAuthorized) ? 0 : cfg.shiftLimit;
+      const uint8_t limit = cfg.shiftLimit ? cfg.shiftLimit : 1u;
       if (in.brakeEpoch == state.brakeEpoch && limit != 0 &&
           state.epochShifts >= limit) return {Deny::BrakeActionUsed};
       if (state.lastAttemptMs &&
@@ -534,7 +516,7 @@ class ExecutionEngine {
     } else if (state.state == ExecutionState::Failed) {
       // A timeout/TX failure never retries under the same brake press. A new
       // brake edge is required before another candidate can arm.
-      if (in.brakeEpoch == state.brakeEpoch && !decision.pressAuthorized)
+      if (in.brakeEpoch == state.brakeEpoch)
         return {Deny::StateFailed};
       if (state.lastAttemptMs &&
           static_cast<uint32_t>(now - state.lastAttemptMs) <
@@ -544,9 +526,15 @@ class ExecutionEngine {
     }
 
     if (!decision.valid || decision.target == Target::None) return {Deny::NoCandidate};
-    const Deny safety = safetyDeny(in, cfg, decision);
+    // All active paths share the physical brake gate; stored optional
+    // gesture/bypass preferences cannot waive missing safety evidence.
+    Config strict = cfg; strict.brakeBypass = false;
+    Decision gated=decision;gated.scrollAuthorized=false;gated.pressAuthorized=false;
+    if(decision.pressAuthorized && (in.speedCentiKph>10||in.speedCentiKph< -10))return {Deny::Moving};
+    const Deny safety = safetyDeny(in, strict, gated);
     if (safety != Deny::NoCandidate) return {safety};
     if (in.gear == static_cast<int>(decision.target)) return {Deny::ConfirmedSameGear};
+    if (in.gear == 1 && in.brakeLamp != 1) return {Deny::BrakeInvalid};
 
     const bool v12Ready = templateReady(templates.v12, now);
     const bool v13Ready = templateReady(templates.v13V14, now);
