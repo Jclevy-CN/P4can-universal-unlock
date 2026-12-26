@@ -176,7 +176,9 @@ static String ffLightingConfigJson() {
   j += ",\"fogPress\":"; j += String((unsigned)fogPress);
   // 爆闪时长（秒），默认 6，范围 2-15；与开关位域分开存。
   j += ",\"highSec\":"; j += String((unsigned)lightingHighSec);
-  j += ",\"fogSec\":"; j += String((unsigned)lightingFogSec);
+  j += ",\"fogCount\":"; j += String((unsigned)lightingFogCount);
+  j += ",\"fogRemaining\":"; j += String((unsigned)((fogEdge+1u)/2u));
+  j += ",\"fogSec\":"; j += String((unsigned)((lightingFogCount+4u)/5u));
   j += ",\"secMin\":"; j += String((unsigned)LIGHTING_SEC_MIN);
   j += ",\"secMax\":"; j += String((unsigned)LIGHTING_SEC_MAX);
   // 远光触发方式：0=三连 1=按住 2=二合一。三档对车型一致，只换输入源。
@@ -247,7 +249,8 @@ static String ffLightingConfigJson() {
   j += ",\"fogMinKph\":"; j += String((unsigned)ambConfig.fogMinKph);
   j += ",\"fogDecelX10\":"; j += String((unsigned)ambConfig.fogDecelX10);
   j += ",\"fogWindow\":"; j += String((unsigned)ambConfig.fogWindow);
-  j += ",\"fogAutoSec\":"; j += String((unsigned)ambConfig.fogAutoSec);
+  j += ",\"fogAutoCount\":"; j += String((unsigned)ambConfig.fogAutoCount);
+  j += ",\"fogAutoSec\":"; j += String((unsigned)((ambConfig.fogAutoCount+4u)/5u));
   j += ",\"fogCooldown\":"; j += String((unsigned)ambConfig.fogCooldown);
   j += ",\"blind\":"; j += ambConfig.blind ? "true" : "false";
   j += ",\"blindColor\":"; j += String((unsigned)ambConfig.blindColor);
@@ -362,8 +365,8 @@ static void httpFfLightingUpdate() {
     ambColor2 = (uint8_t)n;
   }
 
-  // 时长单独更新：highSec/fogSec 为 2-15 的整数，可与开关一起传，也可单独传。
-  const bool hasSec = server.hasArg("highSec") || server.hasArg("fogSec");
+  // 远光时长 / 后雾灯次数独立更新，旧秒数 API 作迁移兼容。
+  const bool hasSec = server.hasArg("highSec") || server.hasArg("fogCount") || server.hasArg("fogSec") || server.hasArg("fogAutoSec");
   // 远光触发方式：0=三连 1=按住 2=二合一
   bool hasHighTrig = server.hasArg("highTrig");
   uint8_t reqHighTrig = base.highTrig;
@@ -406,7 +409,7 @@ static void httpFfLightingUpdate() {
     }
     reqHalf = (uint32_t)n;
   }
-  uint8_t reqHighSec = base.highSec, reqFogSec = base.fogSec;
+  uint8_t reqHighSec = base.highSec, reqFogCount = base.fogCount;
   if (server.hasArg("highSec")) {
     const String v = server.arg("highSec");
     const long n = ffLightStrictDecimal(v);
@@ -416,16 +419,22 @@ static void httpFfLightingUpdate() {
     }
     reqHighSec = (uint8_t)n;
   }
-  if (server.hasArg("fogSec")) {
-    const String v = server.arg("fogSec");
+  if (server.hasArg("fogCount")) {
+    const String v = server.arg("fogCount");
     const long n = ffLightStrictDecimal(v);
-    if (v.length() == 0 || n < LIGHTING_SEC_MIN || n > LIGHTING_SEC_MAX) {
-      server.send(400, "application/json", "{\"error\":\"invalid-fog-sec\"}"); return;
+    if (n < 1 || n > LIGHTING_FOG_MAX_COUNT) {
+      server.send(400, "application/json", "{\"error\":\"invalid-fog-count\"}"); return;
     }
-    reqFogSec = (uint8_t)n;
+    reqFogCount = (uint8_t)n;
+  }
+  // Previous dashboards may still send seconds; translate exactly. Reject mixed units.
+  if(server.hasArg("fogSec")){
+    const long n=ffLightStrictDecimal(server.arg("fogSec"));
+    if(server.hasArg("fogCount")||n<2||n>15){server.send(400,"application/json","{\"error\":\"invalid-fog-sec\"}");return;}
+    reqFogCount=uint8_t(n*5);
   }
   bool hasNewAmbient=false;
-  for(const char *key:{"blind","blindColor","blindDay","blindNight","apEnter","apExit","apEnterColor","apExitColor","apEnterLevel","apExitLevel","apEnterSec","apExitSec","fogAuto","fogMinKph","fogDecelX10","fogWindow","fogAutoSec","fogCooldown"})
+  for(const char *key:{"blind","blindColor","blindDay","blindNight","apEnter","apExit","apEnterColor","apExitColor","apEnterLevel","apExitLevel","apEnterSec","apExitSec","fogAuto","fogMinKph","fogDecelX10","fogWindow","fogAutoCount","fogCooldown"})
     if(server.hasArg(key))hasNewAmbient=true;
   if (!hasNewAmbient&&!server.hasArg("apForcedHighBeam") && !server.hasArg("highBeamStrobe")
       && !server.hasArg("rearFogStrobe") && !server.hasArg("dynamicBrakeMode")
@@ -458,7 +467,7 @@ static void httpFfLightingUpdate() {
   }
   LightingConfig next=base;
   next.permission=permission;next.high=highStrobe;next.fog=rearFog;next.brakeMode=mode;
-  next.highSec=reqHighSec;next.fogSec=reqFogSec;next.highTrig=reqHighTrig;next.fogTrig=reqFogTrig;
+  next.highSec=reqHighSec;next.fogCount=reqFogCount;next.highTrig=reqHighTrig;next.fogTrig=reqFogTrig;
   next.share=reqShare;next.half=(uint8_t)reqHalf;
   next.ambient=ambEnabled;next.preset=ambPreset;next.mode=ambMode;
   next.hi=ambHi;next.lo=ambLo;next.rate=ambRate;next.color2=ambColor2;
@@ -472,11 +481,16 @@ static void httpFfLightingUpdate() {
     {"apExitLevel",&next.apExitLevel,0,100},{"apEnterSec",&next.apEnterSec,1,5},
     {"apExitSec",&next.apExitSec,1,5},
     {"fogMinKph",&next.fogMinKph,40,120},{"fogDecelX10",&next.fogDecelX10,40,80},
-    {"fogWindow",&next.fogWindow,3,8},{"fogAutoSec",&next.fogAutoSec,2,6},{"fogCooldown",&next.fogCooldown,10,60}};
+    {"fogWindow",&next.fogWindow,3,8},{"fogAutoCount",&next.fogAutoCount,1,LIGHTING_FOG_AUTO_MAX_COUNT},{"fogCooldown",&next.fogCooldown,1,60}};
   for(const auto &f:fields)if(server.hasArg(f.name)){
     const long n=ffLightStrictDecimal(server.arg(f.name));
     if(n<f.min||n>f.max){server.send(400,"application/json","{\"error\":\"invalid-ambient-setting\"}");return;}
     *f.value=uint8_t(n);
+  }
+  if(server.hasArg("fogAutoSec")){
+    const long n=ffLightStrictDecimal(server.arg("fogAutoSec"));
+    if(server.hasArg("fogAutoCount")||n<2||n>6){server.send(400,"application/json","{\"error\":\"invalid-fog-auto-sec\"}");return;}
+    next.fogAutoCount=uint8_t(n*5);
   }
   struct AmbientToggle {const char *name;uint8_t *value;};
   AmbientToggle toggles[]={{"blind",&next.blind},{"apEnter",&next.apEnter},{"apExit",&next.apExit},{"fogAuto",&next.fogAuto}};

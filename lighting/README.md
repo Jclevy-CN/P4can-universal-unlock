@@ -119,7 +119,7 @@ day/night uses the lower configured value. Normal firmware retains legacy turn a
 warning or release is active. During blind warning/release, only scoped blind
 output is allowed; interrupted AP pulses are not replayed.
 No hardware validation of candidate target routing, physical color restoration,
-or timing has been performed. The v5 configuration introduces explicit normal-output opt-in.
+or timing has been performed. The v6 configuration introduces explicit normal-output opt-in.
 Diagnostics distinguish warning zones, compatible baseline zones, enqueued
 ownership by effect, relinquished and expired regions (not lamp feedback).
 
@@ -137,14 +137,11 @@ experimental scoped turn/AP require P4_LIGHTING_ISOLATED_BENCH. The flag does
 not verify physical isolation. Candidate blind routing remains supplemental and
 unvalidated on hardware.
 Manual/OEM lighting takes precedence over the simulated automatic fog request.
-Automatic fog output is bounded to six seconds plus a bounded release attempt.
+Fog now uses complete ON/OFF cycles, both manual and automatic. Manual count 1–75; automatic per-event count 1–30; remaining automatic queue saturates at 75 cycles while retaining phase. Distinct deceleration episodes may append at the configured 1–60 s cooldown (default 10 s); an ongoing episode cannot repeatedly append. No fixed total duration; a no-progress watchdog and bounded OFF attempt remain. Enqueued edges are not physical lamp feedback.
 No road-use compliance or physical lamp acceptance is established.
 
 The atomically committed lighting record grows from 18-byte v1 and 30-byte v2
-to 36-byte v5 (same length as v3/v4). Old prefixes migrate in memory; old fog
-monitor/bench permission is cleared; v4 blind permission is retained. Colors,
-thresholds and unrelated settings remain. Explicit opt-in persists after v5 save.
-Legacy scalar migration still works. Older firmware cannot read v5.
+to 36-byte v6 (same length as v3–v5). Seconds are converted to 5 cycles per second; v5 permissions are retained, pre-v5 monitor permissions are cleared as before. Colors, thresholds and unrelated settings remain. Legacy scalar and seconds API migration still works. Older firmware cannot read v6.
 
 Host regressions exercise both build variants, strict API validation, migration,
 freshness, arbitration, timing, restoration and the settings renderer. A real

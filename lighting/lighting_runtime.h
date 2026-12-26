@@ -92,14 +92,13 @@ static uint8_t lightingAmbientColor2=0u;   // 交替色2：0=车机当前色 1-7
 // 呼吸三参数：最亮亮度 / 熄灭亮度 / 频率百分比（100=跟随转向灯，20 最慢，200 最快）
 static uint8_t lightingAmbientHi=255u, lightingAmbientLo=0u, lightingAmbientRate=100u;
 static uint32_t lightingAmbientTxOk=0, lightingAmbientTxFail=0;
-// 爆闪时长（秒）：远光三连拨到点自动停、后雾灯按秒数换算闪烁次数。
+// 远光按秒配置；后雾灯按完整亮灭次数配置。
 // 远光 highSec=0 表示「手动停止」：无限闪，直到真实拨杆停止（往内 PULL / 往外 PUSH 均可）。
 // 远光触发是二合一：三连拨走时长档；按住拨杆超过 220 ms 转按住模式、松手停，此时 highSec 不生效。
 // 远光自动档/手动档都已去除作者的提前停止路径（自发帧回显误判 + stalk 200ms 过期），
 // 停止只由时长到点、真实拨杆手势或松手决定。
-// 默认 6 s，范围 2-15 s；单独存 NVS（features/lightingSec 低 8 位远光、高 8 位雾灯），
-// 不动作者原有的 features/lighting 位域。
-static uint8_t lightingHighSec=6u, lightingFogSec=6u;
+// 远光默认 6 s，范围 2-15 s；旧 lightingSec 标量只用于迁移。
+static uint8_t lightingHighSec=6u;
 static constexpr uint8_t LIGHTING_SEC_MIN=2u, LIGHTING_SEC_MAX=15u;
 static constexpr uint8_t LIGHTING_SEC_MANUAL=0u;  // 仅远光有效：手动停止，无限闪
 static uint32_t lightingTxOk=0,lightingTxFail=0;
@@ -152,13 +151,13 @@ static LightingAmbientApState lightingAmbientApSnapshot(uint32_t now){
 }
 // Canonical byte-only schema; older individual keys are read-only migration inputs.
 struct LightingConfig {
-  uint8_t version=5, permission=0, brakeMode=0, high=0, fog=0,
-      highSec=6, fogSec=6, highTrig=0, fogTrig=1, half=70, share=50,
+  uint8_t version=6, permission=0, brakeMode=0, high=0, fog=0,
+      highSec=6, fogCount=30, highTrig=0, fogTrig=1, half=70, share=50,
       ambient=0, preset=5, mode=0, hi=255, lo=0, rate=100, color2=0;
   uint8_t blind=0, blindColor=5, blindDay=100, blindNight=60,
       apEnter=0, apExit=0, apEnterColor=2, apExitColor=6,
       apEnterLevel=80, apExitLevel=80, apEnterSec=2, apExitSec=2;
-  uint8_t fogAuto=0, fogMinKph=40, fogDecelX10=50, fogWindow=5, fogAutoSec=6, fogCooldown=10;
+  uint8_t fogAuto=0, fogMinKph=40, fogDecelX10=50, fogWindow=5, fogAutoCount=30, fogCooldown=10;
 };
 static_assert(sizeof(LightingConfig)==36,"lighting record format");
 static constexpr configtxn::Keys lightingConfigKeys{"ltCfgA","ltCfgB","ltCfgCommit"};
@@ -169,9 +168,9 @@ static bool lightingAmbTmpPrevEnabled=false;
 static uint8_t lightingAmbTmpActive=0u;
 static uint32_t lightingAmbTmpUntil=0u;
 static bool lightingConfigValid(const LightingConfig &c){
-  return c.version==5&&c.permission<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
+  return c.version==6&&c.permission<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
     (c.highSec==0||(c.highSec>=LIGHTING_SEC_MIN&&c.highSec<=LIGHTING_SEC_MAX))&&
-    c.fogSec>=LIGHTING_SEC_MIN&&c.fogSec<=LIGHTING_SEC_MAX&&c.highTrig<=LIGHTING_HIGH_TRIG_MAX&&
+    c.fogCount>=1u&&c.fogCount<=LIGHTING_FOG_MAX_COUNT&&c.highTrig<=LIGHTING_HIGH_TRIG_MAX&&
     c.fogTrig<=1&&c.half>=LIGHTING_HIGH_HALF_MIN_MS&&c.half<=LIGHTING_HIGH_HALF_MAX_MS&&
     c.share>=20&&c.share<=80&&c.ambient<=1&&lightingAmbientPresetValidPure(c.preset)&&
     c.mode<=1&&c.lo<=128&&c.hi>c.lo&&c.rate>=LIGHTING_AMBIENT_RATE_MIN&&
@@ -183,13 +182,13 @@ static bool lightingConfigValid(const LightingConfig &c){
     c.apEnterSec>=1&&c.apEnterSec<=5&&c.apExitSec>=1&&c.apExitSec<=5&&
     c.fogAuto<=1&&c.fogMinKph>=40&&c.fogMinKph<=120&&
     c.fogDecelX10>=40&&c.fogDecelX10<=80&&c.fogWindow>=3&&c.fogWindow<=8&&
-    c.fogAutoSec>=2&&c.fogAutoSec<=6&&c.fogCooldown>=10&&c.fogCooldown<=60;
+    c.fogAutoCount>=1&&c.fogAutoCount<=LIGHTING_FOG_AUTO_MAX_COUNT&&c.fogCooldown>=1&&c.fogCooldown<=60;
 }
 static LightingConfig lightingConfigSnapshot(){
   portENTER_CRITICAL(&lightingSettingsMux);
   LightingConfig c=lightingAmbientConfig;
   c.permission=lightingPermission;c.brakeMode=lightingBrakeMode;c.high=lightingHighStrobePermission;
-  c.fog=lightingRearFogPermission;c.highSec=lightingHighSec;c.fogSec=lightingFogSec;
+  c.fog=lightingRearFogPermission;c.highSec=lightingHighSec;c.fogCount=lightingFogCount;
   c.highTrig=lightingHighTrigger;c.fogTrig=lightingFogTrigger;c.half=lightingHighHalfMs;c.share=lightingHighShare;
   c.ambient=lightingAmbTmpActive?lightingAmbTmpPrevEnabled:lightingAmbientEnabled;
   c.preset=lightingAmbTmpActive?lightingAmbTmpPrevPreset:lightingAmbientPreset;
@@ -201,7 +200,7 @@ static void lightingConfigApplyLocked(const LightingConfig &c){
   lightingAmbientConfig=c;
   lightingAutomation=LightingAutomationDiagnostics{};
   lightingPermission=c.permission;lightingBrakeMode=c.brakeMode;lightingHighStrobePermission=c.high;
-  lightingRearFogPermission=c.fog;lightingHighSec=c.highSec;lightingFogSec=c.fogSec;
+  lightingRearFogPermission=c.fog;lightingHighSec=c.highSec;lightingFogCount=c.fogCount;
   lightingHighTrigger=c.highTrig;lightingFogTrigger=c.fogTrig;lightingHighHalfMs=c.half;lightingHighShare=c.share;
   lightingAmbientEnabled=c.ambient;lightingAmbientPreset=c.preset;lightingAmbientMode=c.mode;
   lightingAmbientHi=c.hi;lightingAmbientLo=c.lo;lightingAmbientRate=c.rate;lightingAmbientColor2=c.color2;
@@ -211,11 +210,15 @@ static void lightingConfigApplyLocked(const LightingConfig &c){
 static void lightingSettingsLoad(){
   LightingConfig c;size_t n=0;
   const auto state=configtxn::load("features",lightingConfigKeys,reinterpret_cast<uint8_t*>(&c),sizeof(c),n);
-  // Older monitor/bench permission must not silently authorize newly available output.
-  if(state==configtxn::Result::Valid&&((n==18u&&c.version==1u)||(n==30u&&c.version==2u)||(n==36u&&(c.version==3u||c.version==4u)))){
+  // Same byte layout, v1-v5 store seconds. Validate old units before converting.
+  if(state==configtxn::Result::Valid&&((n==18u&&c.version==1u)||(n==30u&&c.version==2u)||(n==36u&&c.version>=3u&&c.version<=5u))){
     const uint8_t oldVersion=c.version;
-    c.version=5;n=sizeof(c);
-    if(lightingConfigValid(c)){if(oldVersion<4u)c.blind=0;c.fogAuto=0;}
+    if(c.fogCount>=2u&&c.fogCount<=15u&&(oldVersion<3u||(c.fogAutoCount>=2u&&c.fogAutoCount<=6u&&c.fogCooldown>=10u))){
+      c.fogCount=uint8_t(c.fogCount*5u);
+      if(oldVersion>=3u)c.fogAutoCount=uint8_t(c.fogAutoCount*5u);
+      c.version=6;n=sizeof(c);
+      if(lightingConfigValid(c)){if(oldVersion<4u)c.blind=0;if(oldVersion<5u)c.fogAuto=0;}
+    }
   }
   lightingConfigOk=state==configtxn::Result::Valid&&n==sizeof(c)&&lightingConfigValid(c);
   if(state==configtxn::Result::Missing){
@@ -226,7 +229,7 @@ static void lightingSettingsLoad(){
       uint32_t raw=p.getUInt("lightingLite",p.getUInt("lighting",0)&~0x18u);
       if(raw && ((raw&~0x11fu)!=0u||!(raw&0x100u)||((raw>>1)&3u)>2))lightingConfigOk=false;
       if(raw){c.permission=raw&1u;c.brakeMode=(raw>>1)&3u;c.high=(raw>>3)&1u;c.fog=(raw>>4)&1u;}
-      uint32_t sec=p.getUInt("lightingSec",0);if(sec){c.highSec=sec&255u;c.fogSec=(sec>>8)&255u;}
+      uint32_t sec=p.getUInt("lightingSec",0);if(sec){c.highSec=sec&255u;const uint32_t f=(sec>>8)&255u;if(f<2u||f>15u)lightingConfigOk=false;else c.fogCount=uint8_t(f*5u);}
       const uint32_t trigger=p.getUInt("highTrig",0);
       // Legacy value 2 has two incompatible meanings across releases.
       // Preserve unambiguous values only; ambiguous enabled high beam is disarmed.
@@ -268,14 +271,14 @@ static bool lightingConfigSave(const LightingConfig &candidate){
     memcpy(next.ambLast,prior.ambLast,7);memcpy(next.ambPrev,prior.ambPrev,7);
   }
   // On a successful configuration change, retain only a bounded release
-  // of an auto-owned lamp when a fresh genuine OFF request is still known.
-  if(ok&&lightingAutoFogOutputSupported()&&prior.strobe.fogAutomatic&&prior.strobe.fogOn&&
+  // of an owned lamp when a fresh genuine OFF request is still known.
+  if(ok&&lightingAutoFogOutputSupported()&&prior.strobe.fogOn&&
      prior.strobe.fog.valid&&uint32_t(millis()-prior.strobe.fog.ms)<=1500u&&
      !(prior.strobe.fog.data[2]&0x80u)){
     auto &next=lightingState;
     next.epoch=prior.epoch;next.strobe.fog=prior.strobe.fog;
-    next.strobe.fogOn=true;next.strobe.fogRelease=true;next.strobe.fogAutomatic=true;
-    next.strobe.fogAutoStart=prior.strobe.fogAutoStart;next.strobe.fogAutoDuration=prior.strobe.fogAutoDuration;
+    next.strobe.fogOn=true;next.strobe.fogRelease=true;next.strobe.fogAutomatic=prior.strobe.fogAutomatic;
+    next.strobe.fogProgressMs=millis();
   }
   // Never resume the previous lighting action after any configuration commit.
   portEXIT_CRITICAL(&lightingSettingsMux);
@@ -321,7 +324,7 @@ static bool lightingHighTriggerSave(uint8_t trig){auto c=lightingConfigSnapshot(
 static bool lightingFogTriggerSave(uint8_t trig){auto c=lightingConfigSnapshot();c.fogTrig=trig;return lightingConfigSave(c);}
 static bool lightingHighHalfSave(uint32_t half){if(half>255u)return false;auto c=lightingConfigSnapshot();c.half=half;return lightingConfigSave(c);}
 static bool lightingHighShareSave(uint8_t share){auto c=lightingConfigSnapshot();c.share=share;return lightingConfigSave(c);}
-static bool lightingSecsSave(uint8_t highSec,uint8_t fogSec){auto c=lightingConfigSnapshot();c.highSec=highSec;c.fogSec=fogSec;return lightingConfigSave(c);}
+static bool lightingSecsSave(uint8_t highSec,uint8_t fogCount){auto c=lightingConfigSnapshot();c.highSec=highSec;c.fogCount=fogCount;return lightingConfigSave(c);}
 static bool lightingSettingsSave(bool permission,uint8_t brakeMode,bool highStrobe=false,bool rearFog=false){auto c=lightingConfigSnapshot();c.permission=permission;c.brakeMode=brakeMode;c.high=highStrobe;c.fog=rearFog;return lightingConfigSave(c);}
 // Software ownership only; a genuine OEM command relinquishes its addressed
 // regions, but is not physical lamp feedback.
@@ -610,7 +613,7 @@ static void lightingService(){
   portENTER_CRITICAL(&blinkAMux);
   const bool blinkerBusy=activeTurn!=STALK_IDLE||blinkerTxRequestState.pendingDir!=0u;
   portEXIT_CRITICAL(&blinkAMux);
-  CanFrame out={};out.bus=P4_BODY;bool send=false;uint8_t counter=0;bool requested=false;uint8_t strobeKind=0;bool autoFogPrepared=false;
+  CanFrame out={};out.bus=P4_BODY;bool send=false;uint8_t counter=0;bool requested=false;uint8_t strobeKind=0;bool fogPrepared=false,autoFogPrepared=false;
   const auto ambientAp=lightingAmbientApSnapshot(now);
   CanFrame ambOut={};ambOut.bus=P4_BODY;bool ambSend=false;
   // 0x3E9 强制远光决策独立成帧：不能和爆闪/补发列车共用 out 的 else-if 链，
@@ -653,14 +656,12 @@ static void lightingService(){
     const bool decelFresh=diagnosticEpoch&&lightingDecelFresh(lightingAutomation.decel,now);
     const bool autoGate=lightingAutoFogOutputSupported()&&autoCfg.fogAuto&&decelFresh&&
       gearMs!=0u&&uint32_t(now-gearMs)<=500u&&gear==4u;
-    if(!lightingAutoFogOutputSupported()&&s.strobe.fogAutomatic){
-      s.strobe.fogEdges=0;s.strobe.fogRelease=false;s.strobe.fogOn=false;s.strobe.fogAutomatic=false;
-    }
-    lightingStrobeAutoFogTick(s.strobe,now,autoGate);
-    if(decelEvent&&autoGate)lightingStrobeStartAutoFog(s.strobe,now,autoCfg.fogAutoSec);
+    const bool fogWasActive=s.strobe.fogEdges||s.strobe.fogRelease||s.strobe.fogOn;
+    lightingStrobeFogTick(s.strobe,now,lightingAutoFogOutputSupported(),autoGate,lightingRearFogPermission);
+    if(decelEvent&&autoGate&&(!fogWasActive||s.strobe.fogEdges))lightingStrobeStartAutoFog(s.strobe,now,autoCfg.fogAutoCount);
     // Own four-frame train yields to normal blinker work; never replace a real stalk action.
     strobeKind=lightingStrobePrepare(s.strobe,s.stalk,now,blinkerBusy,out);
-    if(strobeKind){send=true;autoFogPrepared=strobeKind==2u&&s.strobe.fogAutomatic;}
+    if(strobeKind){send=true;fogPrepared=strobeKind==2u;autoFogPrepared=fogPrepared&&s.strobe.fogAutomatic;}
     else if(train&&!lightingStrobeOwns249(s.strobe)&&!blinkerBusy&&s.stalk.valid&&uint32_t(now-s.stalk.ms)<=200u&&uint32_t(now-s.lastStalkAttempt)>=10u&&((s.stalk.data[1]>>4)&3u)==0u&&(s.stalk.data[2]&15u)==0u){
       send=true;out.can_id=0x249u;out.can_dlc=4;memcpy(out.data,s.stalk.data,4);
       counter=(s.stalk.counter+1u)&15u;out.data[1]=(out.data[1]&0xc0u)|0x20u|counter;
@@ -678,18 +679,18 @@ static void lightingService(){
     }
   }
   portEXIT_CRITICAL(&lightingSettingsMux);
-  if(send&&autoFogPrepared){
+  if(send&&fogPrepared){
     portENTER_CRITICAL(&lightingSettingsMux);
     const auto &fog=s.strobe.fog;
     const uint32_t checkNow=millis();
     const bool on=(out.data[2]&0x80u)!=0;
-    bool same=s.epoch==epoch&&s.strobe.fogAutomatic&&lightingAutoFogOutputSupported()&&
+    bool same=s.epoch==epoch&&s.strobe.fogAutomatic==autoFogPrepared&&lightingAutoFogOutputSupported()&&
       fog.valid&&uint32_t(checkNow-fog.ms)<=1500u&&!(fog.data[2]&0x80u);
     for(uint8_t i=0;i<8&&same;++i)
       same=(i==2u?((out.data[i]^fog.data[i])&0x7fu)==0u:out.data[i]==fog.data[i]);
-    if(on) same=same&&lightingAmbientConfig.fogAuto&&lightingAutomation.epoch==epoch&&
-      lightingDecelFresh(lightingAutomation.decel,checkNow)&&
-      uint32_t(checkNow-s.strobe.fogAutoStart)<s.strobe.fogAutoDuration;
+    if(on) same=same&&s.strobe.fogEdges&&!s.strobe.fogRelease&&
+      (autoFogPrepared?(lightingAmbientConfig.fogAuto&&lightingAutomation.epoch==epoch&&
+       lightingDecelFresh(lightingAutomation.decel,checkNow)):lightingRearFogPermission);
     if(!same)send=false;
     portEXIT_CRITICAL(&lightingSettingsMux);
   }
@@ -756,17 +757,11 @@ static void lightingService(){
   }
   xSemaphoreGive(canTxBarrierMutex);
 }
-// 爆闪时长守护：远光到点自动停、后雾灯按配置秒数换算边沿数。
+// 远光时长守护；后雾灯仅按次数和异常退出。
 // 每 5 ms 调用，放在 lightingService 之前；不动作者的提前停止保护，
 // 只在作者原有停止路径之外追加一个可配置的时长上限。
 static uint32_t lightingHighStartMs=0;
 static bool lightingLastHighArmed=false;
-static uint8_t lightingLastFogEdges=0;
-// 后雾灯的绝对上限：从「开始活动」起算，超过 配置秒数 + 3 s 就强制收尾。
-// 正常路径是边沿数减到 0 自停（每 100 ms 一帧）；这条只在计数异常、
-// 模板过期发不出帧、或被外部写成很大的边沿数时兜底，保证不会无限闪。
-static uint32_t lightingFogStartMs=0;
-static bool lightingLastFogActive=false;
 static void lightingDurationGuard(uint32_t now){
   portENTER_CRITICAL(&lightingSettingsMux);
   auto &s=lightingState.strobe;
@@ -781,20 +776,6 @@ static void lightingDurationGuard(uint32_t now){
        (uint32_t)(now-lightingHighStartMs)>=((uint32_t)lightingHighSec*1000u)){
       lightingStrobeStopHigh(s);lightingLastHighArmed=false;lightingHighStartMs=0;
     }
-  }
-  // 后雾灯：作者在 observe 里固定写 LIGHTING_REAR_FOG_FLASHES*2(=40) 边沿，
-  // 这里在上升沿按配置秒数改写（100 ms 半周期 => sec*10 边沿，2-15s => 20-150）。
-  if(!s.fogAutomatic&&s.fogEdges!=0u&&lightingLastFogEdges==0u)s.fogEdges=(uint8_t)(lightingFogSec*10u);
-  lightingLastFogEdges=s.fogEdges;
-  // 绝对上限：只在「持续活动」超时的那一拍调一次停（之后 StartMs 归零，不重复调，
-  // 免得反复重置 stall 计时把补发灭帧卡住）。
-  const bool fogActive=(s.fogEdges!=0u||s.fogRelease);
-  if(fogActive&&!lightingLastFogActive)lightingFogStartMs=now?now:1u;
-  if(!fogActive)lightingFogStartMs=0;
-  lightingLastFogActive=fogActive;
-  if(!s.fogAutomatic&&fogActive&&lightingFogStartMs&&
-     (uint32_t)(now-lightingFogStartMs)>=((uint32_t)lightingFogSec*1000u+3000u)){
-    lightingStrobeStopFog(s);lightingFogStartMs=0;lightingLastFogActive=false;
   }
   portEXIT_CRITICAL(&lightingSettingsMux);
 }

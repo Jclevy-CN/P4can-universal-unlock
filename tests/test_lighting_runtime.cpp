@@ -147,7 +147,7 @@ int main(){
  now+=5;lightingService();assert(sent.size()==n+1&&lightingState.stalk.counter==c);now+=15;txSuccess=true;lightingService();assert(sent.size()==n+2);
  assert(sent.back().data[0]==leftStalkChecksumPure(sent.back().data,sent.back().data[1]&15));
  // Rear fog: no auto-run on permission/held startup, MUX1 gesture only, 20 flashes.
- reset();lightingSettingsSave(false,0,false,true);assert(lightingFogTriggerSave(0));fogTemplate();scroll(true);lightingService();assert(sent.empty());scroll(false);scroll(true,0);scroll(true,1,1);assert(lightingState.strobe.fogEdges==0);
+ reset();lightingSettingsSave(false,0,false,true);assert(lightingSecsSave(6,20));assert(lightingFogTriggerSave(0));fogTemplate();scroll(true);lightingService();assert(sent.empty());scroll(false);scroll(true,0);scroll(true,1,1);assert(lightingState.strobe.fogEdges==0);
  scroll(true);assert(lightingState.strobe.fogEdges==40);lightingService();assert(sent.size()==1);
  assert(sent.back().can_id==0x273&&sent.back().bus==0&&(sent.back().data[2]&0x80));
  for(int edge=1;edge<40;edge++){now+=100;fogTemplate();scroll(true);lightingService();assert(sent.size()==size_t(edge+1));}
@@ -169,9 +169,9 @@ int main(){
  // Production API: whole-request validation before persistence.
  reset();server.args={{"highSec","6"},{"fg","junk"},{"ambientLo","bad"}};
  httpFfLightingUpdate();assert(server.status==400&&blobs.empty());
- server.args={{"highSec","8"},{"fogSec","9"},{"highTrig","1"}};
- httpFfLightingUpdate();assert(server.status==200&&lightingHighSec==8&&lightingFogSec==9&&lightingHighTrigger==1);
- lightingSettingsLoad();assert(lightingConfigOk&&lightingHighSec==8&&lightingFogSec==9);
+ server.args={{"highSec","8"},{"fogCount","9"},{"highTrig","1"}};
+ httpFfLightingUpdate();assert(server.status==200&&lightingHighSec==8&&lightingFogCount==9&&lightingHighTrigger==1);
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingHighSec==8&&lightingFogCount==9);
  reset();lightingSettingsSave(false,0,true,false);armHigh();lightingService();
  n=sent.size();now+=201;lightingService();assert(sent.size()==n&&!lightingState.strobe.high.armed);
  reset();nvs["highTrig"]=2;lightingSettingsLoad();assert(lightingHighTrigger==0&&!lightingHighStrobePermission);
@@ -189,10 +189,10 @@ int main(){
 
  // Canonical v1 migration keeps existing settings; all new permissions OFF.
  reset();
- LightingConfig legacy;legacy.version=1;legacy.ambient=1;legacy.preset=4;
+ LightingConfig legacy;legacy.version=1;legacy.fogCount=6;legacy.ambient=1;legacy.preset=4;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&legacy),18));
  lightingSettingsLoad();auto migrated=lightingConfigSnapshot();
- assert(lightingConfigOk&&migrated.version==5&&migrated.ambient&&migrated.preset==4);
+ assert(lightingConfigOk&&migrated.version==6&&migrated.ambient&&migrated.preset==4);
  assert(!migrated.apEnter&&!migrated.apExit&&!migrated.blind&&migrated.blindNight==60);
  server.args={{"apEnter","1"},{"apExit","1"},{"apEnterSec","2"},{"apExitSec","2"}};
  httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();
@@ -264,19 +264,19 @@ int main(){
  now+=50;apSample(1);lightingService();assert(sent.empty());
 
  // V2 migration retains independent AP settings, all new fog permissions OFF.
- reset();LightingConfig v2;v2.version=2;v2.apEnter=1;v2.apExitColor=4;
+ reset();LightingConfig v2;v2.version=2;v2.fogCount=6;v2.apEnter=1;v2.apExitColor=4;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v2),30));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==5&&lightingAmbientConfig.apEnter&&lightingAmbientConfig.apExitColor==4);
- assert(!lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==40&&lightingAmbientConfig.fogAutoSec==6);
- server.args={{"fogAuto","1"},{"fogDecelX10","50"},{"fogAutoSec","6"},{"fogCooldown","10"}};
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==6&&lightingAmbientConfig.apEnter&&lightingAmbientConfig.apExitColor==4);
+ assert(!lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==40&&lightingAmbientConfig.fogAutoCount==30);
+ server.args={{"fogAuto","1"},{"fogDecelX10","50"},{"fogAutoCount","30"},{"fogCooldown","10"}};
  httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.fogAuto);
- server.args={{"fogAutoSec","7"},{"apEnter","0"}};httpFfLightingUpdate();assert(server.status==400&&lightingAmbientConfig.apEnter);
+ server.args={{"fogAutoCount","31"},{"apEnter","0"}};httpFfLightingUpdate();assert(server.status==400&&lightingAmbientConfig.apEnter);
  server.args={{"fogMinKph","39"}};httpFfLightingUpdate();assert(server.status==400);
  server.args={{"fogWindow","5x"}};httpFfLightingUpdate();assert(server.status==400);
  // V3 monitor permission is not carried into new live-output permission.
- reset();LightingConfig v3;v3.version=3;v3.blind=1;v3.blindColor=4;v3.blindNight=40;v3.apEnter=1;v3.fogAuto=1;
+ reset();LightingConfig v3;v3.version=3;v3.fogCount=6;v3.fogAutoCount=6;v3.blind=1;v3.blindColor=4;v3.blindNight=40;v3.apEnter=1;v3.fogAuto=1;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v3),36));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==5&&!lightingAmbientConfig.blind&&
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==6&&!lightingAmbientConfig.blind&&
    lightingAmbientConfig.blindColor==4&&lightingAmbientConfig.blindNight==40&&lightingAmbientConfig.apEnter&&!lightingAmbientConfig.fogAuto);
  bodyProfileSupported=false;server.args={{"blind","1"}};httpFfLightingUpdate();assert(server.status==409&&!lightingAmbientConfig.blind);
  bodyProfileSupported=true;httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.blind);
@@ -284,12 +284,19 @@ int main(){
  vehicleProfileNvsError=true;assert(!lightingBlindAmbientSupported());vehicleProfileNvsError=false;
  bodyProfileSupported=false;server.args={{"blind","0"}};httpFfLightingUpdate();assert(server.status==200&&!lightingAmbientConfig.blind);
  // v4 retains existing blind permission while clearing legacy fog-monitor permission.
- reset();LightingConfig v4;v4.version=4;v4.blind=1;v4.fogAuto=1;v4.fogMinKph=55;
+ reset();LightingConfig v4;v4.version=4;v4.fogCount=6;v4.fogAutoCount=6;v4.blind=1;v4.fogAuto=1;v4.fogMinKph=55;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v4),36));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==5&&lightingAmbientConfig.blind&&
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==6&&lightingAmbientConfig.blind&&
    !lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==55);
  bodyProfileSupported=false;server.args={{"fogAuto","1"}};httpFfLightingUpdate();assert(server.status==409);
  bodyProfileSupported=true;httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.fogAuto);
+ // v5 seconds convert exactly to v6 cycles without losing existing permission.
+ reset();LightingConfig v5;v5.version=5;v5.fogCount=9;v5.fogAutoCount=4;v5.fogAuto=1;v5.blind=1;
+ assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v5),36));
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==6&&lightingAmbientConfig.fogAuto&&lightingAmbientConfig.blind&&lightingFogCount==45&&lightingAmbientConfig.fogAutoCount==20);
+ server.args={{"fogSec","3"},{"fogAutoSec","2"}};httpFfLightingUpdate();assert(server.status==200&&lightingFogCount==15&&lightingAmbientConfig.fogAutoCount==10);
+ server.args={{"fogCount","75"},{"fogSec","3"}};httpFfLightingUpdate();assert(server.status==400);
+ server.args={{"fogCount","76"}};httpFfLightingUpdate();assert(server.status==400);
  // Read-only 39B decoder: physical routes are separate, checksum/counter
  // continuity and both SNA values cannot produce a valid warning.
  reset();LightingConfig integrated;integrated.blind=1;integrated.fogAuto=1;assert(lightingConfigSave(integrated));
@@ -421,13 +428,44 @@ int main(){
  assert(lightingState.strobe.fogAutomatic);
  assert(sent.size()==1&&sent.back().can_id==0x273);
  n=sent.size();lightingService();assert(sent.size()==n);
- // Sustained speed and fresh template: bounded six seconds from start, no
- // new light-on edge after deadline; no replay from the same detection.
+ // Sustained speed and fresh template: complete exactly 30 cycles, no
+ // new light-on edge after quota exhaustion; no replay from the same detection.
  for(int i=6;i<=65;i++){
    now=100+100*i;fresh();fogTemplate();speedFrame(5000,i);lightingService();
  }
  assert(lightingAutomation.decel.events==1&&!lightingState.strobe.fogAutomatic);
  n=sent.size();now+=100;fresh();fogTemplate();speedFrame(5000,66);lightingService();assert(sent.size()==n);
+ // Real separated deceleration episodes stack, retain phase and continue
+ // past the old six-second deadline. At most 75 outstanding complete cycles.
+ reset();auto stackCfg=integrated;stackCfg.fogCooldown=1;assert(lightingConfigSave(stackCfg));gear118Raw=4;
+ for(int i=0;i<=5;++i){now=100+100*i;fresh();fogTemplate();speedFrame(6000-200*i,i);lightingService();}
+ assert(lightingState.strobe.fogEdges==59);
+ bool stacked=false;
+ for(int i=6;i<=23;++i){
+   now=100+100*i;fresh();fogTemplate();speedFrame(i<=18?5000:5000-200*(i-18),i);
+   const auto oldEdges=lightingState.strobe.fogEdges;
+   lightingService();
+   if(lightingAutomation.decel.events==2&&!stacked){
+     assert(lightingState.strobe.fogEdges>oldEdges);stacked=true;
+   }
+ }
+ assert(stacked&&lightingAutomation.decel.events==2);
+ for(int i=24;i<=65;++i){now=100+100*i;fresh();fogTemplate();speedFrame(4000,i);lightingService();}
+ assert(lightingState.strobe.fogAutomatic&&lightingState.strobe.fogEdges>0);
+ for(int i=66;i<=125;++i){now=100+100*i;fresh();fogTemplate();speedFrame(4000,i);lightingService();}
+ assert(!lightingState.strobe.fogAutomatic&&!lightingState.strobe.fogEdges&&sent.size()==120);
+ for(size_t i=0;i<sent.size();++i)assert(bool(sent[i].data[2]&0x80u)==(i%2==0));
+ // Saturation preserves half-cycle parity; additions never reset cadence or watchdog.
+ reset();assert(lightingConfigSave(stackCfg));fogTemplate();auto &quota=lightingState.strobe;
+ lightingStrobeStartAutoFog(quota,now,30);quota.fogEdges=59;quota.fogOn=true;quota.fogAttempted=true;quota.fogAttemptMs=now;auto progress=quota.fogProgressMs;
+ lightingStrobeStartAutoFog(quota,now,30);lightingStrobeStartAutoFog(quota,now,30);
+ assert(quota.fogEdges==149&&quota.fogOn&&quota.fogAttempted&&quota.fogProgressMs==progress);
+ // Stalled sends cannot spin forever, even when fresh OEM data continues.
+ reset();assert(lightingConfigSave(stackCfg));gear118Raw=4;txSuccess=false;
+ for(int i=0;i<=5;++i){now=100+100*i;fresh();fogTemplate();speedFrame(6000-200*i,i);lightingService();}
+ assert(lightingState.strobe.fogEdges==60);
+ for(int i=6;i<=56;++i){now=100+100*i;fresh();fogTemplate();speedFrame(5000,i);lightingService();}
+ assert(!lightingState.strobe.fogAutomatic&&!lightingState.strobe.fogEdges);txSuccess=true;
  // Ordinary braking, low initial speed, jumped samples and wrong-bus frames
  // are rejected as events. A counter duplicate never refreshes speed.
  for(int scenario=0;scenario<5;++scenario){
