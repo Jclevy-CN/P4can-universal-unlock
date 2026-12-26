@@ -205,7 +205,7 @@ static bool lightingAmbTmpPrevEnabled=false;
 static uint8_t lightingAmbTmpActive=0u;
 static uint32_t lightingAmbTmpUntil=0u;
 static bool lightingConfigValid(const LightingConfig &c){
-  return c.version==7&&c.permission<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
+  return c.version==7&&c.permission<=1&&c.brakeMode<=1&&c.high<=1&&c.fog<=1&&
     (c.highSec==0||(c.highSec>=LIGHTING_SEC_MIN&&c.highSec<=LIGHTING_SEC_MAX))&&
     c.fogSec>=LIGHTING_SEC_MIN&&c.fogSec<=LIGHTING_SEC_MAX&&c.highTrig<=LIGHTING_HIGH_TRIG_MAX&&
     c.fogTrig<=1&&c.half>=LIGHTING_HIGH_HALF_MIN_MS&&c.half<=LIGHTING_HIGH_HALF_MAX_MS&&
@@ -247,6 +247,9 @@ static void lightingConfigApplyLocked(const LightingConfig &c){
 static void lightingSettingsLoad(){
   LightingConfig c;size_t n=0;
   const auto state=configtxn::load("features",lightingConfigKeys,reinterpret_cast<uint8_t*>(&c),sizeof(c),n);
+  // Removed mode 2 was inactive in 4.14. Map it to OFF on load, never
+  // silently enable light-press output. Other fields and the v7 layout stay intact.
+  if(state==configtxn::Result::Valid&&c.brakeMode==2u)c.brakeMode=0u;
   // v1-v5 stored manual seconds; v6 stored complete cycles for both.
   // v7 restores manual seconds, keeping automatic count and saved permissions.
   if(state==configtxn::Result::Valid&&((n==18u&&c.version==1u)||(n==30u&&c.version==2u)||(n==36u&&c.version>=3u&&c.version<=6u))){
@@ -268,7 +271,7 @@ static void lightingSettingsLoad(){
     if(lightingConfigOk){
       uint32_t raw=p.getUInt("lightingLite",p.getUInt("lighting",0)&~0x18u);
       if(raw && ((raw&~0x11fu)!=0u||!(raw&0x100u)||((raw>>1)&3u)>2))lightingConfigOk=false;
-      if(raw){c.permission=raw&1u;c.brakeMode=(raw>>1)&3u;c.high=(raw>>3)&1u;c.fog=(raw>>4)&1u;}
+      if(raw){c.permission=raw&1u;c.brakeMode=((raw>>1)&3u)==1u?1u:0u;c.high=(raw>>3)&1u;c.fog=(raw>>4)&1u;}
       uint32_t sec=p.getUInt("lightingSec",0);if(sec){c.highSec=sec&255u;const uint32_t f=(sec>>8)&255u;if(f<2u||f>15u)lightingConfigOk=false;else c.fogSec=uint8_t(f);}
       const uint32_t trigger=p.getUInt("highTrig",0);
       // Legacy value 2 has two incompatible meanings across releases.

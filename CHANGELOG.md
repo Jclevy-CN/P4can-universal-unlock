@@ -1,3 +1,10 @@
+# FSD Lite 4.15 — 2026-12-27
+
+- Remove the inactive hard-press dynamic brake option, calibration placeholder,
+  and obsolete strength decoder. Retain OFF / light press and all existing
+  light-press guards. Legacy mode 2 loads as OFF; other saved settings are
+  retained. New mode 2 requests are rejected. No other lighting behavior changes.
+
 # FSD Lite 4.14 candidate — 2026-12-27
 
 - Use a shared AP beam session for stalk and steering-wheel inputs; native latch

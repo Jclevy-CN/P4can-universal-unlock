@@ -839,11 +839,7 @@ struct LightingConfigPure {
   // survive a decode/encode round trip untouched.
   uint8_t raw7;
 
-  // cfg[5] bit0-1: the reference dynamic brake light, renamed on the panel to
-  // "dynamic high-mount lamp". 0 off, 1 light press, 2 hard press. The value is
-  // compared with == (never masked), exactly like the reference switch. This is
-  // now the only owner of 0x3E9 d2 bit6: the old cfg[9] pulse train that used to
-  // be OR-arbitrated against it is gone.
+  // Legacy config adapter: only OFF (0) and light press (1).
   uint8_t dynHighLamp;
   // cfg[6] bit0: impersonate the AP high-beam decision on 0x3E9 while AP is on.
   bool apForcedHighBeam;
@@ -870,7 +866,7 @@ static inline LightingConfigPure lightingConfigDecodePure(const uint8_t cfg[10])
   out.rearFogStrobe = (uint8_t)((cfg[7] >> 6) & 0x01u);
   out.raw7 = cfg[7];
   out.maintenance = (uint8_t)((cfg[4] >> 3) & 0x01u);
-  out.dynHighLamp = (uint8_t)(cfg[5] & 0x03u);
+  out.dynHighLamp = (cfg[5] & 0x03u)==1u?1u:0u;
   out.apForcedHighBeam = (cfg[6] & 0x01u) != 0u;
   out.hsStrobe2 = (cfg[2] & 0x01u) != 0u;
   out.apForcedHighBeam2 = (cfg[6] & 0x08u) != 0u;
@@ -900,7 +896,7 @@ static inline void lightingConfigEncodePure(const LightingConfigPure &in, uint8_
   cfg[7] = (uint8_t)((in.raw7 & (uint8_t)~0x40u) |
                      ((in.rearFogStrobe & 0x01u) << 6));
   // cfg[9] is no longer interpreted at all (the old brake pulse train is gone).
-  cfg[5] = (uint8_t)(in.dynHighLamp & 0x03u);
+  cfg[5] = in.dynHighLamp==1u?1u:0u;
   // cfg[6] bits1 and 2 used to carry the retired stalk-gesture and body-bus
   // reply switches, and bits4..6 the three experiment switches retired on
   // 2026-11-18. All five are written 0 so a profile saved by an older build comes
@@ -1325,250 +1321,7 @@ static constexpr uint32_t LIGHTING_REAR_FOG_STALL_MS = 5000u;
 static_assert(LIGHTING_REAR_FOG_FLASHES * 2u <= 255u,
               "burst edge counter is a uint8_t");
 
-// ---------------------------------------------------------------------------
-// Dynamic high-mount lamp - the reference firmware's "dynamic brake light"
-// (0x3E9 d2 bit6 / DBC DAS_dynamicBrakeLightRequest), renamed on the panel.
-//
-// This is a port of the reference machine, not an invention, and the two have
-// very little in common with what used to live here. The reference:
-//
-//   * takes brake state from TWO chassis frames, not from a deceleration
-//     estimate:  0x145 ESP_status -> data[6] bit6   (brake pressed)
-//                                   data[8] >= 38   (hard press, 9th byte)
-//              0x39D IBST_status -> data[5] bit1   (brake pressed)
-//                                   data[6] >= 81   (hard press)
-//     (`0xd664` / `0xd67c`: `lhu a0,6(a0) ; srli 6 ; andi 1` and
-//      `lhu a0,4(a0) ; srli 9 ; andi 1`, i.e. byte 6 bit 6 and byte 5 bit 1.)
-//     Both are CHASSIS frames - the operator asked for the bus to match too.
-//   * gates the LAMP, never the release, on "vehicle state == 4" and
-//     "speed > 8 km/h" (`0xfdd8`: `jal 0xd084` must return 4, `jal 0x10434`
-//     must exceed 8).
-//   * drives the LIGHT level off brake-state CHANGES only
-//     (`0xd5b6: beq a4,a0 -> skip`, then `0xd5d4: jal 0xfdd8`), which is why a
-//     car that is already braking at power-up does NOT light the lamp until the
-//     pedal is released and pressed again. That looks like a bug and is not one;
-//     it is the reference behaviour.
-//   * drives the HARD level off "not lit + brake pressed + hard flag"
-//     (`0xd5e2`-`0xd604`), evaluated on every received brake frame.
-//   * releases when the brake state falls and the level is hard (`0xd63a`), and
-//     separately lets go when the lamp is lit, the state is still "lit", and the
-//     car is down to <= 8 km/h (`0xd622`-`0xd634`).
-//   * keeps a lamp level word (gp+317: 0 off / 1 lit / 2 fading) and writes the
-//     single output bit from it: `fd0c: ori 0x40` for lit, `fd4c: andi ~0x40`
-//     for the fade, which is data[2] bit6 once the frame header offset is taken
-//     into account (`0xfd0c: lbu a5,5(s0)` - s0 is the frame header, so 5(s0) is
-//     data[2]).
-//
-// The previous implementation substituted a deceleration estimate for the brake
-// signal and a timeout for the release; that is deleted. It never had an input
-// the car produces.
-// ---------------------------------------------------------------------------
-
-// How a brake frame is read - straight out of the reference's two decoders.
-//
-// The byte indices below are DATA indices, i.e. already rebased past the
-// reference's three-byte frame header (`id` at +0/+1, `dlc` at +2, `data` at +3
-// - proved by 0xb628 reading its own DLC with `lbu a5,6(sp)` while its buffer
-// starts at sp+4). The disassembly reads:
-//
-//   0xd664 (ID 325 = 0x145): lbu a1,8(a0)   -> data[5]              = "hard"
-//                            lhu a0,6(a0)   -> data[3] | data[4]<<8, srli 6, andi 1
-//                                           -> bit 6 of that word = data[3] bit6
-//   0xd67c (ID 925 = 0x39D): lbu a1,6(a0)   -> data[3]              = "hard"
-//                            lhu a0,4(a0)   -> data[1] | data[2]<<8, srli 9, andi 1
-//                                           -> bit 9 of that word = data[2] bit1
-// (the `lhu` pairs are little-endian, so the low byte of each is the first one
-// named - that is why 0x145's brake bit lands in data[3] and not in data[4])
-//
-// Both pairs sit inside the DLCs this car actually sends (8 bytes for 0x145,
-// 5 bytes for 0x39D), so nothing has to be invented for absent bytes. An
-// earlier revision of this block added three to every index by treating the
-// pointer as if it were the payload start; that read bytes the frames do not
-// carry and could never have fired.
-//
-// TODO(verify): the DBC's own brake bit for 0x145 is ESP_brakeLamp at byte2 bit5,
-// which is not either of the bits above. The reference is followed here because
-// the operator asked for byte-for-byte fidelity; a bench capture with the pedal
-// pressed would settle which reading the body controller actually reacts to.
-static constexpr uint8_t LIGHTING_145_BRAKE_BYTE = 3u;    // data[3] bit6
-static constexpr uint8_t LIGHTING_145_BRAKE_SHIFT = 6u;
-static constexpr uint8_t LIGHTING_145_HARD_BYTE = 5u;     // data[5] >= 38
-static constexpr uint8_t LIGHTING_145_HARD_MIN = 38u;
-static constexpr uint8_t LIGHTING_39D_BRAKE_BYTE = 2u;    // data[2] bit1
-static constexpr uint8_t LIGHTING_39D_BRAKE_SHIFT = 1u;
-static constexpr uint8_t LIGHTING_39D_HARD_BYTE = 3u;     // data[3] >= 81
-static constexpr uint8_t LIGHTING_39D_HARD_MIN = 81u;
-static constexpr uint8_t LIGHTING_BRAKE_STATE_MASK = 0x01u;
-
-// The three positions of the operator's picker stored in cfg[5] bits0..1.
-// These are the reference firmware's own numbering (0 = 关闭, 1 = 轻踩刹车,
-// 2 = 深踩刹车) and are also what the dynamic-brake state machine compares
-// against, so they must exist before it.
-static constexpr uint8_t LIGHTING_DYN_MODE_OFF = 0u;
-static constexpr uint8_t LIGHTING_DYN_MODE_LIGHT = 1u;
-static constexpr uint8_t LIGHTING_DYN_MODE_HARD = 2u;
-
-struct LightingBrakeSignalPure {
-  bool brake;  // the brake is pressed
-  bool hard;   // the press counts as "hard"
-};
-
-static inline LightingBrakeSignalPure lightingDecodeBrake145Pure(const uint8_t data[8],
-                                                                 uint8_t dlc) {
-  uint8_t padded[8] = {};
-  const uint8_t n = dlc > 8u ? 8u : dlc;
-  if (data != nullptr && n != 0u) memcpy(padded, data, n);
-  LightingBrakeSignalPure out = {};
-  out.brake = (uint8_t)((padded[LIGHTING_145_BRAKE_BYTE] >> LIGHTING_145_BRAKE_SHIFT) &
-                        LIGHTING_BRAKE_STATE_MASK) != 0u;
-  out.hard = padded[LIGHTING_145_HARD_BYTE] >= LIGHTING_145_HARD_MIN;
-  return out;
-}
-
-static inline LightingBrakeSignalPure lightingDecodeBrake39DPure(const uint8_t data[8],
-                                                                 uint8_t dlc) {
-  uint8_t padded[8] = {};
-  const uint8_t n = dlc > 8u ? 8u : dlc;
-  if (data != nullptr && n != 0u) memcpy(padded, data, n);
-  LightingBrakeSignalPure out = {};
-  out.brake = (uint8_t)((padded[LIGHTING_39D_BRAKE_BYTE] >> LIGHTING_39D_BRAKE_SHIFT) &
-                        LIGHTING_BRAKE_STATE_MASK) != 0u;
-  out.hard = padded[LIGHTING_39D_HARD_BYTE] >= LIGHTING_39D_HARD_MIN;
-  return out;
-}
-
-// The two chassis brake frames are latched separately and merged here. They used
-// to be written into one struct, so whichever frame arrived last replaced the
-// other one wholesale: 0x145 never sets its "hard" byte on this car (measured:
-// d5 is 0x00 in every captured brake frame), so every 0x145 frame erased the
-// hard flag that 0x39D had just raised, and the hard-press level could never
-// fire.
-static inline LightingBrakeSignalPure lightingMergeBrakePure(
-    const LightingBrakeSignalPure &a, const LightingBrakeSignalPure &b) {
-  LightingBrakeSignalPure out = {};
-  out.brake = a.brake || b.brake;
-  out.hard = a.hard || b.hard;
-  return out;
-}
-
-static constexpr uint8_t LIGHTING_DYN_GEAR_DRIVE = 4u;   // vehicle state 4
-static constexpr int32_t LIGHTING_DYN_SPEED_GATE_KPH_X100 = 800;  // > 8.00 kph
-
-static constexpr int8_t LIGHTING_DYN_ACT_NONE = -1;
-static constexpr int8_t LIGHTING_DYN_ACT_RELEASE = 0;
-static constexpr int8_t LIGHTING_DYN_ACT_RAISE = 1;
-
-// gp+268 / gp+265 / gp+317 of the reference, in the same order.
-struct LightingDynHighPure {
-  uint8_t prevBrakeState;  // 0/1: last brake state seen, so only changes act
-  bool lit;                // gp+265: a brake press has been latched
-  uint8_t lampLevel;       // gp+317: 0 off / 1 lit / 2 fading (release in flight)
-  bool requested;          // what our last write put into d2 bit6
-};
-
-static inline void lightingDynHighResetPure(LightingDynHighPure &s) {
-  s = LightingDynHighPure{};
-}
-
-static inline bool lightingDynHighEnabledPure(uint8_t mode) {
-  return mode == LIGHTING_DYN_MODE_LIGHT || mode == LIGHTING_DYN_MODE_HARD;
-}
-
-// The two lamp gates. They apply to lighting the lamp only - `0xfdd8` is the
-// only place that checks them, and its release path checks nothing.
-static inline bool lightingDynHighGatePure(uint8_t vehicleStateRaw, int32_t speedKphX100) {
-  return vehicleStateRaw == LIGHTING_DYN_GEAR_DRIVE &&
-         speedKphX100 > LIGHTING_DYN_SPEED_GATE_KPH_X100;
-}
-
-// `0xfdd8(level)`: level != 0 lights the lamp (if the gates allow), level == 0
-// hands it over to the fade. Returns the action this tick owes.
-static inline int8_t lightingDynHighSetLampPure(LightingDynHighPure &s, bool on,
-                                                uint8_t vehicleStateRaw,
-                                                int32_t speedKphX100) {
-  if (on) {
-    if (!lightingDynHighGatePure(vehicleStateRaw, speedKphX100)) {
-      return LIGHTING_DYN_ACT_NONE;  // 0xfdd8 returns before touching gp+317
-    }
-    if (s.lampLevel == 1u) return LIGHTING_DYN_ACT_NONE;
-    s.lampLevel = 1u;
-    s.requested = true;
-    return LIGHTING_DYN_ACT_RAISE;
-  }
-  // 0xfdd8(0): gp+317 goes 1 -> 2 and the very next composer pass sees the 2,
-  // clears the bit and drops gp+317 back to 0. One release frame carries the
-  // whole transition, so the ledger has to close here - leaving `requested`
-  // true would keep d2 bit6 asserted and the lamp stays lit forever.
-  const bool owed = s.requested || s.lampLevel != 0u;
-  s.lampLevel = 0u;
-  s.requested = false;
-  return owed ? LIGHTING_DYN_ACT_RELEASE : LIGHTING_DYN_ACT_NONE;
-}
-
-// One received brake frame (or one tick). `brake` / `hard` come straight out of
-// lightingDecodeBrake145Pure / ...39DPure. Returns RAISE / RELEASE when d2 bit6
-// has to be written this tick, NONE otherwise.
-//
-static inline int8_t lightingDynHighStepPure(LightingDynHighPure &s, uint8_t mode,
-                                             bool brake, bool hard,
-                                             uint8_t vehicleStateRaw,
-                                             int32_t speedKphX100) {
-  if (!lightingDynHighEnabledPure(mode)) {
-    const bool release = s.requested || s.lampLevel != 0u;
-    s.prevBrakeState = brake ? 1u : 0u;
-    s.lit = false;
-    s.lampLevel = 0u;
-    s.requested = false;
-    return release ? LIGHTING_DYN_ACT_RELEASE : LIGHTING_DYN_ACT_NONE;
-  }
-
-  int8_t action = LIGHTING_DYN_ACT_NONE;
-  const uint8_t brakeState = brake ? 1u : 0u;
-
-  // 0xd5b6: only a CHANGE of the brake state runs the light-level path, and only
-  // when the operator picked the light level. A car that is already braking at
-  // power-up therefore stays dark until the pedal is worked again - that is the
-  // reference's own behaviour, reproduced on purpose.
-  if (brakeState != s.prevBrakeState) {
-    s.prevBrakeState = brakeState;
-    if (mode == LIGHTING_DYN_MODE_LIGHT) {
-      const int8_t a = lightingDynHighSetLampPure(s, brake, vehicleStateRaw,
-                                                  speedKphX100);
-      if (a != LIGHTING_DYN_ACT_NONE) action = a;
-    }
-  }
-
-  // 0xd5e2: "not lit + brake pressed + hard flag" latches the press, and the hard
-  // level lights the lamp from there. Evaluated on every frame, not only on edges.
-  if (!s.lit) {
-    if (brake && hard) {
-      s.lit = true;
-      if (mode == LIGHTING_DYN_MODE_HARD) {
-        const int8_t a = lightingDynHighSetLampPure(s, true, vehicleStateRaw,
-                                                    speedKphX100);
-        if (a != LIGHTING_DYN_ACT_NONE) action = a;
-      }
-    }
-  } else if (!brake) {
-    // 0xd63a: the pedal came back up.
-    s.lit = false;
-    if (mode == LIGHTING_DYN_MODE_HARD) {
-      const int8_t a = lightingDynHighSetLampPure(s, false, vehicleStateRaw,
-                                                  speedKphX100);
-      if (a != LIGHTING_DYN_ACT_NONE) action = a;
-    }
-  }
-
-  // 0xd618-0xd634: while the lamp is lit and the car has come down to <= 8 km/h,
-  // let go. Only level 1 is touched - a fade in flight must not be restarted.
-  if (s.lampLevel == 1u && speedKphX100 <= LIGHTING_DYN_SPEED_GATE_KPH_X100) {
-    const int8_t a = lightingDynHighSetLampPure(s, false, vehicleStateRaw,
-                                                speedKphX100);
-    if (a != LIGHTING_DYN_ACT_NONE) action = a;
-  }
-
-  return action;
-}
+// Dynamic brake detection is implemented in lighting_brake_state_pure.h.
 
 // ---------------------------------------------------------------------------
 // AP forced high beam - the reference firmware's "manual high beam", renamed.

@@ -8,7 +8,6 @@ enum class LightingPedalState : uint8_t { Unknown, Released, Applied, Fault };
 struct LightingBrakeSample {
   LightingPedalState pedal=LightingPedalState::Unknown;
   bool valid=false, oemLamp=false;
-  int32_t rodMicrometers=0;
   uint32_t ms=0;
   uint8_t counter=0, data[8]={};
 };
@@ -39,13 +38,10 @@ static inline void lightingBrakeObserveIbst(LightingBrakeSample &s,const uint8_t
   if(!d||n!=5){s={};return;}
   s={};s.ms=now;memcpy(s.data,d,5);
   s.pedal=lightingPedalEnum(d[2]&3u);
-  const uint16_t raw=((uint32_t(d[4])<<16|uint32_t(d[3])<<8|d[2])>>5)&0xfffu;
-  // 0.015625 mm per unit, -5 mm offset. Diagnostic until calibrated.
-  s.rodMicrometers=(int32_t(raw)*125+4)/8-5000;
   s.valid=s.pedal==LightingPedalState::Applied||s.pedal==LightingPedalState::Released;
 }
 struct LightingBrakeDecision {
-  bool valid=false, pressed=false, requested=false, deepCalibrated=false;
+  bool valid=false, pressed=false, requested=false;
 };
 static inline LightingBrakeDecision lightingBrakeDecisionPure(const LightingBrakeSample &esp,
     const LightingBrakeSample &ibst,uint32_t now,uint8_t mode,bool contextFresh,
@@ -57,8 +53,7 @@ static inline LightingBrakeDecision lightingBrakeDecisionPure(const LightingBrak
     distance<=150u&&esp.pedal==ibst.pedal;
   out.pressed=out.valid&&esp.pedal==LightingPedalState::Applied;
   // Only add a request to a verified existing OEM brake lamp indication.
-  // Deep mode remains unavailable until a vehicle-profile physical threshold
-  // is established. Do not substitute an arbitrary raw-byte threshold.
+  // Only the light-press mode is supported.
   out.requested=mode==1u&&contextFresh&&gear==4u&&speedX100>800&&out.pressed&&esp.oemLamp;
   return out;
 }

@@ -116,7 +116,7 @@ int main(){
  now+=20;body();fresh();gear118Raw=2;pedal(true,false);lightingService();assert(!lightingState.brakeDecision.requested&&(sent.back().data[2]&0x40)==0);
  now+=20;body();fresh();gear118Raw=4;pedal(true,false);lightingService();assert(lightingState.brakeDecision.requested);
  now+=301;fresh();body();lightingService();assert(!lightingState.brakeDecision.requested&&(sent.back().data[2]&0x40)==0);
- reset();lightingSettingsSave(false,2);body();pedal(true,true);lightingService();assert(sent.empty());
+ reset();assert(!lightingSettingsSave(false,2));body();pedal(true,true);lightingService();assert(sent.empty());
  n=sent.size();passive=true;now+=20;lightingService();assert(sent.size()==n);passive=false;ready=false;lightingService();assert(sent.size()==n);ready=true;
  canTxBarrierState.epoch++;lightingService();assert(sent.size()==n&&!lightingState.body.valid);
  reset();lightingSettingsSave(true,0);body();beamFeedback();stalk(0);stalk(2);txSuccess=false;lightingService();
@@ -125,7 +125,7 @@ int main(){
  reset();uint8_t bad[8]={};lightingObserve(0,0x249,3,bad,3,now);lightingObserve(0,0x249,4,bad,3,now);lightingObserve(0,0x3e9,8,bad,3,now);assert(!lightingState.stalk.valid&&!lightingState.body.valid);
  lightingSettingsSave(true,0);testVehicleProfile=VEHICLE_MODEL_3_HIGHLAND;activeTurnSignalVariant=2;stalk(2);body();lightingService();assert(!lightingState.run.running&&sent.empty());activeTurnSignalVariant=1;
  // Persistent settings, failed saves and strict API validation.
- assert(lightingSettingsSave(true,2));lightingPermission=false;lightingBrakeMode=0;lightingSettingsLoad();assert(lightingPermission&&lightingBrakeMode==2);
+ assert(lightingSettingsSave(true,1));lightingPermission=false;lightingBrakeMode=0;lightingSettingsLoad();assert(lightingPermission&&lightingBrakeMode==1);
  writeOk=false;assert(!lightingSettingsSave(false,0)&&!lightingPermission&&lightingBrakeMode==0);writeOk=true;
  server.args={{"dynamicBrakeMode","junk"}};httpFfLightingUpdate();assert(server.status==400);
  server.args={{"apForcedHighBeam","0"}};httpFfLightingUpdate();assert(server.status==200&&!lightingPermission);
@@ -195,8 +195,8 @@ int main(){
  server.args={{"apForcedHighBeam","1"}};httpFfLightingUpdate();assert(server.status==409);
  server.args={{"apForcedHighBeam","0"}};httpFfLightingUpdate();assert(server.status==200&&!lightingPermission);
  // Persist both permissions without restoring any run or gesture state.
- reset();assert(lightingSettingsSave(true,2,true,true));lightingPermission=lightingHighStrobePermission=lightingRearFogPermission=false;lightingBrakeMode=0;lightingSettingsLoad();
- assert(lightingPermission&&lightingBrakeMode==2&&lightingHighStrobePermission&&lightingRearFogPermission&&!lightingState.strobe.high.armed);
+ reset();assert(lightingSettingsSave(true,1,true,true));lightingPermission=lightingHighStrobePermission=lightingRearFogPermission=false;lightingBrakeMode=0;lightingSettingsLoad();
+ assert(lightingPermission&&lightingBrakeMode==1&&lightingHighStrobePermission&&lightingRearFogPermission&&!lightingState.strobe.high.armed);
  server.args={{"rearFogStrobe","bad"}};httpFfLightingUpdate();assert(server.status==400);
  server.args={{"rearFogStrobe","0"}};httpFfLightingUpdate();assert(server.status==200&&!lightingRearFogPermission&&lightingHighStrobePermission);
  activeTurnSignalVariant=2;server.args={{"highBeamStrobe","1"}};httpFfLightingUpdate();assert(server.status==200);
@@ -220,7 +220,21 @@ int main(){
    assert(lightingPermission==(mode<=2&&(v&1)));
    assert(lightingHighStrobePermission==(lite&&mode<=2&&(v&8)));
    assert(lightingRearFogPermission==(lite&&mode<=2&&(v&16)));
-   assert(lightingBrakeMode==(mode<=2?mode:0));
+   assert(lightingBrakeMode==(mode==1?1:0));
+ }
+
+ // Retired deep-press mode: load old v7 and v1 records as OFF, retain
+ // other settings; never accept mode 2 in a new save or API request.
+ for(uint8_t version:{1,7}){
+   reset();LightingConfig old;old.version=version;old.brakeMode=2;old.permission=1;old.high=1;old.fog=1;
+   const size_t size=version==1?18:sizeof(old);
+   assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&old),size));
+   lightingSettingsLoad();assert(lightingConfigOk&&lightingBrakeMode==0&&lightingPermission&&lightingHighStrobePermission&&lightingRearFogPermission);
+   const auto before=blobs;
+   server.args={{"dynamicBrakeMode","2"},{"rearFogStrobe","0"}};httpFfLightingUpdate();
+   assert(server.status==400&&blobs==before&&lightingRearFogPermission);
+   httpFfLightingStats();assert(server.status==200);
+   assert(lightingSettingsSave(true,1,true,true));lightingSettingsLoad();assert(lightingBrakeMode==1);
  }
 
  // Canonical v1 migration keeps existing settings; all new permissions OFF.

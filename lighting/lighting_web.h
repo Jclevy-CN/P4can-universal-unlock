@@ -18,7 +18,7 @@ static void httpLightingUpdate(){
   if((server.hasArg("highBeamStrobe")&&!httpBoolArg("highBeamStrobe",highStrobe))||(server.hasArg("rearFogStrobe")&&!httpBoolArg("rearFogStrobe",rearFog))){server.send(400,"application/json","{\"error\":\"invalid-strobe-permission\"}");return;}
   if(server.hasArg("dynamicBrakeMode")){
     const String value=server.arg("dynamicBrakeMode");
-    if(value!="0"&&value!="1"&&value!="2"){server.send(400,"application/json","{\"error\":\"invalid-brake-mode\"}");return;}
+    if(value!="0"&&value!="1"){server.send(400,"application/json","{\"error\":\"invalid-brake-mode\"}");return;}
     mode=(uint8_t)value.toInt();
   }
   if(((server.hasArg("apForcedHighBeam")&&permission)||(server.hasArg("highBeamStrobe")&&highStrobe))&&activeTurnSignalVariant!=TURN_SIGNAL_STALK){server.send(409,"application/json","{\"error\":\"stalk-required\"}");return;}

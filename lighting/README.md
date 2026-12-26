@@ -236,3 +236,13 @@ frame under the existing TX barrier, with bounded door gesture ownership.
 This is not a guarantee about OEM or already-enqueued traffic, wire timing
 or physical acknowledgement. Manual fog behavior and SmartShift configuration
 are outside this change. Host tests do not substitute for vehicle acceptance.
+
+## 4.15: light-press dynamic brake only
+
+The supported dynamic brake settings are OFF (0) and light press (1). The
+old mode 2 is normalized to OFF at load without reformatting the existing
+transaction record; the next successful settings save persists the normalized
+value. New mode 2 API or configuration requests are rejected. The existing
+light-press input validation, native brake-lamp evidence, gear/speed gate,
+and release behavior are unchanged. The old hard-press decode and calibration
+placeholder are removed. Historical sections above document prior versions.

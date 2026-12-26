@@ -171,7 +171,6 @@ static String ffLightingConfigJson() {
   j += ",\"highBeamStrobe\":";  j += strobe ? "true" : "false";
   j += ",\"rearFogStrobe\":";   j += fog ? "true" : "false";
   j += ",\"dynamicBrakeMode\":"; j += String((unsigned)brakeMode);
-  j += ",\"dynamicBrakeDeepCalibrated\":false";
   j += ",\"dynamicBrakeValid\":"; j += brakeDecision.valid ? "true" : "false";
   j += ",\"dynamicBrakeRequested\":"; j += brakeDecision.requested ? "true" : "false";
   j += ",\"running\":"; j += running ? "true" : "false";
@@ -476,7 +475,7 @@ static void httpFfLightingUpdate() {
   }
   if (server.hasArg("dynamicBrakeMode")) {
     const String v = server.arg("dynamicBrakeMode");
-    if (v != "0" && v != "1" && v != "2") {
+    if (v != "0" && v != "1") {
       server.send(400, "application/json", "{\"error\":\"invalid-brake-mode\"}"); return;
     }
     mode = (uint8_t)v.toInt();
