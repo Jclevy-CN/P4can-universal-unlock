@@ -1,0 +1,54 @@
+name: FSD Lite REV3 bench build
+on:
+  push:
+    branches:
+      - build/fsd-lite-f3518d5-rev3
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    env:
+      FQBN: esp32:esp32:esp32p4:ChipVariant=postv3,FlashSize=32M,PartitionScheme=app3M_fat9M_16MB,PSRAM=enabled,USBMode=hwcdc,CDCOnBoot=cdc,FlashMode=qio
+      SOURCE_SHA: f3518d59784e0eb0a571c63dac66e00e1e9bbd5a
+    steps:
+      - uses: actions/checkout@v4
+      - uses: arduino/setup-arduino-cli@v2
+        with:
+          version: "1.2.2"
+      - name: Verify firmware sources and dashboard
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tests/test_fsd_lite.py
+          node tests/test_fsd_home_status.cjs
+          python3 tests/test_door_hazard_host.py
+      - name: Install pinned Arduino ESP32 board platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          arduino-cli core update-index --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core install esp32:esp32@3.3.12 --additional-urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core list
+      - name: Compile and package REV3 test artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/p4-firmware" "$RUNNER_TEMP/p4-artifacts"
+          sketch="$(python3 tools/prepare_dashboard_build.py --project "$PWD" --destination "$RUNNER_TEMP/p4-work" --output-root "$RUNNER_TEMP/p4-unused-output")"
+          arduino-cli compile --fqbn "$FQBN" --build-path "$RUNNER_TEMP/p4-build" --output-dir "$RUNNER_TEMP/p4-firmware" "$sketch" 2>&1 | tee "$RUNNER_TEMP/p4-artifacts/compile.log"
+          name="$(basename "$sketch").ino"
+          test -s "$RUNNER_TEMP/p4-firmware/$name.bin"
+          test -s "$RUNNER_TEMP/p4-firmware/$name.merged.bin"
+          cp "$RUNNER_TEMP/p4-firmware/$name.bin" "$RUNNER_TEMP/p4-artifacts/P4-CAN-FSD-Lite-f3518d5-REV3-BENCH-OTA.bin"
+          cp "$RUNNER_TEMP/p4-firmware/$name.merged.bin" "$RUNNER_TEMP/p4-artifacts/P4-CAN-FSD-Lite-f3518d5-REV3-BENCH-FULLFLASH.merged.bin"
+          cd "$RUNNER_TEMP/p4-artifacts"
+          printf '%s\n' "Source: $SOURCE_SHA" "Build workflow commit: $GITHUB_SHA" "Arduino ESP32: 3.3.12" "Board: $FQBN" "Bench testing only; no live vehicle validation." > build-info.txt
+          sha256sum ./*.bin > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: P4-CAN-FSD-Lite-f3518d5-REV3-BENCH
+          path: ${{ runner.temp }}/p4-artifacts/
+          if-no-files-found: error
+          retention-days: 1
