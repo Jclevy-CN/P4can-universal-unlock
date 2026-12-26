@@ -61,19 +61,36 @@ static inline void lightingApButtonTick(LightingApButtonPure &s,bool authorized,
 // requires a new released -> pressed sequence. No persisted running state.
 struct LightingApButtonCoursePure {
   bool idleSeen=false, held=false, running=false;
-  uint32_t sampleMs=0, startedMs=0;
+  bool outputSeen=false, relinquished=false;
+  uint32_t sampleMs=0, startedMs=0, elapsedTickMs=0;
+  uint64_t elapsedMs=0;
 };
-static constexpr uint32_t LIGHTING_AP_COURSE_RUN_MS=5000u;
 static inline bool lightingApButtonCourseActive(const LightingApButtonCoursePure &s,
                                                  bool eligible,uint32_t now){
   return eligible && s.running &&
-    lightingApButtonAge(now,s.sampleMs,LIGHTING_AP_BUTTON_FRESH_MS) &&
-    uint32_t(now-s.startedMs)<LIGHTING_AP_COURSE_RUN_MS;
+    lightingApButtonAge(now,s.sampleMs,LIGHTING_AP_BUTTON_FRESH_MS);
 }
 static inline void lightingApButtonCourseTick(LightingApButtonCoursePure &s,
                                                bool eligible,uint32_t now){
-  if(!eligible||!lightingApButtonAge(now,s.sampleMs,LIGHTING_AP_BUTTON_FRESH_MS)||
-     (s.running&&uint32_t(now-s.startedMs)>=LIGHTING_AP_COURSE_RUN_MS))s={};
+  if(!eligible||!lightingApButtonAge(now,s.sampleMs,LIGHTING_AP_BUTTON_FRESH_MS)){
+    s={};return;
+  }
+  if(s.running){
+    s.elapsedMs+=uint32_t(now-s.elapsedTickMs);
+    s.elapsedTickMs=now;
+  }
+}
+// Request intent may be observed for hours. Do not maintain a transmit
+// override against a native dip, nor re-engage output after one without
+// a fresh physical gesture. OEM confirmation is distinct from intent.
+static inline bool lightingApButtonCourseOutputAllowed(const LightingApButtonCoursePure &s,
+                                                        bool eligible,bool oemAllows,uint32_t now){
+  return lightingApButtonCourseActive(s,eligible,now)&&oemAllows&&!s.relinquished;
+}
+static inline void lightingApButtonCourseFeedback(LightingApButtonCoursePure &s,bool oemAllows){
+  if(!s.running)return;
+  if(oemAllows&&!s.relinquished)s.outputSeen=true;
+  else if(s.outputSeen&&!oemAllows)s.relinquished=true;
 }
 static inline void lightingApButtonCourseObserve(LightingApButtonCoursePure &s,
                                                   bool eligible,bool pressed,uint32_t now){
@@ -86,6 +103,10 @@ static inline void lightingApButtonCourseObserve(LightingApButtonCoursePure &s,
     s.idleSeen=false;
     s.running=!s.running;
     s.startedMs=s.running?now:0u;
+    s.elapsedTickMs=now;
+    s.elapsedMs=0;
+    s.outputSeen=false;
+    s.relinquished=false;
   }
   if(!pressed)s.idleSeen=true;
 }

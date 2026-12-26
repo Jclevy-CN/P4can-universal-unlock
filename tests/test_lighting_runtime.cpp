@@ -175,10 +175,10 @@ int main(){
  auto button=[&](bool down){uint8_t d[8]={1,0,0,0,0,uint8_t(down?0x80:0),0,0};lightingObserve(P4_BODY,0x3c2,8,d,3,now);};
  auto latched=[&](){uint8_t d[8]={0,0,0,0x20,0x20,0,0,0};lightingObserve(P4_BODY,0x3f5,8,d,3,now);};
 #if defined(P4_LIGHTING_CLOSED_COURSE) && P4_LIGHTING_CLOSED_COURSE == 1
- // Course build: real press toggles a bounded BODY request, never replays a
+ // Course build: real press toggles an observation with OEM-gated BODY requests, never replays a
  // physical button frame. Valid feedback and fresh AP/template are required.
  auto report=[&](uint8_t lamp){uint8_t d[8]={lamp};lightingObserve(P4_BODY,0x3f6,8,d,3,now);};
- auto samples=[&](){fresh();body();latched();report(0);};
+ auto samples=[&](){fresh();body();latched();report(0x50);};
  samples();button(true);lightingService();assert(!lightingState.apButtonCourse.running&&sent.empty());
  now+=100;samples();button(false);lightingService();
  now+=100;samples();button(true);lightingService();
@@ -189,7 +189,7 @@ int main(){
  now+=100;samples();button(false);lightingService();
  now+=100;samples();button(true);n=sent.size();lightingService();
  assert(!lightingState.apButtonCourse.running&&sent.size()==n);
- // A new edge is required after cancellation, failure, staleness or timeout.
+ // A new edge is required after cancellation, failure or staleness.
  now+=100;samples();button(false);lightingService();
  now+=100;samples();button(true);lightingService();assert(lightingState.apButtonCourse.running);
  now+=100;samples();report(0x80);n=sent.size();lightingService();
@@ -198,15 +198,27 @@ int main(){
  now+=100;samples();button(false);lightingService();
  now+=100;samples();button(true);lightingService();assert(lightingState.apButtonCourse.running);
  const uint32_t courseStart=now;
- while(now-courseStart<5000u){now+=100;samples();button(false);lightingService();}
- assert(!lightingState.apButtonCourse.running);
- n=sent.size();now+=100;samples();button(false);lightingService();assert(sent.size()==n);
+ while(now-courseStart<3600000u){now+=100;samples();button(false);lightingService();}
+ assert(lightingState.apButtonCourse.running&&lightingState.apButtonCourse.elapsedMs==3600000u);
+ assert(ffLightingConfigJson().find("\"apCourseRunSec\":3600")!=std::string::npos);
+ // A native dip keeps observation running but stops all new BODY writes.
+ n=sent.size();now+=100;samples();report(0);button(false);lightingService();
+ assert(lightingState.apButtonCourse.running&&lightingState.apButtonCourse.relinquished&&sent.size()==n);
+ now+=100;samples();button(false);lightingService();assert(sent.size()==n);
+ now+=100;samples();button(true);lightingService();assert(!lightingState.apButtonCourse.running);
+ now+=100;samples();button(false);lightingService();
  now+=100;samples();button(true);txSuccess=false;lightingService();
  assert(!lightingState.apButtonCourse.running);txSuccess=true;
  now+=100;samples();button(false);lightingService();
  now+=100;samples();button(true);lightingService();assert(lightingState.apButtonCourse.running);
  now+=201;fresh();latched();report(0);button(false);n=sent.size();lightingService();
  assert(!lightingState.apButtonCourse.running&&sent.size()==n);
+ // A dark native state still permits watching the explicit user session,
+ // but not writing a request against the OEM decision.
+ now+=100;samples();report(0);button(false);lightingService();
+ now+=100;samples();report(0);button(true);n=sent.size();lightingService();
+ assert(lightingState.apButtonCourse.running&&sent.size()==n);
+ assert(ffLightingConfigJson().find("\"apCourseOutputAllowed\":false")!=std::string::npos);
  for(const auto &f:sent)assert(f.can_id==0x3e9);
  reset();testVehicleProfile=VEHICLE_MODEL_3_HIGHLAND;assert(lightingSettingsSave(true,0,true,false));assert(lightingHighTriggerSave(1));
  samples();button(false);now+=100;samples();button(true);lightingService();

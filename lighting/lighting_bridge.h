@@ -91,6 +91,11 @@ static String ffLightingConfigJson() {
   const bool courseRunning=lightingCourseOutput&&configOk&&ap&&apGateNow&&courseApNow&&
     apInput==HIGH_BEAM_INPUT_BUTTON&&lightingCourseInputsReady(lightingState,statusNow)&&
     lightingApButtonCourseActive(lightingState.apButtonCourse,true,statusNow);
+  const bool courseOutputAllowed=courseRunning&&lightingApButtonCourseOutputAllowed(
+    lightingState.apButtonCourse,true,lightingCourseOemAllows(lightingState,statusNow),statusNow);
+  const bool courseRelinquished=courseRunning&&lightingState.apButtonCourse.relinquished;
+  const uint64_t courseElapsed=courseRunning?lightingState.apButtonCourse.elapsedMs/1000u:0u;
+  const uint32_t courseRunSec=courseElapsed>0xffffffffu?0xffffffffu:uint32_t(courseElapsed);
   const bool running = nativeConfirmed || courseRunning || (configOk&&ap&&apGateNow&&apInput==HIGH_BEAM_INPUT_STALK&&lightingState.run.running);
   const bool strobeRunning = lightingState.strobe.high.armed;
   const bool fogRunning = lightingState.strobe.fogEdges != 0u;
@@ -175,6 +180,9 @@ static String ffLightingConfigJson() {
   j += ",\"apNativeConfirmed\":"; j += nativeConfirmed ? "true" : "false";
   j += ",\"apCourseTestBuild\":"; j += lightingCourseOutput ? "true" : "false";
   j += ",\"apCourseTestActive\":"; j += courseRunning ? "true" : "false";
+  j += ",\"apCourseOutputAllowed\":"; j += courseOutputAllowed ? "true" : "false";
+  j += ",\"apCourseRelinquished\":"; j += courseRelinquished ? "true" : "false";
+  j += ",\"apCourseRunSec\":"; j += String((unsigned long)courseRunSec);
   // 远光爆闪是否可用：手势与车型无关，三档全车可用。
   // 面板不用 stalkSupported 判灰，否则 Highland/Juniper 的爆闪开关会被永久置灰。
   j += ",\"highStrobeSupported\":"; j += lightingHighStrobeSupported() ? "true" : "false";

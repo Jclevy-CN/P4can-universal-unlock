@@ -1283,7 +1283,7 @@ function renderLighting(s){
   const ap=$("lightingAp"), hs=$("lightingHighStrobe"), rf=$("lightingRearFog"), br=$("lightingBrake");
   if(ap){ap.checked=!!s?.apForcedHighBeam;ap.disabled=busy||!ready||(!s.apHighBeamSupported&&!ap.checked);}
   const apTitle=$('lightingApTitle');if(apTitle)apTitle.textContent=s?.apHighBeamInput==='button'?(s.apCourseTestBuild?'辅助驾驶远光灯（封闭道路测试）':'辅助驾驶远光灯（原车联动）'):'辅助驾驶远光灯';
-  const apHint=$('lightingApInputHint');if(apHint)apHint.textContent=s?.apHighBeamInput==='button'?(s.apCourseTestBuild?'封闭道路测试：短按启动，再按取消；单次请求最多 5 秒，数据异常自动退出。不模拟方向盘按键。':'方向盘原车长按常亮，反馈确认后显示运行；AP 内远光按键优先交给原车，不强制补发。'):s?.apHighBeamInput==='stalk'?'辅助驾驶时前推拨杆切换远光灯。':'当前车型远光输入未确认。';
+  const apHint=$('lightingApInputHint');if(apHint)apHint.textContent=s?.apHighBeamInput==='button'?(s.apCourseTestBuild?'封闭道路测试：短按启动，再按取消；持续记录运行状态。原车确认才写入，主动降光后停止写入，数据异常自动退出。':'方向盘原车长按常亮，反馈确认后显示运行；AP 内远光按键优先交给原车，不强制补发。'):s?.apHighBeamInput==='stalk'?'辅助驾驶时前推拨杆切换远光灯。':'当前车型远光输入未确认。';
   if(hs){hs.checked=!!s?.highBeamStrobe;hs.disabled=busy||!highReady;}
   if(rf){rf.checked=!!s?.rearFogStrobe;rf.disabled=busy||!ready;}
   if(br){br.value=String(s?.dynamicBrakeMode??0);br.disabled=busy||!ready;}
@@ -1333,7 +1333,7 @@ function renderLighting(s){
   const parts=[];
   if(s.configOk===false)parts.push('配置存储异常，自动控制已停止，请重新保存或重置');
   if(s.strobeRunning)parts.push('爆闪中（再次按下停止）');
-  if(s.apRunning)parts.push(s.apCourseTestActive?'封闭道路远光请求中（非灯态确认）':s.apHighBeamInput==='button'?'原车远光常亮已确认':'辅助驾驶远光');
+  if(s.apRunning)parts.push(s.apCourseTestActive?((s.apCourseOutputAllowed?'远光请求中':s.apCourseRelinquished?'原车降光 · 观察中':'等待原车确认 · 观察中')+' · '+String(s.apCourseRunSec??0)+'s'):s.apHighBeamInput==='button'?'原车远光常亮已确认':'辅助驾驶远光');
   if(s.apHighBeamInput==='button'&&s.apForcedHighBeam&&s.apActive&&!s.apCourseTestActive)parts.push(s.apCourseTestBuild?'封闭道路测试待命':'远光按键由原车优先控制');
   if(s.fogRunning)parts.push(s.fogAutoRunning?'后雾灯剩余 '+(s.fogRemaining??Math.ceil((s.fogEdge??0)/2))+' 次':'后雾灯 '+(s.fogEdge??0)+'/'+((s.fogSec??6)*10));
   const trigger=['三连按','长按','三连按或长按'][Number(s.highTrig??0)]||'三连按';

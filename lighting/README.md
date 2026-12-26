@@ -191,3 +191,24 @@ The API distinguishes active test request from actual OEM-confirmed beam.
 The build flag is off by default and must not be enabled in a normal release.
 Host tests verify generated requests only, not physical lamp acceptance or
 CAN timing. No real-vehicle testing has been completed.
+
+
+## 4.13 candidate: long-running real-vehicle observation
+
+In the course variant a physical short press toggles a session with no fixed
+session duration. The session and elapsed time stay active while genuine
+button, AP, BODY template and bilateral feedback remain fresh. Safety exits
+remain unchanged. The elapsed counter accumulates monotonic 32-bit deltas in
+a 64-bit total; API exposes elapsed whole seconds.
+
+Unlike 4.12, the course writer runs only while the OEM latch and both lamp
+reports confirm high beam. Before confirmation the session is observation
+only; any subsequent native dip relinquishes writing for the remainder of
+that session. A second press cancels; a fresh press can start a new session.
+No synthetic button commands are emitted. This is **not** equivalent to
+the legacy stalk forced override when the OEM chooses low beam.
+The API reports session active, OEM-gated output allowance, relinquishment,
+elapsed seconds and existing lamp/TX metrics separately. Host regression
+exercises one hour of fresh samples and stop/recovery behavior. This does
+not establish a one-hour physical test or on-car CAN timing. The normal
+build and original Legacy stalk execution path remain unchanged.

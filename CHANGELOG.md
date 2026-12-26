@@ -495,3 +495,13 @@ Build-only correction: accept only Arduino's exact leading #line 1 directive for
   Normal build and original stalk output semantics unchanged.
 - No synthetic steering-wheel replay/top-up train; no hardware equivalence or
   acceptance claimed. Regression covers normal, bench and course variants.
+
+
+## FSD Lite.4.13 candidate — long-running steering-wheel observation
+- Remove the five-second course session cap and add elapsed time plus separate
+  request/output/feedback diagnostics.
+- Require native latch and bilateral ON reports for ongoing output; any
+  native dip relinquishes output for that session, while observation remains
+  active. No change to the original Legacy stalk path.
+- Exercise 3600 simulated seconds plus cancellation, fault, stale input and
+  native-dip stop; candidate branch triggers a separately named REV3 build.

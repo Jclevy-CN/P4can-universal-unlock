@@ -28,9 +28,22 @@ int main(){
  lightingApButtonCourseObserve(c,true,true,800);assert(c.running);
  lightingApButtonCourseTick(c,false,801);assert(!c.running&&!c.idleSeen);
  lightingApButtonCourseObserve(c,true,true,802);assert(!c.running);
- // Fresh samples cannot extend the absolute run budget.
+ // A long observation is not a permanent write override.
  lightingApButtonCourseObserve(c,true,false,900);
  lightingApButtonCourseObserve(c,true,true,1000);
- for(uint32_t t=1100;t<6000;t+=100)lightingApButtonCourseObserve(c,true,false,t);
- assert(c.running);lightingApButtonCourseTick(c,true,6000);assert(!c.running);
+ assert(!lightingApButtonCourseOutputAllowed(c,true,false,1000));
+ lightingApButtonCourseFeedback(c,true);
+ assert(lightingApButtonCourseOutputAllowed(c,true,true,1000));
+ for(uint32_t t=1100;t<=3601000;t+=100)lightingApButtonCourseObserve(c,true,false,t);
+ assert(c.running&&c.elapsedMs==3600000u);
+ lightingApButtonCourseFeedback(c,false);
+ assert(c.running&&c.relinquished&&!lightingApButtonCourseOutputAllowed(c,true,true,3601000));
+ lightingApButtonCourseObserve(c,true,true,3601100);
+ assert(!c.running);
+ // A rollover within an active observation does not alter the state.
+ c={};lightingApButtonCourseObserve(c,true,false,0xffffff00u);
+ lightingApButtonCourseObserve(c,true,true,0xffffff80u);
+ lightingApButtonCourseObserve(c,true,false,0x20u);
+ assert(c.running&&c.elapsedMs==160u);
+ lightingApButtonCourseTick(c,true,0x200u);assert(!c.running);
 }

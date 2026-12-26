@@ -133,13 +133,20 @@ static bool lightingApCourseSnapshot(uint32_t now){
   return valid&&lightingApButtonAge(now,ms,500u)&&lightingApGateActivePure(ap,valid,state,ms,now);
 }
 // Fresh real lamp reports on both sides, a fresh OEM template and an
-// actively engaged AP are required throughout a bounded test request.
+// actively engaged AP are required throughout a test observation session.
 // An explicit FAULT/SNA on either side invalidates the session immediately.
 static bool lightingCourseInputsReady(const LightingRuntime &s,uint32_t now){
   return s.body.valid&&lightingApButtonAge(now,s.body.ms,200u)&&
     lightingApButtonAge(now,s.beam5Ms,LIGHTING_3F5_FRESH_MS)&&
     lightingApButtonAge(now,s.beam6Ms,1500u)&&
     s.beam6<=LIGHTING_3F6_BEAM_ON&&s.beam6Right<=LIGHTING_3F6_BEAM_ON;
+}
+// The closed-course session may outlive a native dim; output must not.
+static bool lightingCourseOemAllows(const LightingRuntime &s,uint32_t now){
+  return lightingCourseInputsReady(s,now)&&
+    s.beam5==LIGHTING_3F5_HIGH_BEAM_LATCHED&&
+    (s.beamD4&LIGHTING_3F5_LATCHED_FUNCTION_BIT)!=0u&&
+    s.beam6==LIGHTING_3F6_BEAM_ON&&s.beam6Right==LIGHTING_3F6_BEAM_ON;
 }
 // Only experimental scoped turn/AP require the isolated bench build.
 // Blind ambient and closed-course automatic fog are independent opt-ins.
@@ -420,6 +427,8 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
       s.beam6=lightingHighBeamLeftStatusPure(data);s.beam6Right=(data[0]>>6)&3u;s.beam6Ms=ms;
       if(s.beam6>LIGHTING_3F6_BEAM_ON||s.beam6Right>LIGHTING_3F6_BEAM_ON)s.apButtonCourse={};
     }
+    if(lightingCourseOutput&&((id==0x3f5u&&dlc>=5u)||(id==0x3f6u&&dlc>=1u)))
+      lightingApButtonCourseFeedback(s.apButtonCourse,lightingCourseOemAllows(s,ms));
     // 转向灯两组灯：抓包无法证明哪个 ID 对应哪一侧，两个相位都独立喂。
     if(id==0x3e2u&&dlc>=1u)lightingAmbientPhaseObservePure(s.ambPhase2,(data[0]&0x10u)!=0u,ms);
     if(id==0x3e3u&&dlc>=1u)lightingAmbientPhaseObservePure(s.ambPhase3,(data[0]&0x10u)!=0u,ms);
@@ -702,7 +711,9 @@ static void lightingService(){
     const bool beam=lightingPermission&&ap&&input==HIGH_BEAM_INPUT_STALK&&s.run.running&&!lightingStrobeOwns249(s.strobe);
     const bool courseEligible=lightingCourseOutput&&nativeOwns&&courseAp&&lightingCourseInputsReady(s,now)&&!blinkerBusy;
     lightingApButtonCourseTick(s.apButtonCourse,courseEligible,now);
-    const bool courseBeam=lightingApButtonCourseActive(s.apButtonCourse,courseEligible,now);
+    const bool courseOemAllows=lightingCourseOemAllows(s,now);
+    lightingApButtonCourseFeedback(s.apButtonCourse,courseOemAllows);
+    const bool courseBeam=lightingApButtonCourseOutputAllowed(s.apButtonCourse,courseEligible,courseOemAllows,now);
     LightingBrakeSignalPure a={},b={};
     if(s.brakeSeen[0]&&uint32_t(now-s.brakeMs[0])<=300u)a=s.brake[0];
     if(s.brakeSeen[1]&&uint32_t(now-s.brakeMs[1])<=300u)b=s.brake[1];
@@ -790,9 +801,15 @@ static void lightingService(){
     const bool valid=transportNow&&!blinkerNow&&s.epoch==epoch&&lightingConfigOk&&lightingPermission&&
       activeProfileHighBeamInput()==HIGH_BEAM_INPUT_BUTTON&&apNow&&
       lightingCourseInputsReady(s,checkNow)&&
-      lightingApButtonCourseActive(s.apButtonCourse,true,checkNow)&&
+      lightingApButtonCourseOutputAllowed(s.apButtonCourse,true,lightingCourseOemAllows(s,checkNow),checkNow)&&
       s.body.ms==courseBodyMs&&memcmp(s.body.data,courseBodyData,8)==0;
-    if(!valid){s.apButtonCourse={};bodySend=false;}
+    if(!valid){
+      bodySend=false;
+      if(!transportNow||blinkerNow||s.epoch!=epoch||!lightingConfigOk||!lightingPermission||
+         activeProfileHighBeamInput()!=HIGH_BEAM_INPUT_BUTTON||!apNow||!lightingCourseInputsReady(s,checkNow))
+        s.apButtonCourse={};
+      else lightingApButtonCourseFeedback(s.apButtonCourse,lightingCourseOemAllows(s,checkNow));
+    }
     portEXIT_CRITICAL(&lightingSettingsMux);
   }
   if(bodySend){
