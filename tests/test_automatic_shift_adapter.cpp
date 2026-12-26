@@ -37,9 +37,9 @@ struct AutoFixture {
   Observer o;
   uint32_t now=0,tick=0;
   int gear=1,brake=0xCF,buckle=2,occupancy=2,accel=0,speed=500,wheel=0,angleValidity=1,angleStatus=0;
-  int left=0x22,right=0x22,trunk=2,aux=0,skip=-1;
-  bool lamp=false;
-  uint16_t front[6]={200,500,500,500,500,500},rear[6]={50,500,500,500,500,500};
+  int left=0x22,right=0x22,trunk=2,aux=1,skip=-1;
+  bool lamp=false, lampSeen=false;
+  uint16_t front[6]={500,500,200,500,500,500},rear[6]={500,500,50,500,500,500};
   void emit(uint8_t bus,uint16_t id,uint8_t *d,uint8_t dlc=8,bool ext=false,bool remote=false) {
     const int s=signalIndex(id),cp=checksumPosition(s);
     if(cp>=0&&dlc==8) d[cp]=checksum(id,d,cp);
@@ -62,19 +62,45 @@ struct AutoFixture {
     } else if(counterValue(s,d)>=0)d[1]=(d[1]&0xf0)|(tick&15);
     emit(bus,kSignalIds[s],d);
   }
-  void step(){for(int s=0;s<SignalCount;++s)frame(s);++tick;now+=40;}
+  void step(){for(int s=0;s<SignalCount;++s)frame(s);
+    if(lampSeen){uint8_t lampData[8]={uint8_t(lamp?1:0)};clockMs=now;gearHintDisplayObserveRaw(0,0x3e2,8,false,false,lampData);}
+    ++tick;now+=40;}
   void run(unsigned count=50){for(unsigned i=0;i<count;++i)step();}
   Result result(bool confirm=false,uint8_t source=0){Config c;c.requireSteering=confirm;return o.result(source,now,true,c);}
 };
 
 void tick(AutoFixture &f){f.step();clockMs=f.now;uint8_t t[3]={gearshift::v12Checksum(0,f.tick&15),uint8_t(f.tick&15),1};gearHintDisplayObserveRaw(0,0x229,3,false,false,t);gearShiftServiceTick();}
 int main(){
- gearShiftConfigLoad();assert(!gearShiftConfig.enabled);gearshift::Config cfg;cfg.enabled=true;cfg.protocol=gearshift::Protocol::V12;cfg.speedBus=0;assert(gearShiftConfigSave(cfg));
- gearShiftConfig={};gearShiftConfigLoad();assert(!gearShiftConfig.enabled&&gearShiftConfig.speedBus==0);
+ gearShiftConfigLoad();assert(!gearShiftConfig.enabled);gearshift::Config cfg;cfg.enabled=true;cfg.protocol=gearshift::Protocol::V12;cfg.speedBus=1;assert(gearShiftConfigSave(cfg));
+ gearShiftConfig={};gearShiftConfigLoad();assert(!gearShiftConfig.enabled&&gearShiftConfig.speedBus==1);
  assert(gearShiftConfigSave(cfg));
+ for(int profile:{3,2,1}){
+   activeVehicleProfile=profile;
+   for(uint8_t port=0;port<3;++port){
+     auto probe=cfg;probe.speedBus=port;probe.protocol=gearshift::Protocol::Auto;
+     assert(gearShiftProfileAvailable(probe)==(port==gearShiftExpectedSpeedBus(activeProfileIsYl())));
+     assert(gearShiftSpeedLogicalBus(activeProfileIsYl(),port)==(port==gearShiftExpectedSpeedBus(activeProfileIsYl())?1:255));
+   }
+ }
+ activeVehicleProfile=3;
+ // Previously saved incompatible source remains visible and disabled at boot.
+ auto invalidSource=cfg;invalidSource.speedBus=2;
+ uint8_t record[gearshift::kConfigV6Size]={};
+ const size_t recordLen=gearshift::serializeConfig(invalidSource,record);
+ blob.assign(record,record+recordLen);gearShiftConfigLoad();
+ assert(gearShiftConfigReadOk&&!gearShiftConfig.enabled&&gearShiftConfig.speedBus==2);
+ server.args={{"enabled","1"}};httpGearShiftConfig();assert(server.code==409&&!gearShiftConfig.enabled);
+ server.args={{"speedBus","1"}};httpGearShiftConfig();assert(server.code==200&&!gearShiftConfig.enabled);
+ assert(gearShiftConfigSave(cfg));
+ server.args={{"speedBus","2"}};httpGearShiftConfig();assert(server.code==409&&gearShiftConfig.speedBus==1);
  AutoFixture f;f.brake=0x2f;for(int i=0;i<35;i++)tick(f);
- assert(sent==0);f.brake=0xcf;tick(f);assert(sent==1&&last.can_id==0x229&&last.can_dlc==3);assert((last.data[1]>>4)==4);
- for(int i=0;i<10;i++)tick(f);assert(sent==1);
+ assert(sent==0);f.brake=0xcf;tick(f);
+ assert(gearShiftLastSafety.driverBrake==2&&gearShiftLastSafety.speedValid);
+ assert(gearShiftParkBrakeSync.armed&&!gearShiftParkBrakeSync.fired&&gearShiftLastSafety.brakeLamp==-1);
+ assert(sent==0); // pedal alone is not independent lamp evidence
+ // Independent simulated lamp transition; original one-shot and recovery checks remain.
+ f.lampSeen=true;f.lamp=true;tick(f);assert(sent==1&&last.can_id==0x229&&last.can_dlc==3);
+ f.gear=4;for(int i=0;i<10;i++)tick(f);assert(sent==1&&gearShiftEngine.state.confirmations==1);
  cfg.enabled=false;assert(gearShiftConfigSave(cfg));cfg.enabled=true;assert(gearShiftConfigSave(cfg));for(int i=0;i<10;i++)tick(f);assert(sent==1);
  barrierHeld=true;gearShiftInvalidateInputs();barrierHeld=false;for(int i=0;i<10;i++)tick(f);assert(sent==1);
  passive=true;f.brake=0x2f;for(int i=0;i<10;i++)tick(f);f.brake=0xcf;tick(f);assert(sent==1);passive=false;
@@ -103,11 +129,11 @@ int main(){
  assert(server.code==400 && blob==originalBlob);
  server.args={{"parkRearDeltaCm","451"}};httpGearShiftConfig();assert(server.code==400 && blob==originalBlob);
  // A newer record can be edited without losing the source's uninterpreted extension.
- blob.resize(28);blob[0]=4;blob[24]=11;blob[25]=22;blob[26]=33;gearShiftConfigLoad();
+ blob.resize(28);blob[0]=4;blob[24]=11;blob[25]=22;blob[26]=33;blob[27]=0;gearShiftConfigLoad();
  assert(gearShiftConfigReadOk);
   server.args={{"parkRearDeltaCm","200"}};httpGearShiftConfig();
   assert(server.code==200 && blob.size()==35 && blob[0]==6 && blob[32]==11 && blob[33]==22 && blob[34]==33);
- f.brake=0x2f;f.lamp=true;
+ f.gear=1;f.brake=0x2f;f.lamp=true;
  for(int i=0;i<35;i++)tick(f);
  assert(gearShiftLastPrearm.source==CandidateSource::None && !gearShiftLastPrearm.ready);
  assert(gearShiftLastPrearm.radarAvailable && gearShiftLastSafety.brakeLamp==1);
@@ -116,15 +142,20 @@ int main(){
  assert(server.body.find("\"distanceRule\":\"P_REAR_CLOSER_TO_D\"")!=std::string::npos);
  f.lamp=false;tick(f);httpGearShiftLog();
  assert(server.body.find("\"brakeLamp\":1")!=std::string::npos && gearShiftLastSafety.brakeLamp==0);
- f.skip=Brake;for(int i=0;i<9;i++)tick(f);
+ f.skip=Brake;f.lampSeen=false;for(int i=0;i<26;i++)tick(f);
  assert(gearShiftLastSafety.brakeLamp==-1);
  httpGearShiftStatus();assert(server.body.find("\"brakeLampRaw\":null")!=std::string::npos);
  server.args={{"parkSteeringFallback","1"}};httpGearShiftConfig();assert(server.code==200);
- f.skip=-1;f.wheel=-250;f.brake=0x2f;for(int i=0;i<5;i++)tick(f);
- f.brake=0xcf;tick(f);tick(f);httpGearShiftStatus();
+ f.skip=-1;f.lampSeen=true;f.lamp=false;f.wheel=-250;f.brake=0x2f;for(int i=0;i<5;i++)tick(f);
+ f.brake=0xcf;tick(f);f.lamp=true;tick(f);tick(f);httpGearShiftStatus();
  assert(server.body.find("\"parkSteeringHint\":\"D\"")!=std::string::npos && !gearShiftLastDecision.valid);
  server.args={{"parkSideThresholdCm","76"}};httpGearShiftConfig();
- assert(server.code==200 && gearShiftLastPrearm.parkSteeringSample);
+ assert(server.code==200);
+ // A configuration change invalidates the held steering baseline. It must
+ // not authorize another action on the same pedal epoch.
+ tick(f);httpGearShiftStatus();assert(!gearShiftLastDecision.valid);
+ f.brake=0x2f;f.lamp=false;f.wheel=-250;for(int i=0;i<5;++i)tick(f);
+ f.brake=0xcf;tick(f);f.lamp=true;tick(f);
  f.wheel=-50;tick(f);httpGearShiftStatus();
  assert(server.body.find("\"parkSteeringHint\":\"R\"")!=std::string::npos && !gearShiftLastDecision.valid);
  assert(gearShiftLastPrearm.reason==Reason::SteeringCalibrationRequired);

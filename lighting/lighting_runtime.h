@@ -557,7 +557,7 @@ static void lightingService(){
   portENTER_CRITICAL(&blinkAMux);
   const bool blinkerBusy=activeTurn!=STALK_IDLE||blinkerTxRequestState.pendingDir!=0u;
   portEXIT_CRITICAL(&blinkAMux);
-  CanFrame out={};out.bus=P4_BODY;bool send=false,stalkSend=false;uint8_t counter=0;bool requested=false;uint8_t strobeKind=0;
+  CanFrame out={};out.bus=P4_BODY;bool send=false;uint8_t counter=0;bool requested=false;uint8_t strobeKind=0;
   // v3.36 does not carry the separate Unlock-more FFLab telemetry module;
   // keep the lighting runtime's ambient path enabled instead of referencing
   // an unavailable symbol from that optional module.
@@ -597,7 +597,7 @@ static void lightingService(){
     strobeKind=lightingStrobePrepare(s.strobe,s.stalk,now,blinkerBusy,out);
     if(strobeKind){send=true;}
     else if(train&&!lightingStrobeOwns249(s.strobe)&&!blinkerBusy&&s.stalk.valid&&uint32_t(now-s.stalk.ms)<=200u&&uint32_t(now-s.lastStalkAttempt)>=10u&&((s.stalk.data[1]>>4)&3u)==0u&&(s.stalk.data[2]&15u)==0u){
-      stalkSend=send=true;out.can_id=0x249u;out.can_dlc=4;memcpy(out.data,s.stalk.data,4);
+      send=true;out.can_id=0x249u;out.can_dlc=4;memcpy(out.data,s.stalk.data,4);
       counter=(s.stalk.counter+1u)&15u;out.data[1]=(out.data[1]&0xc0u)|0x20u|counter;
       out.data[0]=leftStalkChecksumPure(out.data,counter);s.lastStalkAttempt=now;
     }
@@ -605,9 +605,8 @@ static void lightingService(){
       bodySend=true;bodyOut.can_id=0x3e9u;bodyOut.can_dlc=8;memcpy(bodyOut.data,s.body.data,8);
       // Preserve the car's brake request and all unrelated bits. No beam write on stop.
       if(requested)lightingApplyDynamicBrakePure(bodyOut.data,true);
-      // 2026-12-07: keep AHLB override=1 + clear OffReason while forcing beam,
-      // matching P4can-universal-noreboot-plus. Clearing the override bit let
-      // AHB take the lamp back within 10 ms on lit roads (the "打架" fight).
+      // Preserve the received AHLB override and unrelated fields; this is
+      // deliberately not an additional override or OffReason modification.
       if(beam){bodyBeam=true;lightingApplyApForcedHighBeamPure(bodyOut.data,true,false);}
       bodyCounter=(s.body.counter+1u)&15u;bodyOut.data[6]=(bodyOut.data[6]&15u)|(bodyCounter<<4);
       bodyOut.data[7]=teslaAdditiveChecksumPure(0x3e9u,bodyOut.data);

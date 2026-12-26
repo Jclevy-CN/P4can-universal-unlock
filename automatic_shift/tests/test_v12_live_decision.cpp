@@ -11,7 +11,7 @@ struct Fixture {
   uint32_t now=0,tick=0;
   int gear=1,brake=0xCF,buckle=2,occupancy=2,accel=0,speed=500,wheel=0,angleValidity=1,angleStatus=0;
   int left=0x22,right=0x22,trunk=2,aux=0,skip=-1;
-  uint16_t front[6]={200,500,500,500,500,500},rear[6]={50,500,500,500,500,500};
+  uint16_t front[6]={500,500,200,500,500,500},rear[6]={500,500,50,500,500,500};
   void emit(uint8_t bus,uint16_t id,uint8_t *d,uint8_t dlc=8,bool ext=false,bool remote=false) {
     const int s=signalIndex(id),cp=checksumPosition(s);
     if(cp>=0&&dlc==8) d[cp]=checksum(id,d,cp);
@@ -90,56 +90,58 @@ int main(){
     front.near=rear.near=true;
     CHECK(parkDistanceHint(front,rear,60,180,false).reason==Reason::EqualDistance);
   }
+  {Fixture f;f.front[2]=f.rear[2]=500;f.front[0]=200;f.rear[0]=50;f.run();
+   CHECK(strcmp(f.result().rule,"P_BOTH_CLEAR_TO_D")==0);}
   {Fixture f;CHECK(f.result().reason==Reason::Missing);f.run();CHECK(f.result().candidate==Candidate::Forward);
    CHECK(strcmp(f.result().rule,"P_REAR_CLOSER_TO_D")==0);
    CHECK(f.result(true).candidate==Candidate::Forward);
    CHECK(f.o.result(0,f.now,false).candidate==Candidate::None);
    CHECK(f.result(false,1).candidate==Candidate::None);CHECK(f.result(false,3).candidate==Candidate::None);
    CHECK(f.o.result(0,f.now+300,true).reason==Reason::Stale);}
-  {Fixture f;f.front[0]=50;f.rear[0]=200;f.run();CHECK(f.result().candidate==Candidate::Reverse);}
-  {Fixture f;f.front[0]=40;f.rear[0]=40;f.run();CHECK(f.result().reason==Reason::EqualDistance);}
-  {Fixture f;f.front[0]=499;f.rear[0]=500;f.run();auto r=f.result();
+  {Fixture f;f.front[2]=50;f.rear[2]=200;f.run();CHECK(f.result().candidate==Candidate::Reverse);}
+  {Fixture f;f.front[2]=40;f.rear[2]=40;f.run();CHECK(f.result().reason==Reason::EqualDistance);}
+  {Fixture f;f.front[2]=499;f.rear[2]=500;f.run();auto r=f.result();
    CHECK(r.candidate==Candidate::Forward);CHECK(strcmp(r.rule,"P_BOTH_CLEAR_TO_D")==0);}
-  {Fixture f;f.front[0]=500;f.rear[0]=499;f.run();auto r=f.result();
+  {Fixture f;f.front[2]=500;f.rear[2]=499;f.run();auto r=f.result();
    CHECK(r.candidate==Candidate::Forward);CHECK(strcmp(r.rule,"P_BOTH_CLEAR_TO_D")==0);}
-  {Fixture f;f.front[0]=500;f.rear[0]=500;f.run();CHECK(f.result().candidate==Candidate::Forward);
+  {Fixture f;f.front[2]=500;f.rear[2]=500;f.run();CHECK(f.result().candidate==Candidate::Forward);
    const auto in=f.o.inputs(0,f.now);CHECK(in.front.noObjectCount==6&&in.front.minCm==-1);}
-  {Fixture f;f.front[0]=400;f.rear[0]=450;f.run();CHECK(f.result().candidate==Candidate::Forward);
+  {Fixture f;f.front[2]=400;f.rear[2]=450;f.run();CHECK(f.result().candidate==Candidate::Forward);
    CHECK(strcmp(f.result().rule,"P_BOTH_CLEAR_TO_D")==0);
    Config wide;wide.obstacleThresholdCm=300;auto r=f.o.result(0,f.now,true,wide);
    CHECK(r.candidate==Candidate::Forward);CHECK(strcmp(r.rule,"P_BOTH_CLEAR_TO_D")==0);}
-  {Fixture f;f.front[0]=400;f.rear[0]=450;f.run();Config narrow;narrow.obstacleThresholdCm=399;
+  {Fixture f;f.front[2]=400;f.rear[2]=450;f.run();Config narrow;narrow.obstacleThresholdCm=399;
    auto r=f.o.result(0,f.now,true,narrow);CHECK(r.candidate==Candidate::Forward);CHECK(strcmp(r.rule,"P_BOTH_CLEAR_TO_D")==0);}
-  {Fixture f;f.front[0]=1;f.rear[0]=2;f.run();CHECK(f.result().candidate==Candidate::Reverse);}
-  {Fixture f;f.front[0]=2;f.rear[0]=1;f.run();CHECK(f.result().candidate==Candidate::Forward);}
-  {Fixture f;f.front[0]=1;f.rear[0]=1;f.run();CHECK(f.result().reason==Reason::EqualDistance);}
-  {Fixture f;f.gear=4;f.front[0]=499;f.rear[0]=1;f.wheel=0;f.run();CHECK(f.result().reason==Reason::ObstacleBeyondThreshold);}
-  {Fixture f;f.gear=4;f.front[0]=500;f.rear[0]=1;f.run();CHECK(f.result().reason==Reason::NoObject);}
-  {Fixture f;f.gear=2;f.rear[0]=499;f.front[0]=1;f.run();CHECK(f.result().reason==Reason::ObstacleBeyondThreshold);}
-  {Fixture f;f.gear=2;f.rear[0]=500;f.front[0]=1;f.run();CHECK(f.result().reason==Reason::NoObject);}
-  {Fixture f;f.gear=4;f.front[0]=400;f.rear[0]=500;f.run();CHECK(f.result().candidate==Candidate::None);
+  {Fixture f;f.front[2]=1;f.rear[2]=2;f.run();CHECK(f.result().candidate==Candidate::Reverse);}
+  {Fixture f;f.front[2]=2;f.rear[2]=1;f.run();CHECK(f.result().candidate==Candidate::Forward);}
+  {Fixture f;f.front[2]=1;f.rear[2]=1;f.run();CHECK(f.result().reason==Reason::EqualDistance);}
+  {Fixture f;f.gear=4;f.front[2]=499;f.rear[2]=1;f.wheel=0;f.run();CHECK(f.result().reason==Reason::ObstacleBeyondThreshold);}
+  {Fixture f;f.gear=4;f.front[2]=500;f.rear[2]=1;f.run();CHECK(f.result().reason==Reason::NoObject);}
+  {Fixture f;f.gear=2;f.rear[2]=499;f.front[2]=1;f.run();CHECK(f.result().reason==Reason::ObstacleBeyondThreshold);}
+  {Fixture f;f.gear=2;f.rear[2]=500;f.front[2]=1;f.run();CHECK(f.result().reason==Reason::NoObject);}
+  {Fixture f;f.gear=4;f.front[2]=400;f.rear[2]=500;f.run();CHECK(f.result().candidate==Candidate::None);
    CHECK(f.result().reason==Reason::ObstacleBeyondThreshold);CHECK(strcmp(f.result().rule,"D_FRONT_BEYOND_THRESHOLD")==0);
    Config wide;wide.obstacleThresholdCm=450;CHECK(f.o.result(0,f.now,true,wide).candidate==Candidate::Reverse);
    Config narrow;narrow.obstacleThresholdCm=399;CHECK(f.o.result(0,f.now,true,narrow).candidate==Candidate::None);}
-  {Fixture f;f.gear=2;f.rear[0]=400;f.front[0]=500;f.run();CHECK(f.result().reason==Reason::ObstacleBeyondThreshold);
+  {Fixture f;f.gear=2;f.rear[2]=400;f.front[2]=500;f.run();CHECK(f.result().reason==Reason::ObstacleBeyondThreshold);
    Config wide;wide.obstacleThresholdCm=400;CHECK(f.o.result(0,f.now,true,wide).candidate==Candidate::Forward);}
-  {Fixture f;f.gear=4;f.front[0]=1;f.rear[0]=500;f.run();CHECK(f.result().candidate==Candidate::Reverse);}
-  {Fixture f;f.gear=2;f.rear[0]=1;f.front[0]=500;f.run();CHECK(f.result().candidate==Candidate::Forward);}
-  {Fixture f;f.gear=2;f.front[0]=500;f.rear[0]=500;f.run();Config c;c.steeringFallback=true;
+  {Fixture f;f.gear=4;f.front[2]=1;f.rear[2]=500;f.run();CHECK(f.result().candidate==Candidate::Reverse);}
+  {Fixture f;f.gear=2;f.rear[2]=1;f.front[2]=500;f.run();CHECK(f.result().candidate==Candidate::Forward);}
+  {Fixture f;f.gear=2;f.front[2]=500;f.rear[2]=500;f.run();Config c;c.steeringFallback=true;
    auto r=f.o.result(0,f.now,true,c);CHECK(r.candidate==Candidate::None);CHECK(r.reason==Reason::WaitWheel);
    f.wheel=-250;f.step();r=f.o.result(0,f.now,true,c);CHECK(r.reason==Reason::WaitWheel);
    f.wheel=-350;f.step();r=f.o.result(0,f.now,true,c);
    CHECK(r.candidate==Candidate::Forward);CHECK(strcmp(r.rule,"R_COUNTERSTEER_TO_D")==0);++checks;}
-  {Fixture f;f.gear=2;f.front[0]=500;f.rear[0]=400;f.run();Config c;c.steeringFallback=true;c.obstacleThresholdCm=100;
+  {Fixture f;f.gear=2;f.front[2]=500;f.rear[2]=400;f.run();Config c;c.steeringFallback=true;c.obstacleThresholdCm=100;
    f.wheel=650;f.step();CHECK(f.o.result(0,f.now,true,c).candidate==Candidate::Forward);++checks;}
-  {Fixture f;f.gear=4;f.front[0]=400;f.rear[0]=500;f.run();Config c;c.steeringFallback=true;c.obstacleThresholdCm=100;
+  {Fixture f;f.gear=4;f.front[2]=400;f.rear[2]=500;f.run();Config c;c.steeringFallback=true;c.obstacleThresholdCm=100;
    f.wheel=-650;f.step();auto r=f.o.result(0,f.now,true,c);CHECK(r.candidate==Candidate::Reverse);
    CHECK(strcmp(r.rule,"D_COUNTERSTEER_TO_R")==0);++checks;}
-  {Fixture f;f.gear=2;f.front[0]=500;f.rear[0]=500;f.run();Config c;c.steeringFallback=false;
+  {Fixture f;f.gear=2;f.front[2]=500;f.rear[2]=500;f.run();Config c;c.steeringFallback=false;
    f.wheel=650;f.step();CHECK(f.o.result(0,f.now,true,c).candidate==Candidate::None);++checks;}
   // Brake-first manual steering: capture a baseline on the press edge, then
   // trigger on relative motion. A locked steering angle alone never triggers.
-  {Fixture f;f.brake=0xCF;f.front[0]=500;f.rear[0]=500;Config c;
+  {Fixture f;f.brake=0xCF;f.front[2]=500;f.rear[2]=500;Config c;
    c.steeringFallback=c.parkSteeringFallback=true;c.parkSteeringCalibrated=true;c.parkSteeringLeftIsNegative=true;
    BrakeSteeringTracker manual;PrearmResult r;
    f.wheel=0;f.step();r=manual.update(f.o.inputs(0,f.now),f.now,c,1,true,true);
@@ -147,7 +149,7 @@ int main(){
    f.brake=0xCF;f.wheel=-350;f.step();r=manual.update(f.o.inputs(0,f.now),f.now,c,1,false,true);
    CHECK(r.ready&&r.candidate==Candidate::Forward&&r.source==CandidateSource::ParkSteering);
    CHECK(r.baselineWheelDeci==0&&r.wheelDeltaDeci==-350);++checks;}
-  {Fixture f;f.brake=0xCF;f.front[0]=500;f.rear[0]=500;Config c;
+  {Fixture f;f.brake=0xCF;f.front[2]=500;f.rear[2]=500;Config c;
    c.steeringFallback=c.parkSteeringFallback=true;c.parkSteeringCalibrated=true;c.parkSteeringLeftIsNegative=true;
    BrakeSteeringTracker manual;f.wheel=0;f.step();
    auto r=manual.update(f.o.inputs(0,f.now),f.now,c,1,true,true);
@@ -155,20 +157,20 @@ int main(){
    CHECK(r.ready&&r.candidate==Candidate::Reverse&&strcmp(r.rule,"P_RIGHT_STEERING_TO_R")==0);++checks;}
   // D/R uses the magnitude relative to the pedal-press baseline. Returning from
   // -120 degrees to -60 degrees is a +60 delta and must trigger immediately.
-  {Fixture f;f.gear=4;f.brake=0xCF;f.front[0]=500;f.rear[0]=500;Config c;c.steeringFallback=true;
+  {Fixture f;f.gear=4;f.brake=0xCF;f.front[2]=500;f.rear[2]=500;Config c;c.steeringFallback=true;
    BrakeSteeringTracker manual;f.wheel=-1200;f.step();
    auto r=manual.update(f.o.inputs(0,f.now),f.now,c,1,true,true);CHECK(!r.ready);
    f.brake=0xCF;f.wheel=-600;f.step();r=manual.update(f.o.inputs(0,f.now),f.now,c,1,false,true);
    CHECK(r.ready&&r.candidate==Candidate::Reverse&&r.baselineWheelDeci==-1200&&r.wheelDeltaDeci==600);
    CHECK(strcmp(r.rule,"D_RELATIVE_STEERING_TO_R")==0);++checks;}
-  {Fixture f;f.gear=2;f.brake=0xCF;f.front[0]=500;f.rear[0]=500;Config c;c.steeringFallback=true;
+  {Fixture f;f.gear=2;f.brake=0xCF;f.front[2]=500;f.rear[2]=500;Config c;c.steeringFallback=true;
    BrakeSteeringTracker manual;f.wheel=1300;f.step();
    auto r=manual.update(f.o.inputs(0,f.now),f.now,c,1,true,true);CHECK(!r.ready);
    f.brake=0xCF;f.wheel=700;f.step();r=manual.update(f.o.inputs(0,f.now),f.now,c,1,false,true);
    CHECK(r.ready&&r.candidate==Candidate::Forward&&r.wheelDeltaDeci==-600);++checks;}
   // One pedal epoch consumes one manual trigger. Holding or reversing the wheel
   // cannot create a second request; a new edge takes a new baseline.
-  {Fixture f;f.gear=4;f.brake=0xCF;f.front[0]=500;f.rear[0]=500;Config c;c.steeringFallback=true;
+  {Fixture f;f.gear=4;f.brake=0xCF;f.front[2]=500;f.rear[2]=500;Config c;c.steeringFallback=true;
    BrakeSteeringTracker manual;f.wheel=0;f.step();manual.update(f.o.inputs(0,f.now),f.now,c,1,true,true);
    f.brake=0xCF;f.wheel=600;f.step();auto r=manual.update(f.o.inputs(0,f.now),f.now,c,1,false,true);CHECK(r.ready);
    f.wheel=-600;f.step();r=manual.update(f.o.inputs(0,f.now),f.now,c,1,false,true);
@@ -180,7 +182,7 @@ int main(){
    f.brake=0xCF;f.wheel=0;f.step();r=manual.update(f.o.inputs(0,f.now),f.now,c,2,false,true);CHECK(r.ready);++checks;}
   // The per-source allowed speed gates manual steering before it can even
   // report a ready candidate. Returning under the limit takes a fresh baseline.
-  {Fixture f;f.gear=4;f.brake=0xCF;f.front[0]=500;f.rear[0]=500;Config c;c.steeringFallback=true;
+  {Fixture f;f.gear=4;f.brake=0xCF;f.front[2]=500;f.rear[2]=500;Config c;c.steeringFallback=true;
    BrakeSteeringTracker manual;f.wheel=0;f.step();CHECK(!manual.update(f.o.inputs(0,f.now),f.now,c,1,true,true).ready);
    f.wheel=600;f.speed=601;f.step();auto r=manual.update(f.o.inputs(0,f.now),f.now,c,1,false,true);
    CHECK(!r.ready&&r.reason==Reason::Moving);++checks;
@@ -190,7 +192,7 @@ int main(){
   }
   // D/R radar confirmation: prearm the radar candidate while released, then
   // capture the wheel baseline on the press edge and trigger on relative motion.
-  {Fixture f;f.gear=4;f.brake=0x2F;f.front[0]=50;f.rear[0]=500;f.wheel=-1200;
+  {Fixture f;f.gear=4;f.brake=0x2F;f.front[2]=50;f.rear[2]=500;f.wheel=-1200;
    Config c;c.requireSteering=true;c.obstacleDeg=30;
    PrearmTracker pre;PrearmResult ready;
    for(unsigned i=0;i<4;++i){f.step();ready=pre.update(f.o.inputs(0,f.now),f.now,c);}
@@ -213,36 +215,36 @@ int main(){
   }
   // If the priority radar candidate disappears during the held pedal, this
   // brake epoch cannot fall back to the independent D/R manual selector.
-  {Fixture f;f.gear=4;f.brake=0x2F;f.front[0]=50;f.rear[0]=500;Config c;c.requireSteering=true;
+  {Fixture f;f.gear=4;f.brake=0x2F;f.front[2]=50;f.rear[2]=500;Config c;c.requireSteering=true;
    PrearmTracker pre;PrearmResult ready;
    for(unsigned i=0;i<4;++i){f.step();ready=pre.update(f.o.inputs(0,f.now),f.now,c);}
    f.brake=0xCF;f.step();ready=pre.update(f.o.inputs(0,f.now),f.now,c);
    RadarSteeringTracker radar;radar.update(f.o.inputs(0,f.now),f.now,c,1,true,true,
        ready.ready&&ready.source==CandidateSource::Radar,ready.candidate);
-   f.front[0]=500;f.step();ready=pre.update(f.o.inputs(0,f.now),f.now,c);
+   f.front[2]=500;f.step();ready=pre.update(f.o.inputs(0,f.now),f.now,c);
    auto r=radar.update(f.o.inputs(0,f.now),f.now,c,1,false,true,
        ready.ready&&ready.source==CandidateSource::Radar,ready.candidate);
    CHECK(!r.ready&&r.radarPriority&&r.reason==Reason::RadarCandidateLost);++checks;
   }
   // P radar never requests this D/R-only steering confirmation.
-  {Fixture f;f.brake=0x2F;f.front[0]=50;f.rear[0]=500;Config c;c.requireSteering=true;
+  {Fixture f;f.brake=0x2F;f.front[2]=50;f.rear[2]=500;Config c;c.requireSteering=true;
    PrearmTracker pre;PrearmResult r;
    for(unsigned i=0;i<4;++i){f.step();r=pre.update(f.o.inputs(0,f.now),f.now,c);}
    CHECK(r.ready&&r.source==CandidateSource::Radar&&!r.radarSteeringRequired);++checks;
   }
   // P direction remains fail-closed until its physical sign is calibrated.
-  {Fixture f;f.brake=0xCF;f.front[0]=500;f.rear[0]=500;Config c;c.parkSteeringFallback=true;
+  {Fixture f;f.brake=0xCF;f.front[2]=500;f.rear[2]=500;Config c;c.parkSteeringFallback=true;
    BrakeSteeringTracker manual;f.wheel=0;f.step();manual.update(f.o.inputs(0,f.now),f.now,c,1,true,true);
    f.brake=0xCF;f.wheel=-350;f.step();auto r=manual.update(f.o.inputs(0,f.now),f.now,c,1,false,true);
    CHECK(!r.ready&&r.reason==Reason::SteeringCalibrationRequired);++checks;}
-  {Fixture f;f.brake=0x2F;f.front[0]=500;f.rear[0]=500;f.speed=626;Config c;
+  {Fixture f;f.brake=0x2F;f.front[2]=500;f.rear[2]=500;f.speed=626;Config c;
    auto r=prearmReady(f,c);CHECK(r.speedCut&&r.reason==Reason::HardSpeedCut);++checks;}
-  {Fixture f;f.brake=0x2F;f.front[0]=500;f.rear[0]=500;Config c;
+  {Fixture f;f.brake=0x2F;f.front[2]=500;f.rear[2]=500;Config c;
    auto ready=prearmReady(f,c);CHECK(ready.ready);f.speed=626;PrearmTracker pre;
    f.step();auto cut=pre.update(f.o.inputs(0,f.now),f.now,c);CHECK(cut.speedCut);
    f.speed=500;f.step();auto recovery=pre.update(f.o.inputs(0,f.now),f.now,c);
    CHECK(!recovery.ready&&recovery.stableForMs<kPrearmStableMs);++checks;}
-  {Fixture f;f.gear=4;f.front[0]=50;f.skip=Rear;f.run();CHECK(f.result().candidate==Candidate::Reverse);
+  {Fixture f;f.gear=4;f.front[2]=50;f.skip=Rear;f.run();CHECK(f.result().candidate==Candidate::Reverse);
    CHECK(f.result().remainingMs>0&&f.result().remainingMs<=300);}
   {Fixture f;f.gear=2;f.skip=Front;f.run();CHECK(f.result().candidate==Candidate::Forward);}
   {Fixture f;f.skip=Steering;f.run();CHECK(f.result().candidate==Candidate::Forward);}
@@ -296,14 +298,14 @@ int main(){
    f.skip=Steering;f.step();CHECK(f.o.result(0,f.now,true,c).candidate==Candidate::Forward);}
   // D/R radar confirmation is relative to the brake-valid baseline and uses
   // obstacleDeg only (not the manual D/R angle).
-  {Fixture f;f.gear=4;f.front[0]=50;f.run();Config c;c.requireSteering=true;
+  {Fixture f;f.gear=4;f.front[2]=50;f.run();Config c;c.requireSteering=true;
    f.wheel=200;f.step();CHECK(f.o.result(0,f.now,true,c).reason==Reason::WaitWheel);
    f.wheel=350;f.step();CHECK(f.o.result(0,f.now,true,c).candidate==Candidate::Reverse);
    c.obstacleDeg=40;CHECK(f.o.result(0,f.now,true,c).reason==Reason::WaitWheel);
    f.wheel=450;f.step();CHECK(f.o.result(0,f.now,true,c).candidate==Candidate::Reverse);}
-  {Fixture f;f.gear=4;f.front[0]=50;f.skip=Steering;f.run();Config c;c.requireSteering=true;
+  {Fixture f;f.gear=4;f.front[2]=50;f.skip=Steering;f.run();Config c;c.requireSteering=true;
    CHECK(f.o.result(0,f.now,true,c).reason==Reason::Missing);}
-  {Fixture f;f.run();f.front[0]=50;f.rear[0]=200;f.run(7);Config c;c.cooldownMs=300;
+  {Fixture f;f.run();f.front[2]=50;f.rear[2]=200;f.run(7);Config c;c.cooldownMs=300;
    auto r=f.o.result(0,f.now,true,c);CHECK(r.reason==Reason::Cooldown&&r.cooldownRemainingMs>0);
    c.cooldownMs=0;CHECK(f.o.result(0,f.now,true,c).candidate==Candidate::Reverse);
    f.run(30);CHECK(f.result().candidate==Candidate::Reverse);}
@@ -331,7 +333,7 @@ int main(){
   // Manual P/D-R steering is no longer a pre-brake candidate even when its
   // switch is enabled; it is handled by BrakeSteeringTracker above.
   for(int gear:{1,2,4})for(int wheel:{-600,0,600}) {
-    Fixture f;f.gear=gear;f.brake=0x2F;f.front[0]=f.rear[0]=500;f.wheel=wheel;
+    Fixture f;f.gear=gear;f.brake=0x2F;f.front[2]=f.rear[2]=500;f.wheel=wheel;
     Config c;c.steeringFallback=c.parkSteeringFallback=true;
     CHECK(!prearmReady(f,c).ready);++checks;
   }
@@ -370,7 +372,7 @@ int main(){
   for(unsigned mask=0;mask<8;++mask) {
     Config c;c.steeringFallback=(mask&1)!=0;c.parkSteeringFallback=(mask&2)!=0;
     c.requireSteering=(mask&4)!=0;c.pConfirmDeg=30;c.drConfirmDeg=60;c.obstacleDeg=700;
-    {Fixture f;f.gear=4;f.brake=0x2F;f.front[0]=50;f.rear[0]=500;f.wheel=350;
+    {Fixture f;f.gear=4;f.brake=0x2F;f.front[2]=50;f.rear[2]=500;f.wheel=350;
       Config radar=c;radar.pConfirmDeg=radar.drConfirmDeg=700;radar.obstacleDeg=30;
       auto r=prearmReady(f,radar);CHECK(r.ready&&r.source==CandidateSource::Radar);
       CHECK(r.radarSteeringRequired==radar.requireSteering);
@@ -381,14 +383,14 @@ int main(){
       for(int i=0;i<4;++i){f.step();r=pre.update(f.o.inputs(0,f.now),f.now,c,&field);}
       CHECK(r.ready&&r.source==CandidateSource::VehiclePair);++checks;
     }
-    {Fixture f;f.gear=4;f.brake=0x2F;f.skip=Front;f.rear[0]=500;f.wheel=650;
+    {Fixture f;f.gear=4;f.brake=0x2F;f.skip=Front;f.rear[2]=500;f.wheel=650;
       auto r=prearmReady(f,c);CHECK(!r.ready&&r.source!=CandidateSource::DriveReverseSteering);++checks;
     }
   }
   // Radar has priority: an obstacle candidate remains ready regardless of the
   // manual P/D-R switches. The runtime does not invoke manual steering then.
   for(unsigned mask=0;mask<4;++mask) {
-    Fixture f;f.gear=4;f.brake=0x2F;f.front[0]=50;f.rear[0]=500;f.wheel=0;
+    Fixture f;f.gear=4;f.brake=0x2F;f.front[2]=50;f.rear[2]=500;f.wheel=0;
     Config c;c.steeringFallback=(mask&1)!=0;c.parkSteeringFallback=(mask&2)!=0;
     c.pConfirmDeg=c.drConfirmDeg=700;c.obstacleDeg=30;
     auto r=prearmReady(f,c);CHECK(r.ready&&r.source==CandidateSource::Radar);++checks;

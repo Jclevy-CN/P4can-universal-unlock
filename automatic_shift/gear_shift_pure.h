@@ -73,7 +73,7 @@ struct Config {
   // 0 = off, 1 = single click, 2 = hold for about 0.6 s.
   uint8_t pressParkMode = 0;
   uint8_t maxSpeedKph = 8, hardCutSpeedKph = 10;
-  uint8_t speedBus = 2;               // physical bus: BODY=0, CHASSIS=1, PARTY=2
+  uint8_t speedBus = 1;               // physical bus: BODY=0, CHASSIS=1, PARTY=2
   uint16_t cooldownMs = 200;
   uint16_t parkConfirmDeg = 15;
   uint16_t driveReverseConfirmDeg = 30;
@@ -451,6 +451,14 @@ class ExecutionEngine {
  public:
   EngineState state;
   void reset() { state = {}; }
+  // Preserve the consumed brake epoch; an interrupted pending action must
+  // not silently resume after a configuration or transport transition.
+  void cancelPending(uint32_t now) {
+    if (state.state != ExecutionState::WaitConfirm) return;
+    state.state = ExecutionState::Failed;
+    state.resultMs = now; state.lastAttemptMs = now;
+    if (state.failures != UINT32_MAX) ++state.failures;
+  }
 
   Action service(uint32_t now, bool profileAvailable, const SafetyInputs &in,
                  const Config &cfg, const Decision &decision,
@@ -458,10 +466,11 @@ class ExecutionEngine {
     if (!cfg.enabled) {
       // Preserve the consumed-brake state. Toggling the feature switch off/on
       // must not grant another request during the same physical brake press.
+      cancelPending(now);
       return {};
     }
     if (state.state == ExecutionState::Disabled) state.state = ExecutionState::Idle;
-    if (!profileAvailable || !configValid(cfg)) return {Deny::ProfileUnavailable};
+    if (!profileAvailable || !configValid(cfg)) { cancelPending(now); return {Deny::ProfileUnavailable}; }
     if (state.state == ExecutionState::WaitConfirm) {
       if (in.gear == static_cast<int>(state.target)) {
         state.state = ExecutionState::Confirmed;
@@ -484,6 +493,18 @@ class ExecutionEngine {
       }
       if (state.fromGear == 1 && state.burstCount < kParkMaxBursts &&
           static_cast<uint32_t>(now - state.lastBurstMs) >= kParkBurstIntervalMs) {
+        // A retry must not outlive its original physical brake evidence.
+        // Re-check the live gate and template; never use brake bypass here.
+        Config strict = cfg; strict.brakeBypass = false;
+        Decision held; held.authorizeDuringBrakeHold = true;
+        const Deny guard = safetyDeny(in, strict, held);
+        const bool fresh = state.lastCanId == 0x229 ? templateReady(templates.v12, now) :
+                           state.lastCanId == 0x678 && templateReady(templates.v13V14, now);
+        if (guard != Deny::NoCandidate || in.gear != state.fromGear ||
+            in.brakeLamp != 1 || !fresh) {
+          cancelPending(now);
+          return {guard != Deny::NoCandidate ? guard : !fresh ? Deny::TemplateStale : Deny::BrakeInvalid};
+        }
         state.burstCount++;
         state.lastBurstMs = now;
         if (state.sends != UINT32_MAX) ++state.sends;

@@ -143,6 +143,20 @@ int main() {
   assert(safetyDeny(in,cfg)==Deny::Moving);++checks;
   in.speedCentiKph=1001;
   assert(safetyDeny(in,cfg)==Deny::HardSpeedCut);++checks;
+  // Pending P retry is cancelled on invalid physical brake/speed evidence.
+  for(int scenario=0;scenario<4;++scenario){
+    ExecutionEngine pending;TemplateObserver t;auto sample=safe();sample.brakeLamp=1;
+    auto active=active229();fill229(t.v12,7000);
+    Decision target{true,Target::Drive,"TEST"};
+    assert(pending.service(7000,true,sample,active,target,t).send);
+    if(scenario==0){sample.driverBrake=1;sample.brakeEpochValid=false;}
+    if(scenario==1)sample.speedValid=false;
+    if(scenario==2)sample.brakeLamp=-1;
+    if(scenario==3)t.v12={};
+    sample.brakeEdge=false;
+    assert(!pending.service(7040,true,sample,active,Decision{},t).send);
+    assert(pending.state.state==ExecutionState::Failed);++checks;
+  }
   // Gear changes revoke the candidate; pending confirmation must still finish.
   ExecutionEngine confirmWithoutCandidate;in=safe();fill229(templates.v12,5000);
   assert(confirmWithoutCandidate.service(5000,true,in,cfg,decision,templates).send);++checks;

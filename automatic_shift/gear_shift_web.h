@@ -97,14 +97,16 @@ static String gearShiftStatusToJson() {
   }
   portEXIT_CRITICAL(&gearHintDisplayMux);
 
-  const bool profileSupported=!vehicleProfileSetupMode && !vehicleProfileNvsError &&
-      ((activeCanAIsBody() && activeCanBIsChassis()) || activeProfileIsYl());
+  const bool profileSupported=gearShiftProfileSupported();
   String out; out.reserve(2600); JsonWriterArduino j(out);
   j.boolean("ok",true); j.string("schema","p4can.gear-shift.control.v1");
   j.boolean("executionEnabled",cfg.enabled); j.boolean("displayOnly",!cfg.enabled);
   const bool juniper = activeVehicleProfile == VEHICLE_MODEL_Y_JUNIPER;
   const bool protocolSupported = gearShiftProtocolSupported(juniper, cfg.protocol);
-  j.boolean("controlPermission",cfg.enabled && profileSupported && protocolSupported);
+  const bool speedSupported = gearShiftConfiguredSpeedSupported(cfg);
+  j.boolean("controlPermission",cfg.enabled && profileSupported && protocolSupported && speedSupported);
+  j.boolean("speedBusSupported",speedSupported);
+  j.u32("expectedSpeedBus",gearShiftExpectedSpeedBus(activeProfileIsYl()));
   j.boolean("protocolSupported",protocolSupported);
   j.boolean("profileSupported",profileSupported); j.boolean("brakeRequired",true);
   j.string("brakeRule", (activeVehicleProfile==VEHICLE_MODEL_Y_JUNIPER)
@@ -274,9 +276,11 @@ static void httpGearShiftConfig() {
   next.parkSideThresholdCm=static_cast<uint16_t>(parkSideCm);
   next.parkRearDeltaCm=static_cast<uint16_t>(parkRearDeltaCm);
   if(!gearshift::configValid(next)) {server.send(400,"application/json","{\"ok\":false,\"error\":\"invalid configuration\"}");return;}
-  const bool profileSupported=!vehicleProfileSetupMode && !vehicleProfileNvsError &&
-      ((activeCanAIsBody() && activeCanBIsChassis()) || activeProfileIsYl());
+  const bool profileSupported=gearShiftProfileSupported();
   if(next.enabled && !profileSupported) {server.send(409,"application/json","{\"ok\":false,\"error\":\"gear shift unavailable for current profile\"}");return;}
+  if((server.hasArg("speedBus") || next.enabled) && !gearShiftConfiguredSpeedSupported(next)) {
+    server.send(409,"application/json","{\"ok\":false,\"error\":\"speed source unavailable for current profile\"}");return;
+  }
   if(next.enabled && !gearShiftProtocolSupported(activeVehicleProfile == VEHICLE_MODEL_Y_JUNIPER, next.protocol)) {
     server.send(409,"application/json","{\"ok\":false,\"error\":\"V12 unavailable on Juniper\"}");return;
   }

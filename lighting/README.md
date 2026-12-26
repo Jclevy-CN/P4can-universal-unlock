@@ -12,7 +12,7 @@ profile. The runtime strictly rejects missing AP timestamps, unlike the referenc
 host-harness exception. No beam bits are written on cancellation or AP exit.
 
 Active runs compose BODY 0x3E9 DAS_highLowBeamDecision = 2 (d1 bits3..4)
-and clear DAS_ahlbOverride (d3 bit0). A fresh lamp-dark report on BODY 0x3F5 / 0x3F6
+while preserving the source DAS_ahlbOverride (d3 bit0). A fresh lamp-dark report on BODY 0x3F5 / 0x3F6
 can trigger four BODY 0x249 PUSH frames, at least 10 ms apart. Counters and CRCs
 advance per accepted frame. Native driver PUSH and normal blinker work take
 priority. The reference limits top-ups to eight trains per dark episode, spaced

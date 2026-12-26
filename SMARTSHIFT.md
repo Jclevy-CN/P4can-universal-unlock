@@ -39,7 +39,8 @@ independent of LAB.
 
 GET /api/smartshift/stats
 POST /api/smartshift/update with one or more fields:
-enabled, protocol (AUTO/V12/V13V14), speedBus (0 BODY/1 CHASSIS/2 PARTY),
+enabled, protocol (AUTO/V12/V13V14), speedBus (physical port: 1 CHASSIS for standard profiles, 2 PARTY for YL;
+unsupported selections are rejected; status exposes expectedSpeedBus and speedBusSupported),
 requireSeatbelt, requireSteering, steeringFallback, parkSteeringFallback,
 brakeBypass, shiftLimit (0 = unlimited), scrollEnabled, scrollBrakeAuth,
 scrollLP/scrollLN/scrollRP/scrollRN (0 none, 1 D, 2 R, 3 P, 4 D/R toggle),

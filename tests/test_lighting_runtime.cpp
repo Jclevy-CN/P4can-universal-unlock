@@ -22,9 +22,10 @@ void vTaskDelay(int){}
 struct CanFrame{uint32_t can_id=0;uint8_t can_dlc=0,bus=0,data[8]={};};
 std::vector<CanFrame> sent;bool txSuccess=true;
 int p4CanSendFrame(const CanFrame*f){assert(held);sent.push_back(*f);return txSuccess?0:-1;}
-uint32_t savedConfig=0;bool writeOk=true;
+bool writeOk=true;
 volatile bool eapNrPriorityHold=false;
-struct Preferences{size_t putUChar(const char*,uint8_t){return 1;}uint8_t getUChar(const char*,uint8_t v){return v;}bool begin(const char*,bool){return true;}uint32_t getUInt(const char*,uint32_t){return savedConfig;}size_t putUInt(const char*,uint32_t v){if(!writeOk)return 0;savedConfig=v;return 4;}void end(){}};
+std::map<std::string,uint32_t> nvs;
+struct Preferences{size_t putUChar(const char*k,uint8_t v){return putUInt(k,v)?1:0;}uint8_t getUChar(const char*k,uint8_t v){return uint8_t(getUInt(k,v));}bool begin(const char*,bool){return true;}uint32_t getUInt(const char*k,uint32_t v){auto it=nvs.find(k);return it==nvs.end()?v:it->second;}size_t putUInt(const char*k,uint32_t v){if(!writeOk)return 0;nvs[k]=v;return 4;}void end(){}};
 #include "runtime_gate_pure.h"
 #include "lighting/lighting_runtime.h"
 struct String:std::string{using std::string::string;String(std::string s):std::string(s){}int toInt()const{return std::stoi(*this);}};
@@ -37,7 +38,7 @@ void stalk(uint8_t push,uint8_t turn=0,uint8_t bus=0){uint8_t d[4]={0,0xc7,0xb0,
 void dark(){uint8_t d[8]={};lightingObserve(0,0x3f5,8,d,3,now);}
 void body(){uint8_t d[8]={0xf1,0x09,0x20,0xa1,0x42,0xa9,0x35,0};d[7]=teslaAdditiveChecksumPure(0x3e9,d);lightingObserve(0,0x3e9,8,d,3,now);}
 void pedal(bool pressed,bool hard){uint8_t d[8]={};d[2]=pressed?2:0;d[3]=hard?81:0;lightingObserve(1,0x39d,5,d,3,now);}
-void reset(){lightingState={};sent.clear();now=100;fresh();gateAPActive=true;lightingPermission=false;lightingBrakeMode=0;lightingHighStrobePermission=lightingRearFogPermission=false;canTxAdministrativeHold=false;activeTurnSignalVariant=1;txSuccess=ready=true;passive=false;activeTurn=0;canTxBarrierState.epoch=3;}
+void reset(){lightingState={};nvs.clear();sent.clear();now=100;fresh();gateAPActive=true;lightingPermission=false;lightingBrakeMode=0;lightingHighStrobePermission=lightingRearFogPermission=false;canTxAdministrativeHold=false;activeTurnSignalVariant=1;txSuccess=ready=true;passive=false;activeTurn=0;canTxBarrierState.epoch=3;}
 void rawStalk(uint8_t dir,uint8_t counter){uint8_t d[4]={0,uint8_t(0xc0u|(dir<<4)|counter),0xb0,0x31};d[0]=leftStalkChecksumPure(d,counter);lightingObserve(0,0x249,4,d,3,now);}
 void scroll(bool held,uint8_t mux=1,uint8_t bus=0){uint8_t d[8]={mux,uint8_t(held?0x20:0),uint8_t(held?0x3f:0),0,0,0,0,0x80};lightingObserve(bus,0x3c2,8,d,3,now);}
 void fogTemplate(){uint8_t d[8]={0x54,0x23,0x11,0x87,0x42,0x98,0xba,0xdc};lightingObserve(0,0x273,8,d,3,now);}
@@ -47,14 +48,17 @@ int main(){
  reset();assert(lightingSettingsSave(true,0));body();stalk(0);lightingService();assert(sent.empty());
  stalk(2,0,1);lightingService();assert(!lightingState.run.running&&sent.empty());
  stalk(2);assert(lightingState.run.running);lightingService();assert(sent.size()==1&&sent.back().can_id==0x3e9);
- assert(sent.back().bus==0&&sent.back().data[0]==0xf1&&(sent.back().data[1]&0x18)==0x10&&(sent.back().data[3]&1)==0);
+ assert(sent.back().bus==0&&sent.back().data[0]==0xf1&&(sent.back().data[1]&0x18)==0x10&&sent.back().data[3]==0xa1);
  assert(sent.back().data[7]==teslaAdditiveChecksumPure(0x3e9,sent.back().data));
  // Car returns idle: a continuous-counter four-PUSH train, 10ms apart.
- now=230;fresh();stalk(0);body();dark();lightingService();
+ now=230;fresh();stalk(0);body();dark();size_t first=sent.size();lightingService();
  int pushes=0;uint8_t prev=7;
  for(int i=0;i<4;i++){
-  if(i){now+=10;fresh();lightingService();}
-  const auto &f=sent.back();assert(f.can_id==0x249&&f.bus==0&&f.can_dlc==4);
+  if(i){now+=10;fresh();first=sent.size();lightingService();}
+  // BODY decision and stalk top-up have independent output order.
+  size_t matches=0,index=0;for(size_t k=first;k<sent.size();++k)if(sent[k].can_id==0x249){index=k;++matches;}
+  assert(matches==1);
+  const auto &f=sent[index];assert(f.bus==0&&f.can_dlc==4);
   assert(((f.data[1]>>4)&3)==2&&(f.data[1]&15)==((prev+1)&15));prev=f.data[1]&15;
   assert(f.data[2]==0xb0&&f.data[3]==0x31&&f.data[0]==leftStalkChecksumPure(f.data,prev));pushes++;
   auto copy=f;lightingObserve(0,0x249,4,copy.data,3,now+1);assert(lightingState.run.running);
@@ -103,12 +107,12 @@ int main(){
  // Switch OFF releases the injected PULL; ordinary blinkers keep priority.
  reset();lightingSettingsSave(false,0,true,false);armHigh();activeTurn=6;lightingService();assert(sent.empty());activeTurn=0;lightingService();assert(sent.size()==1);
  assert(lightingSettingsSave(false,0,false,false));now+=20;lightingService();assert((sent.back().data[1]&0x30)==0&&!lightingState.strobe.release);
- // Failed enqueue consumes neither level nor counter; retries are spaced.
+ // Failed enqueue consumes neither level nor counter; a later service tick retries.
  reset();lightingSettingsSave(false,0,true,false);armHigh();txSuccess=false;lightingService();n=sent.size();const uint8_t c=lightingState.stalk.counter;
- now+=5;lightingService();assert(sent.size()==n&&lightingState.stalk.counter==c);now+=15;txSuccess=true;lightingService();assert(sent.size()==n+1);
+ now+=5;lightingService();assert(sent.size()==n+1&&lightingState.stalk.counter==c);now+=15;txSuccess=true;lightingService();assert(sent.size()==n+2);
  assert(sent.back().data[0]==leftStalkChecksumPure(sent.back().data,sent.back().data[1]&15));
  // Rear fog: no auto-run on permission/held startup, MUX1 gesture only, 20 flashes.
- reset();lightingSettingsSave(false,0,false,true);fogTemplate();scroll(true);lightingService();assert(sent.empty());scroll(false);scroll(true,0);scroll(true,1,1);assert(lightingState.strobe.fogEdges==0);
+ reset();lightingSettingsSave(false,0,false,true);assert(lightingFogTriggerSave(0));fogTemplate();scroll(true);lightingService();assert(sent.empty());scroll(false);scroll(true,0);scroll(true,1,1);assert(lightingState.strobe.fogEdges==0);
  scroll(true);assert(lightingState.strobe.fogEdges==40);lightingService();assert(sent.size()==1);
  assert(sent.back().can_id==0x273&&sent.back().bus==0&&(sent.back().data[2]&0x80));
  for(int edge=1;edge<40;edge++){now+=100;fogTemplate();scroll(true);lightingService();assert(sent.size()==size_t(edge+1));}

@@ -201,6 +201,13 @@ static ParkBrakeLightSync gearShiftParkBrakeSync;
 static inline bool gearShiftDeserializeConfig(const uint8_t *in, size_t length, gearshift::Config &c) {
   return gearshift::deserializeConfig(in, length, c);
 }
+static inline bool gearShiftProfileSupported() {
+  return !vehicleProfileSetupMode && !vehicleProfileNvsError &&
+      ((activeCanAIsBody() && activeCanBIsChassis()) || activeProfileIsYl());
+}
+static inline bool gearShiftConfiguredSpeedSupported(const gearshift::Config &cfg) {
+  return gearShiftProfileSupported() && gearShiftSpeedBusSupported(activeProfileIsYl(), cfg.speedBus);
+}
 static inline void gearShiftConfigLoad() {
   gearshift::Config loaded;
   Preferences prefs;
@@ -222,6 +229,9 @@ static inline void gearShiftConfigLoad() {
       prefs.getBytes(key, bytes, length) == length;
   gearShiftConfigReadOk = opened && (!present || (read && gearShiftDeserializeConfig(bytes, length, loaded)));
   if (opened) prefs.end();
+  // Fresh installations use the physical source for this profile. Retain an
+  // incompatible persisted selection for explicit correction via settings.
+  if (!present && gearShiftConfigReadOk) loaded.speedBus = gearShiftExpectedSpeedBus(activeProfileIsYl());
   loaded.enabled = false; // Lite never arms an active gear request from NVS at boot.
   portENTER_CRITICAL(&gearShiftMux);
   gearShiftConfig = loaded;
@@ -231,6 +241,7 @@ static inline void gearShiftConfigLoad() {
 static inline bool gearShiftConfigSave(const gearshift::Config &candidate) {
   if (!gearshift::configValid(candidate)) return false;
   GearShiftBarrierGuard barrier(pdMS_TO_TICKS(100));if(!barrier.held)return false;
+  if (candidate.enabled && !gearShiftConfiguredSpeedSupported(candidate)) return false;
   uint8_t expected[gearshift::kConfigV6Size] = {};
   const size_t length = gearshift::serializeConfig(candidate, expected);
   uint8_t bytes[gearshift::kConfigV6Size] = {};
@@ -249,6 +260,7 @@ static inline bool gearShiftConfigSave(const gearshift::Config &candidate) {
   // Any execution or wheel-control setting change invalidates the current
   // candidate; diagnostic-only reads do not call this path.
   if (memcmp(previous + 1, bytes + 1, length - 1) != 0) {
+    gearShiftEngine.cancelPending(millis());
     gearShiftPrearmTracker.reset();
     gearShiftBrakeSteeringTracker.reset();
     gearShiftRadarSteeringTracker.reset();
@@ -323,8 +335,7 @@ static inline bool gearShiftProtocolSupported(bool juniper, gearshift::Protocol 
 static inline bool gearShiftProfileAvailable(const gearshift::Config &cfg) {
   if (vehicleProfileSetupMode || vehicleProfileNvsError || canSubsystemBusy ||
       canUsbTxHeld() || canUsbPassive() || canTxAdministrativeHold) return false;
-  const bool topology = (activeCanAIsBody() && activeCanBIsChassis()) || activeProfileIsYl();
-  if (!topology || cfg.speedBus > 2) return false;
+  if (!gearShiftConfiguredSpeedSupported(cfg)) return false;
   if (!gearShiftProtocolSupported(activeVehicleProfile == VEHICLE_MODEL_Y_JUNIPER, cfg.protocol)) return false;
   for (uint8_t bus = 0; bus < P4_CAN_COUNT; ++bus) {
     if (!p4CanOnline[bus] || p4CanState[bus] != TWAI_STATE_RUNNING) return false;
@@ -471,7 +482,7 @@ static inline void gearShiftServiceTick() {
   profileAvailable = gearShiftProfileAvailable(cfg);
   gearhintv12live::PrearmResult prearm;
   decision = gearShiftDecisionSnapshot(cfg, gearHintPrearmVisionObserver,
-      gearHintV12LiveObserver, cfg.speedBus, now, profileAvailable, safety,
+      gearHintV12LiveObserver, gearShiftSpeedLogicalBus(activeProfileIsYl(), cfg.speedBus), now, profileAvailable, safety,
       liveInputs, prearm);
   gearShiftLastPrearmMs = now;
   if(prearm.speedCut) nextServiceMs = now + 100;
@@ -635,7 +646,7 @@ static inline void gearShiftServiceTick() {
 // Caller owns the TX barrier during a recovery epoch transition.
 static void gearShiftInvalidateInputs(){
  for(uint8_t bus=0;bus<3;bus++)gearHintDisplayInvalidateBus(bus);
-  portENTER_CRITICAL(&gearShiftMux);gearShiftPrearmTracker.reset();gearShiftBrakeSteeringTracker.reset();gearShiftRadarSteeringTracker.reset();gearShiftScrollReset();gearShiftPressParkReset();gearShiftParkBrakeSync.reset();gearShiftLastPrearm={};gearShiftLastInputs={};portEXIT_CRITICAL(&gearShiftMux);
+  portENTER_CRITICAL(&gearShiftMux);gearShiftPrearmTracker.reset();gearShiftBrakeSteeringTracker.reset();gearShiftRadarSteeringTracker.reset();gearShiftScrollReset();gearShiftPressParkReset();gearShiftParkBrakeSync.reset();gearShiftLastPrearm={};gearShiftLastInputs={};gearShiftEngine.cancelPending(millis());portEXIT_CRITICAL(&gearShiftMux);
  // Preserve the brake epoch / consumed-action state: recovery cannot create a new press.
 }
 static void gearShiftTask(void*){for(;;){gearShiftServiceTick();vTaskDelay(pdMS_TO_TICKS(10));}}

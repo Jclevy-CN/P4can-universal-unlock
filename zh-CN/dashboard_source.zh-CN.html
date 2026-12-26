@@ -1099,12 +1099,14 @@ async function refreshHeaderTemperature(){
  try{
   const response=await dashboardFetch('/api/snapshot?groups=temperature',{cache:'no-store'});
   const reading=response.ok?await response.json():null;
+  if(reading&&response.ok)ok();
   showHeaderTemperature(reading?.chipTemperatureC);
+  acceptHomeUptime(reading?.uptimeS);
  }catch(e){showHeaderTemperature(null)}finally{headerTempBusy=false}
 }
 setInterval(refreshHeaderTemperature,5000);
 function setConn(good){if(!good){showHeaderTemperature(null);renderHomeUptime(null);}document.querySelectorAll('[data-conn]').forEach(e=>{if(otaUiPhase==='uploading'){e.textContent='Updating…';e.className='live busy';return}if(otaUiPhase==='rebooting'){e.textContent='Rebooting…';e.className='live busy';return}if(otaUiPhase==='reconnecting'){e.textContent='正在重新连接…';e.className='live busy';return}if(downloadInProgress){e.textContent=downloadProgress===null?'Downloading…':`Downloading… ${downloadProgress}%`;e.className='live busy';return}e.textContent=good?'已连接':'已断开';e.className='live'+(good?' ok':'')})}
-function ok(){lastOk=Date.now();setConn(true)}setInterval(()=>{if(otaUiPhase!=='idle'){setConn(true);return}if(downloadInProgress){setConn(true);return}if(Date.now()-lastOk>4200)setConn(false)},700);
+function ok(){lastOk=Date.now();setConn(true)}setInterval(()=>{if(otaUiPhase!=='idle'){setConn(true);return}if(downloadInProgress){setConn(true);return}if(Date.now()-lastOk>4200)setConn(false);else expireHomeUptime()},700);
 async function downloadFile(url,name,label){return managedDownload(url,name,false)}
 function setDownloadProgress(value){downloadProgress=value===null?null:Math.max(0,Math.min(100,Math.round(Number(value)||0)));setConn(true)}
 function researchCsvIsDataRow(line){return !!line&&line[0]!=='#'&&!line.startsWith('segment_id,')}
@@ -1170,9 +1172,16 @@ const autoShiftSwitches=['enabled','requireSeatbelt','steeringFallback','parkSte
 const autoShiftNumbers={maxKph:['maxSpeedKph',0,8],hardCutKph:['hardCutSpeedKph',1,30],cooldownMs:['cooldownMs',0,10000],obstacleCm:['obstacleThresholdCm',1,499],pDeg:['parkConfirmDeg',1,720],drDeg:['driveReverseConfirmDeg',1,720],obstacleDeg:['obstacleConfirmDeg',1,720],shiftLimit:['shiftLimit',0,255],parkSideThresholdCm:['parkSideThresholdCm',10,200],parkRearDeltaCm:['parkRearDeltaCm',50,450]};
 const autoShiftSelects=['protocol','speedBus','pressParkMode','scrollLP','scrollLN','scrollRP','scrollRN'];
 const autoShiftKeys=[...autoShiftSwitches,...autoShiftSelects,...Object.keys(autoShiftNumbers)];
-function renderSmartShift(s){ensureSmartShiftExtras();const cfg=s?.config||{};for(const key of autoShiftKeys){const el=$('autoShift_'+key);el.disabled=smartShiftBusy||!s||s.profileSupported!==true;if(autoShiftEditing.has(key)&&!smartShiftBusy)continue;if(autoShiftSwitches.includes(key))el.checked=key==='enabled'?!!s?.executionEnabled:!!cfg[key];else el.value=key==='protocol'?(s?.configuredProtocol||s?.protocol||'AUTO'):key==='speedBus'?(cfg.speedBus??2):(cfg[autoShiftNumbers[key]?.[0]||key]??el.defaultValue);}
+function renderSmartShift(s){ensureSmartShiftExtras();const cfg=s?.config||{};for(const key of autoShiftKeys){const el=$('autoShift_'+key);el.disabled=smartShiftBusy||!s||s.profileSupported!==true;if(autoShiftEditing.has(key)&&!smartShiftBusy)continue;if(autoShiftSwitches.includes(key))el.checked=key==='enabled'?!!s?.executionEnabled:!!cfg[key];else el.value=key==='protocol'?(s?.configuredProtocol||s?.protocol||'AUTO'):key==='speedBus'?(cfg.speedBus??''):(cfg[autoShiftNumbers[key]?.[0]||key]??el.defaultValue);}
+ const speed=$('autoShift_speedBus'), expected=s?.expectedSpeedBus;
+ for(const option of speed.options)option.disabled=expected!==Number(option.value);
+ if(s?.profileSupported===true&&(s?.speedBusSupported!==true||s?.protocolSupported!==true)){
+   // A saved incompatible source remains visible but cannot be enabled.
+   $('autoShift_enabled').disabled=true;
+ }
+ if(s?.executionEnabled&&!smartShiftBusy)$('autoShift_enabled').disabled=false; // allow OFF
  for(const [field,toggle] of [['pDeg','parkSteeringFallback'],['drDeg','steeringFallback'],['obstacleDeg','requireSteering']])$('autoShift_'+field).disabled=smartShiftBusy||!s||!cfg[toggle]||s.profileSupported!==true;
-  $('autoShiftState').textContent=s?.state||'Unavailable';$('autoShiftCandidate').textContent=s?(s.prearm?.candidate||s.target||'NONE')+' / '+(s.prearm?.source||s.source||'NONE'):'—';$('autoShiftReason').textContent=s?.reason||'—';$('autoShiftCounts').textContent=s?[s.engine?.sends||0,s.engine?.confirmations||0,s.engine?.failures||0].join(' / '):'—';$('autoShiftTemplates').textContent=s?(s.templates?.v12?.ready?'READY':'WAIT')+' / '+(s.templates?.v13V14?.ready?'READY':'WAIT'):'—';$('autoShiftWheelState').textContent=s?(s.scroll?.lastAction||'NONE')+' · '+(s.scroll?.pressed?'PRESSED':'released'):'—';$('autoShiftRadarState').textContent=s?(s.radar?.frontMinCm??'—')+' / '+(s.radar?.rearMinCm??'—')+' cm':'—';}
+  $('autoShiftState').textContent=s?.state||'Unavailable';$('autoShiftCandidate').textContent=s?(s.prearm?.candidate||s.target||'NONE')+' / '+(s.prearm?.source||s.source||'NONE'):'—';$('autoShiftReason').textContent=s?.profileSupported&&s.speedBusSupported===false?'车速来源不兼容，请选择当前车型支持的来源':s?.reason||'—';$('autoShiftCounts').textContent=s?[s.engine?.sends||0,s.engine?.confirmations||0,s.engine?.failures||0].join(' / '):'—';$('autoShiftTemplates').textContent=s?(s.templates?.v12?.ready?'READY':'WAIT')+' / '+(s.templates?.v13V14?.ready?'READY':'WAIT'):'—';$('autoShiftWheelState').textContent=s?(s.scroll?.lastAction||'NONE')+' · '+(s.scroll?.pressed?'PRESSED':'released'):'—';$('autoShiftRadarState').textContent=s?(s.radar?.frontMinCm??'—')+' / '+(s.radar?.rearMinCm??'—')+' cm':'—';}
 async function fetchSmartShift(){const g=smartShiftGeneration;try{const s=await jget('/api/smartshift/stats');if(smartShiftBusy||g!==smartShiftGeneration)return;smartShiftSaved=s;renderSmartShift(s);}catch(e){if(smartShiftBusy||g!==smartShiftGeneration)return;smartShiftSaved=null;renderSmartShift(null);}}
 async function updateSmartShift(key){if(smartShiftBusy||!smartShiftSaved)return;const el=$('autoShift_'+key);let value=autoShiftSwitches.includes(key)?(el.checked?'1':'0'):el.value;if(autoShiftNumbers[key]){const [,lo,hi]=autoShiftNumbers[key];if(!value.trim()||!Number.isInteger(Number(value))||Number(value)<lo||Number(value)>hi){return;}}
  smartShiftBusy=true;smartShiftGeneration++;renderSmartShift(smartShiftSaved);try{smartShiftSaved=await featurePostJson('/api/smartshift/update?'+new URLSearchParams({[key]:value}));}catch(e){try{smartShiftSaved=await jget('/api/smartshift/stats')}catch(x){smartShiftSaved=null}}finally{autoShiftEditing.delete(key);smartShiftBusy=false;smartShiftGeneration++;renderSmartShift(smartShiftSaved);}}
@@ -1737,11 +1746,20 @@ function formatHomeUptime(seconds){
   const clock=[h,m,sec].map(v=>String(v).padStart(2,'0')).join(':');
   return days?days+'天 '+clock:clock;
 }
+let homeUptimeLastMs=null;
 function renderHomeUptime(seconds){
   const value=$('homeUptime');if(value)value.textContent=formatHomeUptime(seconds);
+  homeUptimeLastMs=Number.isSafeInteger(seconds)&&seconds>=0?Date.now():null;
+}
+function acceptHomeUptime(seconds){
+  if(Number.isSafeInteger(seconds)&&seconds>=0)renderHomeUptime(seconds);
+  else expireHomeUptime();
+}
+function expireHomeUptime(){
+  if(homeUptimeLastMs!==null&&Date.now()-homeUptimeLastMs>12000)renderHomeUptime(null);
 }
 function renderHomeFast(s){
-  renderHomeUptime(s?.uptimeS);
+  acceptHomeUptime(s?.uptimeS);
   const n=s?.nag||{},b=s?.blink||{},sum=s?.summon||{},t=s?.cantraffic||{},r=s?.r79||{};
   // HOME-only fast telemetry. Never mutates hidden Settings/LAB/feature-panel DOM.
   const tsl9=Number(nagCfg?.method)===1,signal=$('torque'),signalLabel=$('homeNagSignalLabel');if(tsl9){signal.textContent=String(n.handsOnState??'—');signalLabel.textContent='方向盘接管状态'}else{signal.textContent=(Number(n.torque)>=0?'+':'−')+Math.abs(Number(n.torque||0)).toFixed(2);signalLabel.textContent='原厂扭矩（Nm）'}
@@ -1775,10 +1793,10 @@ async function fetchHomeSnapshot(forceSlow=false){
     const includeSlow=forceSlow||Date.now()-homeSlowLast>=2000;
     let url='/api/snapshot?groups=home-fast';if(includeSlow)url+='&slow=1';
     const s=await jget(url);renderHomeFast(s?.fast||{});if(s?.slow){renderHomeSlow(s.slow);homeSlowLast=Date.now()}
-  }catch(e){renderHomeUptime(null)}finally{pageSnapshotBusy=false}
+  }catch(e){expireHomeUptime()}finally{pageSnapshotBusy=false}
 }
 async function fetchSettingsSnapshot(){const s=await fetchPageSnapshot('settings-lite');if(s){renderSettingsLite(s);settingsLiteValid=true}}
-async function fetchHeartbeat(){await fetchPageSnapshot('heartbeat')}
+async function fetchHeartbeat(){const s=await fetchPageSnapshot('heartbeat');acceptHomeUptime(s?.uptimeS)}
 // Actions/Thermal UI ported from the supplied 3dfx v3.29.2 秒ource.
 let preheatSaved=null,preheatSaving=false,preheatAltPhase=false;
 /* The live gate the engine is waiting on, in the strip's own words. Only the

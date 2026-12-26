@@ -6264,6 +6264,7 @@ static void httpSnapshot() {
     String json;
     JsonWriterArduino writer(json);
     p4ChipTemperatureWriteStatus(writer);
+    writer.u32("uptimeS", (uint32_t)(esp_timer_get_time() / 1000000LL));
     writer.finish();
     server.sendHeader("Cache-Control", "no-store");
     server.send(200, "application/json", json);
@@ -6271,7 +6272,12 @@ static void httpSnapshot() {
   }
   if (groups == "heartbeat") {
     server.sendHeader("Cache-Control", "no-store");
-    server.send(200, "application/json", "{\"ok\":true}");
+    String json;
+    JsonWriterArduino writer(json);
+    writer.boolean("ok", true);
+    writer.u32("uptimeS", (uint32_t)(esp_timer_get_time() / 1000000LL));
+    writer.finish();
+    server.send(200, "application/json", json);
     return;
   }
   if (groups == "home-lite") {
