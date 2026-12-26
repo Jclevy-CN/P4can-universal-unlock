@@ -55,3 +55,37 @@ static inline void lightingApButtonTick(LightingApButtonPure &s,bool authorized,
     s.running=true;s.candidate=false;
   }
 }
+
+// Explicit engineering-build input adapter. The physical button toggles the
+// request; it never manufactures a button edge. An interrupted interval
+// requires a new released -> pressed sequence. No persisted running state.
+struct LightingApButtonCoursePure {
+  bool idleSeen=false, held=false, running=false;
+  uint32_t sampleMs=0, startedMs=0;
+};
+static constexpr uint32_t LIGHTING_AP_COURSE_RUN_MS=5000u;
+static inline bool lightingApButtonCourseActive(const LightingApButtonCoursePure &s,
+                                                 bool eligible,uint32_t now){
+  return eligible && s.running &&
+    lightingApButtonAge(now,s.sampleMs,LIGHTING_AP_BUTTON_FRESH_MS) &&
+    uint32_t(now-s.startedMs)<LIGHTING_AP_COURSE_RUN_MS;
+}
+static inline void lightingApButtonCourseTick(LightingApButtonCoursePure &s,
+                                               bool eligible,uint32_t now){
+  if(!eligible||!lightingApButtonAge(now,s.sampleMs,LIGHTING_AP_BUTTON_FRESH_MS)||
+     (s.running&&uint32_t(now-s.startedMs)>=LIGHTING_AP_COURSE_RUN_MS))s={};
+}
+static inline void lightingApButtonCourseObserve(LightingApButtonCoursePure &s,
+                                                  bool eligible,bool pressed,uint32_t now){
+  lightingApButtonCourseTick(s,eligible,now);
+  if(!eligible)return;
+  const bool edge=pressed&&!s.held;
+  s.sampleMs=now;
+  s.held=pressed;
+  if(edge&&s.idleSeen){
+    s.idleSeen=false;
+    s.running=!s.running;
+    s.startedMs=s.running?now:0u;
+  }
+  if(!pressed)s.idleSeen=true;
+}

@@ -30,6 +30,8 @@ jobs:
           "$RUNNER_TEMP/lighting-test"
           g++ -std=c++17 -Wall -Wextra -Werror -Wno-unused-function -Wno-misleading-indentation -DP4_LIGHTING_ISOLATED_BENCH=1 -fsanitize=address,undefined -I. tests/test_lighting_runtime.cpp -o "$RUNNER_TEMP/lighting-bench-test"
           "$RUNNER_TEMP/lighting-bench-test"
+          g++ -std=c++17 -Wall -Wextra -Werror -Wno-unused-function -Wno-misleading-indentation -DP4_LIGHTING_CLOSED_COURSE=1 -fsanitize=address,undefined -I. tests/test_lighting_runtime.cpp -o "$RUNNER_TEMP/lighting-course-test"
+          "$RUNNER_TEMP/lighting-course-test"
           python3 tests/test_fsd_lite.py
           node tests/test_fsd_home_status.cjs
           node tests/test_fsd_ambient_ui.cjs

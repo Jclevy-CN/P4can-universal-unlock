@@ -174,6 +174,47 @@ int main(){
  body();stalk(0);stalk(2);lightingService();assert(!lightingState.run.running&&sent.empty());
  auto button=[&](bool down){uint8_t d[8]={1,0,0,0,0,uint8_t(down?0x80:0),0,0};lightingObserve(P4_BODY,0x3c2,8,d,3,now);};
  auto latched=[&](){uint8_t d[8]={0,0,0,0x20,0x20,0,0,0};lightingObserve(P4_BODY,0x3f5,8,d,3,now);};
+#if defined(P4_LIGHTING_CLOSED_COURSE) && P4_LIGHTING_CLOSED_COURSE == 1
+ // Course build: real press toggles a bounded BODY request, never replays a
+ // physical button frame. Valid feedback and fresh AP/template are required.
+ auto report=[&](uint8_t lamp){uint8_t d[8]={lamp};lightingObserve(P4_BODY,0x3f6,8,d,3,now);};
+ auto samples=[&](){fresh();body();latched();report(0);};
+ samples();button(true);lightingService();assert(!lightingState.apButtonCourse.running&&sent.empty());
+ now+=100;samples();button(false);lightingService();
+ now+=100;samples();button(true);lightingService();
+ assert(lightingState.apButtonCourse.running&&sent.size()==1&&sent.back().can_id==0x3e9);
+ assert((sent.back().data[1]&0x18)==0x10);
+ assert(ffLightingConfigJson().find("\"apCourseTestActive\":true")!=std::string::npos);
+ now+=100;samples();button(true);lightingService();assert(lightingState.apButtonCourse.running);
+ now+=100;samples();button(false);lightingService();
+ now+=100;samples();button(true);n=sent.size();lightingService();
+ assert(!lightingState.apButtonCourse.running&&sent.size()==n);
+ // A new edge is required after cancellation, failure, staleness or timeout.
+ now+=100;samples();button(false);lightingService();
+ now+=100;samples();button(true);lightingService();assert(lightingState.apButtonCourse.running);
+ now+=100;samples();report(0x80);n=sent.size();lightingService();
+ assert(!lightingState.apButtonCourse.running&&sent.size()==n);
+ now+=100;samples();button(true);lightingService();assert(!lightingState.apButtonCourse.running);
+ now+=100;samples();button(false);lightingService();
+ now+=100;samples();button(true);lightingService();assert(lightingState.apButtonCourse.running);
+ const uint32_t courseStart=now;
+ while(now-courseStart<5000u){now+=100;samples();button(false);lightingService();}
+ assert(!lightingState.apButtonCourse.running);
+ n=sent.size();now+=100;samples();button(false);lightingService();assert(sent.size()==n);
+ now+=100;samples();button(true);txSuccess=false;lightingService();
+ assert(!lightingState.apButtonCourse.running);txSuccess=true;
+ now+=100;samples();button(false);lightingService();
+ now+=100;samples();button(true);lightingService();assert(lightingState.apButtonCourse.running);
+ now+=201;fresh();latched();report(0);button(false);n=sent.size();lightingService();
+ assert(!lightingState.apButtonCourse.running&&sent.size()==n);
+ for(const auto &f:sent)assert(f.can_id==0x3e9);
+ reset();testVehicleProfile=VEHICLE_MODEL_3_HIGHLAND;assert(lightingSettingsSave(true,0,true,false));assert(lightingHighTriggerSave(1));
+ samples();button(false);now+=100;samples();button(true);lightingService();
+ assert(lightingState.apButtonCourse.running&&!lightingState.strobe.high.armed);
+ gateAPActive=false;now+=100;button(true);n=sent.size();lightingService();
+ assert(!lightingState.apButtonCourse.running&&!lightingState.strobe.high.armed&&sent.size()==n);
+ now+=100;button(false);lightingService();now+=100;button(true);lightingService();assert(lightingState.strobe.high.armed);
+#else
  // Startup held, short tap, and an OEM latch without a new valid gesture do not arm.
  button(true);latched();lightingService();assert(!lightingState.apButton.running);
  now+=100;fresh();button(false);dark();lightingService();
@@ -206,6 +247,7 @@ int main(){
  gateAPActive=false;now+=100;fresh();button(true);lightingService();assert(!lightingState.strobe.high.armed&&sent.empty());
  // Only a new press after release outside AP may go to the old strobe path.
  now+=100;button(false);lightingService();now+=100;button(true);lightingService();assert(lightingState.strobe.high.armed);
+#endif
  testVehicleProfile=VEHICLE_MODEL_YL;
  server.args={{"apForcedHighBeam","1"}};httpFfLightingUpdate();assert(server.status==409);
  server.args={{"apForcedHighBeam","0"}};httpFfLightingUpdate();assert(server.status==200&&!lightingPermission);

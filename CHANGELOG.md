@@ -487,3 +487,11 @@ Build-only correction: accept only Arduino's exact leading #line 1 directive for
 - Enable AP native handoff for verified standard BODY profile definitions in the normal configuration interface; require physical hold and fresh OEM latch feedback, cancel on next press, dip/fault, stale signal, AP exit or recovery. Do not inject new button/forced-beam commands for this path.
 - Reserve shared button for OEM during AP native handoff; keep original strobe outside AP. Preserve manual and automatic fog configuration.
 - Add input-mode diagnostics, standalone and runtime host tests, and PR regression trigger. No hardware validation claimed.
+
+
+## FSD Lite.4.12 candidate — closed-course steering-wheel input tests
+- Add a separately marked engineering variant with short-press start/cancel,
+  fresh-data checks, bounded BODY request and explicit fault/transport stop.
+  Normal build and original stalk output semantics unchanged.
+- No synthetic steering-wheel replay/top-up train; no hardware equivalence or
+  acceptance claimed. Regression covers normal, bench and course variants.

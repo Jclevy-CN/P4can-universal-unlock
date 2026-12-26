@@ -166,3 +166,28 @@ The legacy stalk forced-beam path is unchanged except for the explicit
 profile capability gate. Button mode does not substitute for OEM high beams
 in AP/FSD software that refuses a native request. No vehicle validation of
 this new path has been performed.
+
+
+## 4.12 candidate: closed-course steering-wheel request
+
+The course variant is a separate, explicitly identified engineering build for
+real vehicles on a physically closed test course, not the isolated-bench
+build. Ordinary builds retain the 4.11 button path and the Legacy path remains
+unchanged in either variant. No route detection or public-road approval is
+provided. A supervisor-controlled physical disconnect and closed-course
+lighting test precautions are prerequisites for vehicle acceptance.
+
+With the existing AP beam permission, a fresh released-to-pressed steering
+wheel input toggles a test request. The request reuses the existing BODY
+decision-frame writer, preserving the unrelated bits and checksum, but it
+does not send synthetic steering-wheel button frames. It is therefore not
+full equivalence with the stalk pulse train and lamp acceptance is unknown.
+Each request is limited to five seconds. A fresh AP state, genuine button
+sample, original BODY template and valid bilateral lamp status are required.
+Fault, stale data, permission or profile change, transport recovery, turn
+activity or failed transmission invalidates it. Another physical release and
+press is required after cancellation. No runtime request is persisted.
+The API distinguishes active test request from actual OEM-confirmed beam.
+The build flag is off by default and must not be enabled in a normal release.
+Host tests verify generated requests only, not physical lamp acceptance or
+CAN timing. No real-vehicle testing has been completed.
