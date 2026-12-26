@@ -153,14 +153,14 @@ body.p4-2027 .apStateDot{width:8px;height:8px;border-radius:50%;background:var(-
 body.p4-2027 .mode,body.p4-2027 .page[data-page="home"] .mode{margin:13px 0 11px;font-size:clamp(54px,18vw,72px);line-height:.9;font-weight:300;letter-spacing:-.06em;white-space:nowrap;color:var(--accent)!important;transition:color .6s}
 body.p4-2027 .modeSub{overflow:hidden;color:var(--field-ink);font-size:15px;line-height:1.4;white-space:nowrap;text-overflow:ellipsis;opacity:.85}
 body.p4-2027 .metrics,body.p4-2027 #homeMetrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:12px;margin-top:29px;padding:0;background:transparent;border:0;border-radius:0;overflow:visible;box-shadow:none}
-body.p4-2027 #homeMetrics{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+body.p4-2027 #homeMetrics{grid-template-columns:repeat(4,minmax(0,1fr))!important}
 @media(max-width:600px){body.p4-2027 #homeMetrics{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 body.p4-2027 .metric,body.p4-2027 #homeMetrics .metric{min-width:0;padding:12px 2px 0;background:transparent;border-top:1px solid currentColor;text-align:center}
 body.p4-2027 .metric .k{margin-top:5px;font-size:11px;font-weight:400;line-height:1.2;color:var(--field-ink);opacity:.72;text-transform:none}
 body.p4-2027 .metric .v,body.p4-2027 #homeMetrics .metric .v{margin-top:0;font-size:24px;font-weight:500;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--field-ink)!important}
 body.p4-2027 #homeBlinkMetric .v.blinkStateMedium{font-size:16px!important;letter-spacing:-.03em!important}
-body.p4-2027 .quickStrip,body.p4-2027 #homeQuickStrip{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px;margin:0;padding:0;background:transparent;border:0;border-radius:0;overflow:visible}
-body.p4-2027 #homeQuickStrip.tuCols2{grid-template-columns:repeat(2,minmax(0,1fr))!important}
+body.p4-2027 #homeMetrics #homeUptime{font-size:clamp(16px,5vw,22px);overflow-wrap:anywhere}
+body.p4-2027 .quickStrip{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px;margin:0;padding:0;background:transparent;border:0;border-radius:0;overflow:visible}
 body.p4-2027 .quickMini{min-width:0;height:112px;padding:15px 8px 12px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;text-align:center;background:var(--card);border:0!important;border-radius:24px;color:var(--field-ink);transition:background .35s,color .35s}
 body.p4-2027 .quickMini:has(input:checked){background:var(--field-ink);color:var(--field)}
 body.p4-2027 .quickMini .qt{max-width:100%;font-size:14px;font-weight:600;line-height:1.2;white-space:nowrap;letter-spacing:-.02em}
@@ -318,7 +318,7 @@ html:has(.rebootScreen.show),body.p4-2027:has(.rebootScreen.show){background:var
   body.p4-2027 .globaltop{padding-left:18px;padding-right:18px}
   body.p4-2027 .mode,body.p4-2027 .page[data-page="home"] .mode{font-size:clamp(49px,17.2vw,66px)}
   body.p4-2027 .modeSub{font-size:13px}
-  body.p4-2027 .quickStrip,body.p4-2027 #homeQuickStrip{gap:8px}
+  body.p4-2027 .quickStrip{gap:8px}
   body.p4-2027 .quickMini{padding-left:5px;padding-right:5px}
   body.p4-2027 .quickMini .qt{font-size:12.5px}
   body.p4-2027 .quickMini .qs{font-size:9.5px}
@@ -644,7 +644,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
  body.p4-2027 #preheatRaw .value{display:block;width:100%;text-align:left}
 }
 </style>
-<style>body.p4-2027 #homeQuickStrip{grid-template-columns:1fr!important}body.p4-2027 .homeInjectionGrid{grid-template-areas:'can1 can2 can3'!important;grid-template-rows:auto!important}#homeQuickStrip[hidden]{display:none!important}</style>
+<style>body.p4-2027 .homeInjectionGrid{grid-template-areas:'can1 can2 can3'!important;grid-template-rows:auto!important}</style>
 </head>
 <body class="p4-2027" data-ap="STANDBY">
 <section aria-label="Vehicle profile setup" class="setupShell" id="vehicleSetup">
@@ -683,11 +683,9 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <div class="metric"><div class="v" id="torque">—</div><div class="k" id="homeNagSignalLabel">原厂扭矩（Nm）</div></div>
 <div class="metric"><div class="v" id="homeS3xy">0 / 0</div><div class="k">蓝牙按键</div></div>
 <div class="metric" id="homeBlinkMetric"><div class="v" id="blinkerState">—</div><div class="k">转向灯</div></div>
+<div class="metric"><div class="v" id="homeUptime">—</div><div class="k">设备运行时间</div></div>
 <div class="metric visuallyHidden" id="homeNagMetric"><div class="v" id="nagState">—</div><div class="k">NAG</div></div>
 </div></section>
-<section class="card quickStrip threeCols tuCols3" id="homeQuickStrip">
-<div class="quickMini" id="nagQuickTile"><div class="qt">减少方向盘接管提醒</div><div class="qs" id="nagModeSub">模式 —</div><label class="toggle"><input id="nagToggle" type="checkbox"/><span class="track"></span></label></div>
-</section>
 <div class="homeInjectionGrid">
 <section class="card homeCanCard" id="homeCanCard"><div class="homeCanColumns"><div class="homeBus"><div class="homeBusName" data-role="BODY" id="homeCan1Name">CAN 1<span class="homeBusRole">车身</span></div><div class="badge" id="can1Badge">—</div><div class="homeBusVal" id="can1Traffic">等待中</div></div><div class="homeBus"><div class="homeBusName" data-role="CHASSIS" id="homeCan2Name">CAN 2<span class="homeBusRole">底盘</span></div><div class="badge" id="can2Badge">—</div><div class="homeBusVal" id="can2Traffic">等待中</div></div><div class="homeBus"><div class="homeBusName" data-role="PARTY" id="homeCan3Name">CAN 3<span class="homeBusRole">PARTY</span></div><div class="badge" id="can3Badge">—</div><div class="homeBusVal" id="can3Traffic">等待中</div></div></div><details id="homeCanDetails"><summary>详情<span class="chev">›</span></summary><div class="body"><div class="r"><span class="rk2">CAN 1 · <span data-can-role="1">车身</span></span><span id="can1Age">尚无报文</span></div><div class="r"><span class="rk2">CAN 2 · <span data-can-role="2">底盘</span></span><span id="can2Age">尚无报文</span></div><div class="r"><span class="rk2">CAN 3 · <span data-can-role="3">PARTY</span></span><span id="can3Age">尚无报文</span></div></div><div class="softNote">“已连接”表示仪表盘连接正常；“运行中”表示 CAN 控制器已启动；“实时”表示近期收到过报文。TX OK 仅统计驱动队列接受的报文，不代表报文已在线路上传输完成或已被 ECU 接受。</div></details></section>
 </div>
@@ -1105,7 +1103,7 @@ async function refreshHeaderTemperature(){
  }catch(e){showHeaderTemperature(null)}finally{headerTempBusy=false}
 }
 setInterval(refreshHeaderTemperature,5000);
-function setConn(good){if(!good)showHeaderTemperature(null);document.querySelectorAll('[data-conn]').forEach(e=>{if(otaUiPhase==='uploading'){e.textContent='Updating…';e.className='live busy';return}if(otaUiPhase==='rebooting'){e.textContent='Rebooting…';e.className='live busy';return}if(otaUiPhase==='reconnecting'){e.textContent='正在重新连接…';e.className='live busy';return}if(downloadInProgress){e.textContent=downloadProgress===null?'Downloading…':`Downloading… ${downloadProgress}%`;e.className='live busy';return}e.textContent=good?'已连接':'已断开';e.className='live'+(good?' ok':'')})}
+function setConn(good){if(!good){showHeaderTemperature(null);renderHomeUptime(null);}document.querySelectorAll('[data-conn]').forEach(e=>{if(otaUiPhase==='uploading'){e.textContent='Updating…';e.className='live busy';return}if(otaUiPhase==='rebooting'){e.textContent='Rebooting…';e.className='live busy';return}if(otaUiPhase==='reconnecting'){e.textContent='正在重新连接…';e.className='live busy';return}if(downloadInProgress){e.textContent=downloadProgress===null?'Downloading…':`Downloading… ${downloadProgress}%`;e.className='live busy';return}e.textContent=good?'已连接':'已断开';e.className='live'+(good?' ok':'')})}
 function ok(){lastOk=Date.now();setConn(true)}setInterval(()=>{if(otaUiPhase!=='idle'){setConn(true);return}if(downloadInProgress){setConn(true);return}if(Date.now()-lastOk>4200)setConn(false)},700);
 async function downloadFile(url,name,label){return managedDownload(url,name,false)}
 function setDownloadProgress(value){downloadProgress=value===null?null:Math.max(0,Math.min(100,Math.round(Number(value)||0)));setConn(true)}
@@ -1368,7 +1366,7 @@ function nagTsl9RouteInfo(){
 }
 function renderNagCfg(){
   if(!nagCfg)return;
-  syncChecks(['nagToggle','nagToggle2'],nagCfg.enabled);
+  syncChecks(['nagToggle2'],nagCfg.enabled);
   const ss=window.__p4NagTsl9Supported!==false,ts=window.__p4NagTorqueSupported!==false,tsl9=Number(nagCfg.method)===1&&ss,sq=Number(nagCfg.tsl9Sequence)===1?1:0,tw=Number(nagCfg.tsl9Window)===1?1:0,im=Number(nagCfg.tsl9InputMode)===1?1:0,lr=Number(nagCfg.tsl9LegacyRoute)===1?1:0,legacyRoute=!!nagCfg.tsl9LegacyRouteSelectable,tri=nagTsl9RouteInfo(),rt=tri.route,me=$('nagMethod');
   if(me){me.value=tsl9?'1':'0';me.options[0].disabled=!ts;me.options[1].textContent='TSL9 · '+tri.id;me.options[1].disabled=!ss;me.options[1].hidden=!ss;me.disabled=!(ts&&ss)}
   $('nagMethodDesc').textContent=tsl9?'TSL9 · '+rt:ts?'扭矩 · PARTY CAN A':'Unavailable';
@@ -1379,13 +1377,11 @@ function renderNagCfg(){
   $('tsl9RightPeriodicWrap').classList.toggle('tuUiHidden',!tsl9||!ss||!im);$('tsl9RightPeriodicToggle').checked=!!nagCfg.tsl9RightPeriodicEnabled;$('tsl9RightPeriodicToggle').disabled=!tsl9||!ss||!im;$('tsl9RightPeriodicInterval').value=String(nagCfg.tsl9RightPeriodicIntervalSeconds??30);$('tsl9RightPeriodicInterval').disabled=!tsl9||!ss||!im;
   $('tsl9LegacyRouteWrap').classList.toggle('tuUiHidden',!tsl9||!legacyRoute);$('tsl9LegacyRoute').value=String(lr);$('tsl9LegacyRoute').disabled=!tsl9||!legacyRoute;
   $('nagTorqueModeControls').classList.toggle('tuUiHidden',tsl9);$('nagTorqueLinks').classList.toggle('tuUiHidden',tsl9);if(tsl9){$('nagAdvancedCard').classList.add('tuUiHidden');$('nagAdvancedOpen').setAttribute('aria-expanded','false')}
-  for(const id of ['nagToggle','nagToggle2'])$(id).disabled=!window.__p4NagSupported;
+  $('nagToggle2').disabled=!window.__p4NagSupported;
   $('nagIgnoreApStateWrap').classList.toggle('tuUiHidden',tsl9||!ts);$('nagIgnoreApStateToggle').checked=!!nagCfg.ignoreApState;$('nagIgnoreApStateToggle').disabled=tsl9||!ts;
   $('nagPauseZeroToggle').checked=!!nagCfg.pauseAtZeroSpeed;$('nagPauseZeroToggle').disabled=tsl9||!ts;
   $('nagPauseLaneChangeToggle').checked=!!nagCfg.pauseDuringLaneChange;$('nagPauseLaneChangeToggle').disabled=tsl9||!ts;
   const rawMode=Number(nagCfg.mode),m=[0,1,3,7].includes(rawMode)?rawMode:7,isH=m===7,hi=nagModeHInfo(),ml=m===1?'模式 B · 突发 / 暂停':m===3?'模式 C · 随机游走':isH?hi.title:'模式 A';
-  const quickModeLabel=tsl9?(sq?'TSL9 · 扩展':'TSL9 · V8.2'):m===0?'模式 A':m===1?'模式 B':m===3?'模式 C':isH?hi.quick:'模式 A';
-  $('nagModeSub').textContent=quickModeLabel;
   $('setNagDesc').textContent="自动驾驶时减少方向盘接管提醒。";
   $('modeA').classList.toggle('primary',!tsl9&&m===0);$('modeB').classList.toggle('primary',!tsl9&&m===1);$('modeC').classList.toggle('primary',!tsl9&&m===3);$('modeH').classList.toggle('primary',!tsl9&&isH);
   for(const id of ['modeA','modeB','modeC','modeH'])if($(id))$(id).disabled=tsl9||!ts;
@@ -1695,7 +1691,7 @@ async function toggleNag(v,k='enabled'){return updateNagValue(k,v?'1':'0')}
 async function toggleNagPauseZero(v){return toggleNag(v,'pauseAtZeroSpeed')}
 async function updateNagMethod(){const method=Number($('nagMethod')?.value);if(method!==0&&method!==1)return;await updateNagValue('method',method)}
 async function updateTsl9Sequence(){const sequence=Number($('tsl9Sequence')?.value);if(sequence!==0&&sequence!==1)return;await updateNagValue('tsl9Sequence',sequence)}
-$('nagIgnoreApStateToggle').onchange=e=>toggleNag(e.target.checked,'ignoreApState');$('nagToggle').onchange=e=>toggleNag(e.target.checked);$('nagToggle2').onchange=e=>toggleNag(e.target.checked);$('nagPauseZeroToggle').onchange=e=>toggleNagPauseZero(e.target.checked);
+$('nagIgnoreApStateToggle').onchange=e=>toggleNag(e.target.checked,'ignoreApState');$('nagToggle2').onchange=e=>toggleNag(e.target.checked);$('nagPauseZeroToggle').onchange=e=>toggleNagPauseZero(e.target.checked);
 $('nagPauseLaneChangeToggle').onchange=e=>toggleNag(e.target.checked,'pauseDuringLaneChange');
 if($('nagMethod'))$('nagMethod').onchange=updateNagMethod;if($('tsl9Sequence'))$('tsl9Sequence').onchange=updateTsl9Sequence;if($('tsl9Window'))$('tsl9Window').onchange=e=>toggleNag(e.target.checked,'tsl9Window');
 if($('tsl9InputMode'))$('tsl9InputMode').onchange=e=>updateNagValue('tsl9InputMode',e.target.value);if($('torqueRightScrollToggle'))$('torqueRightScrollToggle').onchange=e=>updateNagValue('torqueRightScrollEnabled',e.target.checked?1:0);if($('torqueRightScrollInterval'))$('torqueRightScrollInterval').onchange=e=>{const v=Number(e.target.value);if(Number.isInteger(v)&&v>=1&&v<=600)updateNagValue('torqueRightScrollIntervalSeconds',v);else renderNagCfg()};if($('torqueRightScrollPattern'))$('torqueRightScrollPattern').onchange=e=>updateNagValue('torqueRightScrollPattern',e.target.value);if($('tsl9RightPeriodicToggle'))$('tsl9RightPeriodicToggle').onchange=e=>updateNagValue('tsl9RightPeriodicEnabled',e.target.checked?1:0);if($('tsl9RightPeriodicInterval'))$('tsl9RightPeriodicInterval').onchange=e=>{const v=Number(e.target.value);if(Number.isInteger(v)&&v>=1&&v<=600)updateNagValue('tsl9RightPeriodicIntervalSeconds',v);else renderNagCfg()};
@@ -1733,7 +1729,19 @@ $('otaUpload').onclick=async()=>{
 };
 let pageSnapshotBusy=false;
 async function fetchPageSnapshot(group){if(pageSnapshotBusy)return null;pageSnapshotBusy=true;try{return await jget('/api/snapshot?groups='+encodeURIComponent(group))}catch(e){return null}finally{pageSnapshotBusy=false}}
+// Use only device-reported seconds. Missing/invalid telemetry is unknown,
+// not a zero uptime or a browser-side clock.
+function formatHomeUptime(seconds){
+  if(!Number.isSafeInteger(seconds)||seconds<0)return '—';
+  const days=Math.floor(seconds/86400),h=Math.floor(seconds%86400/3600),m=Math.floor(seconds%3600/60),sec=seconds%60;
+  const clock=[h,m,sec].map(v=>String(v).padStart(2,'0')).join(':');
+  return days?days+'天 '+clock:clock;
+}
+function renderHomeUptime(seconds){
+  const value=$('homeUptime');if(value)value.textContent=formatHomeUptime(seconds);
+}
 function renderHomeFast(s){
+  renderHomeUptime(s?.uptimeS);
   const n=s?.nag||{},b=s?.blink||{},sum=s?.summon||{},t=s?.cantraffic||{},r=s?.r79||{};
   // HOME-only fast telemetry. Never mutates hidden Settings/LAB/feature-panel DOM.
   const tsl9=Number(nagCfg?.method)===1,signal=$('torque'),signalLabel=$('homeNagSignalLabel');if(tsl9){signal.textContent=String(n.handsOnState??'—');signalLabel.textContent='方向盘接管状态'}else{signal.textContent=(Number(n.torque)>=0?'+':'−')+Math.abs(Number(n.torque||0)).toFixed(2);signalLabel.textContent='原厂扭矩（Nm）'}
@@ -1767,7 +1775,7 @@ async function fetchHomeSnapshot(forceSlow=false){
     const includeSlow=forceSlow||Date.now()-homeSlowLast>=2000;
     let url='/api/snapshot?groups=home-fast';if(includeSlow)url+='&slow=1';
     const s=await jget(url);renderHomeFast(s?.fast||{});if(s?.slow){renderHomeSlow(s.slow);homeSlowLast=Date.now()}
-  }catch(e){}finally{pageSnapshotBusy=false}
+  }catch(e){renderHomeUptime(null)}finally{pageSnapshotBusy=false}
 }
 async function fetchSettingsSnapshot(){const s=await fetchPageSnapshot('settings-lite');if(s){renderSettingsLite(s);settingsLiteValid=true}}
 async function fetchHeartbeat(){await fetchPageSnapshot('heartbeat')}
@@ -2229,10 +2237,9 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
     profileStatus=s;window.__p4ProfileId=Number(s.profile);window.__p4TopologyId=Number(s.topology);window.__p4PedalMapSupported=!!s.pedalMapSupported;window.__p4AdvancedEapSupported=!!s.advancedEapSupported;window.__p4TurnSignalSupported=Number(s.turn)!==0;window.__p4ApLaneChangeSupported=Number(s.turn)===1;window.__p4PreheatSupported=!!s.preheatSupported;window.__p4NagSupported=!!s.nagSupported;window.__p4NagTorqueSupported=!!s.nagTorqueSupported;window.__p4NagTsl9Supported=!!s.nagTsl9Supported;window.__p4CanBName=s.canB||'';const p=PROFILES[Number(s.profile)],t=TOPOLOGIES[Number(s.topology)];if(!p||!t)return;
     q('activeProfileModel').textContent=p.name;q('activeProfileBadge').textContent=p.badge;renderPhysicalCanLabels(s.profile);
     const nagSupported=!!s.nagSupported,advSupported=!!s.advancedEapSupported;
-    q('nagQuickTile')?.classList.toggle('hiddenByProfile',!nagSupported);q('homeNagMetric')?.classList.toggle('hiddenByProfile',!nagSupported);q('nagSettingsRow')?.classList.toggle('hiddenByProfile',!nagSupported);q('nagModeHSettingsRow')?.classList.toggle('hiddenByProfile',!nagSupported);
+    q('homeNagMetric')?.classList.toggle('hiddenByProfile',!nagSupported);q('nagSettingsRow')?.classList.toggle('hiddenByProfile',!nagSupported);q('nagModeHSettingsRow')?.classList.toggle('hiddenByProfile',!nagSupported);
     q('driverWindowLabRow')?.classList.toggle('hiddenByProfile',Number(s.profile)!==1);
-    q('homeQuickStrip').hidden=!nagSupported;
-    if(q('nagToggle'))q('nagToggle').disabled=!nagSupported;if(q('nagToggle2'))q('nagToggle2').disabled=!nagSupported;if(q('nagPauseZeroToggle'))q('nagPauseZeroToggle').disabled=!nagSupported;if(q('nagPauseLaneChangeToggle'))q('nagPauseLaneChangeToggle').disabled=!s.nagTorqueSupported||Number(nagCfg?.method)===1;
+    if(q('nagToggle2'))q('nagToggle2').disabled=!nagSupported;if(q('nagPauseZeroToggle'))q('nagPauseZeroToggle').disabled=!nagSupported;if(q('nagPauseLaneChangeToggle'))q('nagPauseLaneChangeToggle').disabled=!s.nagTorqueSupported||Number(nagCfg?.method)===1;
   }
   async function saveProfile(){
     if(q('saveProfileBtn').disabled)return;

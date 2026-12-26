@@ -5750,8 +5750,10 @@ static String homeFastSnapshotToJson() {
   twai_status_info_t twaiHome = {};
   const bool twaiHomeOk = p4CanReadBStatusForWeb(&twaiHome) == ESP_OK;
 
-  String j; j.reserve(820);
+  String j; j.reserve(852);
   JsonWriterArduino jw(j);
+  // Monotonic time since device boot, independent of vehicle CAN traffic.
+  jw.u32("uptimeS", (uint32_t)(esp_timer_get_time() / 1000000LL));
   jw.beginObject("nag");
   jw.fixed("torque", (int32_t)nagRealTorqueCenti, 2u);
   jw.u32("handsOnState", nagHomeCtx.handsOnState);
