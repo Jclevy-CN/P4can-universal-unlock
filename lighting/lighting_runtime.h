@@ -1,6 +1,7 @@
 #pragma once
 #include "../config_transaction.h"
 #include "lighting_reference_pure.h"
+#include "lighting_ap_button_pure.h"
 #include "lighting_ambient_pure.h"
 #include "lighting_ambient_engine_pure.h"
 #include "lighting_automation_pure.h"
@@ -19,6 +20,7 @@ struct LightingRuntime {
   uint32_t epoch=0;
   LightingTemplate stalk, body;
   LightingAp1RunPure run={};
+  LightingApButtonPure apButton={};
   LightingAp1PushPure train={};
   LightingDynHighPure dynamic={};
   LightingBrakeSignalPure brake[2]={};
@@ -123,6 +125,9 @@ static constexpr bool lightingBenchOutput=false;
 #endif
 static bool lightingBlindAmbientSupported(){
   return !vehicleProfileSetupMode&&!vehicleProfileNvsError&&activeProfileBodyControlsSupported();
+}
+static bool lightingApInputSupported(){
+  return activeProfileHighBeamInput()!=HIGH_BEAM_INPUT_NONE;
 }
 static bool lightingAutoFogOutputSupported(){
   return !vehicleProfileSetupMode&&!vehicleProfileNvsError&&activeProfileBodyControlsSupported();
@@ -368,7 +373,17 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
     s.brake[i]=i==0?lightingDecodeBrake145Pure(data,dlc):lightingDecodeBrake39DPure(data,dlc);s.brakeMs[i]=ms;s.brakeSeen[i]=true;
   }
   if(bus==P4_BODY){
-    lightingStrobeObserveFog(s.strobe,id,dlc,data,ms);
+    const auto input=activeProfileHighBeamInput();
+    const bool nativeOwns=input==HIGH_BEAM_INPUT_BUTTON&&lightingConfigOk&&lightingPermission&&ap;
+    const bool genuineButton=lightingStrobeObserveFog(s.strobe,id,dlc,data,ms,nativeOwns);
+    if(genuineButton){
+      const bool alreadyLatched=lightingApButtonAge(ms,s.beam5Ms,LIGHTING_3F5_FRESH_MS)&&
+        s.beam5==LIGHTING_3F5_HIGH_BEAM_LATCHED&&(s.beamD4&LIGHTING_3F5_LATCHED_FUNCTION_BIT)!=0u;
+      const bool wasRunning=s.apButton.running;
+      const bool wasHeld=s.apButton.held;
+      lightingApButtonObserve(s.apButton,nativeOwns,(data[5]&0x80u)!=0u,ms);
+      if(alreadyLatched&&!wasRunning&&!wasHeld&&s.apButton.held)s.apButton.candidate=false;
+    }
     if(id==0x3f5u&&dlc>=5u){s.beam5=lightingHighBeamControlStatePure(data);s.beamD4=data[4];s.beam5Ms=ms;}
     if(id==0x3f6u&&dlc>=1u){s.beam6=lightingHighBeamLeftStatusPure(data);s.beam6Ms=ms;}
     // 转向灯两组灯：抓包无法证明哪个 ID 对应哪一侧，两个相位都独立喂。
@@ -421,7 +436,8 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
         t.valid=true;t.ms=ms;memcpy(t.data,data,dlc);
         if(!stalk||(s.train.left==0&&!lightingStrobeOwns249(s.strobe)))t.counter=stalk?(data[1]&15u):(data[6]>>4);
         if(stalk){
-          lightingStrobeObserve249(s.strobe,data,ms,lightingHighStrobePermission&&lightingHighStrobeSupported());
+          if(activeProfileHighBeamInput()!=HIGH_BEAM_INPUT_BUTTON)
+            lightingStrobeObserve249(s.strobe,data,ms,lightingHighStrobePermission&&lightingHighStrobeSupported());
           const uint8_t push=(data[1]>>4)&3u;
           const bool edge=push==2u&&s.prevPush!=2u;
           // quiet 只挡「我们自己的补发列车还在总线上」那段回显雾霾。
@@ -433,7 +449,7 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
             uint32_t(ms-s.train.lastTrainMs)>=((uint32_t)LIGHTING_AP1_PUSH_FRAMES*LIGHTING_AP1_PUSH_SPACING_MS+LIGHTING_AP1_CAR_PUSH_SETTLE_MS);
           if(edge){s.hbEdgeCount++;s.lastHbEdgeMs=ms?ms:1u;}
           const bool wasRunning=s.run.running;
-          const bool nowRunning=lightingAp1RunStepPure(s.run,lightingPermission&&ap&&activeTurnSignalVariant==TURN_SIGNAL_STALK,edge,quiet,ms);
+          const bool nowRunning=lightingAp1RunStepPure(s.run,lightingPermission&&ap&&activeProfileHighBeamInput()==HIGH_BEAM_INPUT_STALK,edge,quiet,ms);
           // Lx 的 rearm 语义：一次真实拨杆把灯拉起来，就把补发配额重新给满。
           // 我们的 spent 一旦置位只能等「灯亮」复位，灯本来就不亮时等于永久
           // 放弃 —— 这正是「拨了没反应」的直接原因，搬 Lx 的 rearm 到这里。
@@ -631,8 +647,24 @@ static void lightingService(){
   else {
     ambSend=lightingAmbientStepLocked(s,now,ambOut,ambientAp);
     if (!s.stalk.valid || uint32_t(now-s.stalk.ms)>200u) { s.run={}; s.train={}; }
-    lightingAp1RunStepPure(s.run,lightingPermission&&ap&&activeTurnSignalVariant==TURN_SIGNAL_STALK,false,true,now);
-    const bool beam=lightingPermission&&ap&&s.run.running&&!lightingStrobeOwns249(s.strobe);
+    const auto input=activeProfileHighBeamInput();
+    const bool nativeOwns=input==HIGH_BEAM_INPUT_BUTTON&&lightingPermission&&ap;
+    lightingAp1RunStepPure(s.run,lightingPermission&&ap&&input==HIGH_BEAM_INPUT_STALK,false,true,now);
+    if(nativeOwns){
+      // Do not send even the old strobe release edge when handing the shared
+      // physical button back to OEM. A fresh native report is mandatory.
+      lightingStrobeStopHigh(s.strobe);
+      s.strobe.release=s.strobe.highSent=false;
+    }
+    const bool fb5=lightingApButtonAge(now,s.beam5Ms,LIGHTING_3F5_FRESH_MS);
+    const bool nativeLatched=s.beam5==LIGHTING_3F5_HIGH_BEAM_LATCHED&&
+      (s.beamD4&LIGHTING_3F5_LATCHED_FUNCTION_BIT)!=0u;
+    const bool veto6=lightingApButtonAge(now,s.beam6Ms,LIGHTING_3F6_FRESH_MS)&&
+      int32_t(s.beam6Ms-s.beam5Ms)>=0&&s.beam6!=LIGHTING_3F6_BEAM_ON;
+    // During an initial press the lamp may still be OFF; veto only an
+    // asserted native latch contradicted by recent lamp status.
+    lightingApButtonTick(s.apButton,nativeOwns,fb5,nativeLatched,veto6&&nativeLatched,s.beam5Ms,now);
+    const bool beam=lightingPermission&&ap&&input==HIGH_BEAM_INPUT_STALK&&s.run.running&&!lightingStrobeOwns249(s.strobe);
     LightingBrakeSignalPure a={},b={};
     if(s.brakeSeen[0]&&uint32_t(now-s.brakeMs[0])<=300u)a=s.brake[0];
     if(s.brakeSeen[1]&&uint32_t(now-s.brakeMs[1])<=300u)b=s.brake[1];

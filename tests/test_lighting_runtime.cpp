@@ -6,7 +6,7 @@
 #include <map>
 using portMUX_TYPE=int;using esp_err_t=int;
 constexpr int portMUX_INITIALIZER_UNLOCKED=0,pdTRUE=1,ESP_OK=0;
-constexpr uint8_t P4_BODY=0,P4_CHASSIS=1,P4_PARTY=2,STALK_IDLE=0,TURN_SIGNAL_STALK=1;
+constexpr uint8_t P4_BODY=0,P4_CHASSIS=1,P4_PARTY=2,STALK_IDLE=0;
 #define pdMS_TO_TICKS(x) (x)
 int canTxBarrierMutex=1,stateMux=0,nagCtxMux=0,blinkAMux=0;bool held=false,ready=true,passive=false,canTxAdministrativeHold=false,admission=true;
 uint32_t now=100;struct{uint32_t epoch=3;}canTxBarrierState;
@@ -38,8 +38,14 @@ struct Preferences{
  size_t putUInt(const char*k,uint32_t v){if(!writeOk)return 0;nvs[k]=v;return 4;}void end(){}
 };
 #include "runtime_gate_pure.h"
+#include "vehicle_profile.h"
 bool vehicleProfileSetupMode=false,vehicleProfileNvsError=false,bodyProfileSupported=true;
 bool activeProfileBodyControlsSupported(){return bodyProfileSupported;}
+uint8_t testVehicleProfile=VEHICLE_MODEL_Y_LEGACY;
+HighBeamInput activeProfileHighBeamInput(){
+ return !vehicleProfileSetupMode&&!vehicleProfileNvsError&&bodyProfileSupported?
+   vehicleProfileHighBeamInput(testVehicleProfile,vehicleProfileDefaultTopology(testVehicleProfile)):HIGH_BEAM_INPUT_NONE;
+}
 #include "lighting/lighting_runtime.h"
 struct String:std::string{
  using std::string::string;String(std::string s):std::string(s){}
@@ -73,7 +79,7 @@ void stalk(uint8_t push,uint8_t turn=0,uint8_t bus=0){uint8_t d[4]={0,0xc7,0xb0,
 void dark(){uint8_t d[8]={};lightingObserve(0,0x3f5,8,d,3,now);}
 void body(){uint8_t d[8]={0xf1,0x09,0x20,0xa1,0x42,0xa9,0x35,0};d[7]=teslaAdditiveChecksumPure(0x3e9,d);lightingObserve(0,0x3e9,8,d,3,now);}
 void pedal(bool pressed,bool hard){uint8_t d[8]={};d[2]=pressed?2:0;d[3]=hard?81:0;lightingObserve(1,0x39d,5,d,3,now);}
-void reset(){vehicleProfileSetupMode=vehicleProfileNvsError=false;bodyProfileSupported=true;lightingState={};nvs.clear();blobs.clear();sent.clear();now=100;fresh();gateAPActive=true;lightingPermission=false;lightingBrakeMode=0;lightingHighStrobePermission=lightingRearFogPermission=false;canTxAdministrativeHold=false;activeTurnSignalVariant=1;txSuccess=ready=true;passive=false;activeTurn=0;canTxBarrierState.epoch=3;}
+void reset(){testVehicleProfile=VEHICLE_MODEL_Y_LEGACY;vehicleProfileSetupMode=vehicleProfileNvsError=false;bodyProfileSupported=true;lightingState={};nvs.clear();blobs.clear();sent.clear();now=100;fresh();gateAPActive=true;lightingPermission=false;lightingBrakeMode=0;lightingHighStrobePermission=lightingRearFogPermission=false;canTxAdministrativeHold=false;activeTurnSignalVariant=1;txSuccess=ready=true;passive=false;activeTurn=0;canTxBarrierState.epoch=3;}
 void rawStalk(uint8_t dir,uint8_t counter){uint8_t d[4]={0,uint8_t(0xc0u|(dir<<4)|counter),0xb0,0x31};d[0]=leftStalkChecksumPure(d,counter);lightingObserve(0,0x249,4,d,3,now);}
 void scroll(bool held,uint8_t mux=1,uint8_t bus=0){uint8_t d[8]={mux,uint8_t(held?0x20:0),uint8_t(held?0x3f:0),0,0,0,0,0x80};lightingObserve(bus,0x3c2,8,d,3,now);}
 void fogTemplate(){uint8_t d[8]={0x54,0x23,0x11,0x87,0x42,0x98,0xba,0xdc};lightingObserve(0,0x273,8,d,3,now);}
@@ -121,13 +127,13 @@ int main(){
  txSuccess=true;activeTurn=6;now+=10;lightingService();assert(sent.back().can_id==0x3e9);activeTurn=0;now+=10;lightingService();assert(sent.back().can_id==0x249);
  // Reject malformed frames and never arm the saved permission on stalkless profiles.
  reset();uint8_t bad[8]={};lightingObserve(0,0x249,3,bad,3,now);lightingObserve(0,0x249,4,bad,3,now);lightingObserve(0,0x3e9,8,bad,3,now);assert(!lightingState.stalk.valid&&!lightingState.body.valid);
- lightingSettingsSave(true,0);activeTurnSignalVariant=2;stalk(2);body();lightingService();assert(!lightingState.run.running&&sent.empty());activeTurnSignalVariant=1;
+ lightingSettingsSave(true,0);testVehicleProfile=VEHICLE_MODEL_3_HIGHLAND;activeTurnSignalVariant=2;stalk(2);body();lightingService();assert(!lightingState.run.running&&sent.empty());activeTurnSignalVariant=1;
  // Persistent settings, failed saves and strict API validation.
  assert(lightingSettingsSave(true,2));lightingPermission=false;lightingBrakeMode=0;lightingSettingsLoad();assert(lightingPermission&&lightingBrakeMode==2);
  writeOk=false;assert(!lightingSettingsSave(false,0)&&!lightingPermission&&lightingBrakeMode==0);writeOk=true;
  server.args={{"dynamicBrakeMode","junk"}};httpFfLightingUpdate();assert(server.status==400);
  server.args={{"apForcedHighBeam","0"}};httpFfLightingUpdate();assert(server.status==200&&!lightingPermission);
- activeTurnSignalVariant=2;server.args={{"apForcedHighBeam","1"}};httpFfLightingUpdate();assert(server.status==409&&!lightingPermission);
+ testVehicleProfile=VEHICLE_MODEL_YL;server.args={{"apForcedHighBeam","1"}};httpFfLightingUpdate();assert(server.status==409&&!lightingPermission);
  httpFfLightingStats();assert(server.status==200);
  // Triple pull only, no output from permission or two pulls; 70ms halves.
  reset();lightingSettingsSave(false,0,true,false);rawStalk(0,0);lightingService();assert(sent.empty());
@@ -158,9 +164,49 @@ int main(){
  lightingService();assert(lightingState.strobe.fogOn);lightingSettingsSave(false,0);now+=100;lightingService();assert(!lightingState.strobe.fogOn&&!lightingState.strobe.fogRelease);
  reset();lightingSettingsSave(false,0,true,true);armHigh();passive=true;lightingService();assert(sent.empty()&&!lightingState.strobe.high.armed);passive=false;
  lightingSettingsSave(false,0,true,true);armHigh();canTxBarrierState.epoch++;lightingService();assert(sent.empty());
- // AP forced high-beam is stalk-only (different from button strobe).
- reset();activeTurnSignalVariant=2;assert(lightingSettingsSave(true,0));
+ // Independent input routing: Juniper has a turn stalk but a high-beam button.
+ assert(vehicleProfileHighBeamInput(VEHICLE_MODEL_Y_JUNIPER,VEHICLE_TOPOLOGY_TRIPLE_STANDARD)==HIGH_BEAM_INPUT_BUTTON);
+ assert(vehicleProfileHighBeamInput(VEHICLE_MODEL_3_HIGHLAND,VEHICLE_TOPOLOGY_TRIPLE_STANDARD)==HIGH_BEAM_INPUT_BUTTON);
+ assert(vehicleProfileHighBeamInput(VEHICLE_MODEL_Y_LEGACY,VEHICLE_TOPOLOGY_TRIPLE_STANDARD)==HIGH_BEAM_INPUT_STALK);
+ assert(vehicleProfileHighBeamInput(VEHICLE_MODEL_YL,VEHICLE_TOPOLOGY_TRIPLE_YL)==HIGH_BEAM_INPUT_NONE);
+ reset();testVehicleProfile=VEHICLE_MODEL_Y_JUNIPER;activeTurnSignalVariant=1;
+ server.args={{"apForcedHighBeam","1"}};httpFfLightingUpdate();assert(server.status==200);
  body();stalk(0);stalk(2);lightingService();assert(!lightingState.run.running&&sent.empty());
+ auto button=[&](bool down){uint8_t d[8]={1,0,0,0,0,uint8_t(down?0x80:0),0,0};lightingObserve(P4_BODY,0x3c2,8,d,3,now);};
+ auto latched=[&](){uint8_t d[8]={0,0,0,0x20,0x20,0,0,0};lightingObserve(P4_BODY,0x3f5,8,d,3,now);};
+ // Startup held, short tap, and an OEM latch without a new valid gesture do not arm.
+ button(true);latched();lightingService();assert(!lightingState.apButton.running);
+ now+=100;fresh();button(false);dark();lightingService();
+ now+=100;fresh();button(true);dark();lightingService();
+ now+=100;fresh();button(false);latched();lightingService();assert(!lightingState.apButton.running);
+ // Native long press, fresh feedback, no synthetic button or body requests.
+ now+=100;fresh();dark();button(false);lightingService();
+ now+=100;fresh();button(true);dark();lightingService();
+ for(int i=0;i<25;i++){now+=100;fresh();button(true);dark();lightingService();}
+ latched();lightingService();assert(lightingState.apButton.running&&sent.empty());
+ now+=100;fresh();button(false);latched();lightingService();assert(lightingState.apButton.running);
+ // Explicit next press cancels immediately, even if OEM has not published OFF.
+ now+=100;fresh();button(true);latched();lightingService();assert(!lightingState.apButton.running&&sent.empty());
+ now+=100;fresh();button(false);dark();lightingService();
+ // A separate deliberate hold can confirm again. Native dip cancels and
+ // does not re-arm merely because feedback returns.
+ now+=100;fresh();button(true);dark();lightingService();
+ for(int i=0;i<25;i++){now+=100;fresh();button(true);dark();lightingService();}
+ latched();lightingService();assert(lightingState.apButton.running);
+ now+=100;fresh();button(false);dark();lightingService();assert(!lightingState.apButton.running);
+ now+=100;fresh();button(false);latched();lightingService();assert(!lightingState.apButton.running&&sent.empty());
+ // Direct AP exit, stale button/feedback, and explicit disable reset without TX.
+ lightingState.apButton.running=true;gateAPActive=false;lightingService();assert(!lightingState.apButton.running);
+ gateAPActive=true;lightingState.apButton.running=true;now+=701;fresh();lightingService();assert(!lightingState.apButton.running);
+ // AP reserves the button for OEM even when strobe hold is configured.
+ reset();testVehicleProfile=VEHICLE_MODEL_3_HIGHLAND;assert(lightingSettingsSave(true,0,true,false));assert(lightingHighTriggerSave(1));
+ button(false);now+=100;fresh();button(true);lightingService();
+ assert(!lightingState.strobe.high.armed&&!lightingState.apButton.running&&sent.empty());
+ auto status=ffLightingConfigJson();assert(status.find("\"apHighBeamSupported\":true")!=std::string::npos&&status.find("\"apHighBeamInput\":\"button\"")!=std::string::npos);
+ gateAPActive=false;now+=100;fresh();button(true);lightingService();assert(!lightingState.strobe.high.armed&&sent.empty());
+ // Only a new press after release outside AP may go to the old strobe path.
+ now+=100;button(false);lightingService();now+=100;button(true);lightingService();assert(lightingState.strobe.high.armed);
+ testVehicleProfile=VEHICLE_MODEL_YL;
  server.args={{"apForcedHighBeam","1"}};httpFfLightingUpdate();assert(server.status==409);
  server.args={{"apForcedHighBeam","0"}};httpFfLightingUpdate();assert(server.status==200&&!lightingPermission);
  // Persist both permissions without restoring any run or gesture state.

@@ -480,3 +480,10 @@ Build-only correction: accept only Arduino's exact leading #line 1 directive for
 - Restore manual rear fog duration setting (2–15 s), gesture and original duration backstop. Retain shared abnormal-exit/OEM priority safeguards. Automatic count/stacking unaffected.
 - v7 migrates v6 manual counts to seconds (round up, min 2); auto settings and permissions preserved.
 - AP forced high beam remains stalk-only; add regression coverage for stalkless rejection and disabling saved permission. No high-beam behavior changes.
+
+
+## FSD Lite.4.11 — independent steering-wheel high-beam native handoff
+- Separate turn-signal and high-beam hardware capabilities for Juniper, Highland and Legacy.
+- Enable AP native handoff for verified standard BODY profile definitions in the normal configuration interface; require physical hold and fresh OEM latch feedback, cancel on next press, dip/fault, stale signal, AP exit or recovery. Do not inject new button/forced-beam commands for this path.
+- Reserve shared button for OEM during AP native handoff; keep original strobe outside AP. Preserve manual and automatic fog configuration.
+- Add input-mode diagnostics, standalone and runtime host tests, and PR regression trigger. No hardware validation claimed.

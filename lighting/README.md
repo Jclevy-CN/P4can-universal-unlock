@@ -146,3 +146,23 @@ to 36-byte v7 (same length as v3–v6). v1–v5 manual seconds stay unchanged; v
 Host regressions exercise both build variants, strict API validation, migration,
 freshness, arbitration, timing, restoration and the settings renderer. A real
 ESP32-P4 build and physical acceptance require separate verification.
+
+
+## 4.11: steering-wheel high-beam native handoff
+
+The independent high-beam capability identifies standard Juniper and Highland
+as button profiles even if a turn stalk is installed; Legacy Y/3 use the
+existing stalk path. Unvalidated YL BODY routing is not enabled for AP beam.
+The normal (non-bench) settings API permits the button profile to enable the
+native handoff. There is **no new forced lamp TX on button profiles**: native
+long press and fresh OEM latched feedback confirm the session, next press,
+AP loss, feedback loss, OEM dip/fault and recovery clear it. The 2.5-second
+minimum hold is a conservative local recognition filter, not a verified OEM
+timer. Native OEM acknowledgement is still required. The same button is
+reserved for OEM while the permission is set and AP is active, so the existing
+strobe does not steal the hold/cancel gestures. Outside AP the existing strobe
+remains available. No new state is persisted (only the existing permission).
+The legacy stalk forced-beam path is unchanged except for the explicit
+profile capability gate. Button mode does not substitute for OEM high beams
+in AP/FSD software that refuses a native request. No vehicle validation of
+this new path has been performed.

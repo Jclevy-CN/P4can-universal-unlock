@@ -173,6 +173,23 @@ static inline bool vehicleProfileBodyControlsSupported(uint8_t id, uint8_t topol
          topology == VEHICLE_TOPOLOGY_TRIPLE_STANDARD;
 }
 
+// High-beam input is independent of turn-signal hardware. Juniper retains
+// a turn stalk but has a steering-wheel high-beam button. Unknown/unvalidated
+// BODY routes must not be guessed.
+enum HighBeamInput : uint8_t {
+  HIGH_BEAM_INPUT_NONE=0, HIGH_BEAM_INPUT_STALK=1, HIGH_BEAM_INPUT_BUTTON=2
+};
+static inline HighBeamInput vehicleProfileHighBeamInput(uint8_t id, uint8_t topology) {
+  if (!vehicleProfileBodyControlsSupported(id, topology)) return HIGH_BEAM_INPUT_NONE;
+  switch (id) {
+    case VEHICLE_MODEL_Y_LEGACY:
+    case VEHICLE_MODEL_3_LEGACY: return HIGH_BEAM_INPUT_STALK;
+    case VEHICLE_MODEL_Y_JUNIPER:
+    case VEHICLE_MODEL_3_HIGHLAND: return HIGH_BEAM_INPUT_BUTTON;
+    default: return HIGH_BEAM_INPUT_NONE;
+  }
+}
+
 // 0x334 UI_powertrainControl / UI_pedalMap routing. Model Y L exposes the
 // validated frame on VH CAN (CAN B). Standard Model 3/Y exposes the same
 // pedal-map field on Vehicle/Body CAN, so it is available only when CAN A is
@@ -366,6 +383,11 @@ static inline bool activeProfileNagTsl9OnBody39B() {
 
 static inline bool activeProfileAdvancedEapSupported() {
   return vehicleProfileAdvancedEapSupported(activeVehicleProfile, activeVehicleTopology);
+}
+
+static inline HighBeamInput activeProfileHighBeamInput() {
+  if (vehicleProfileSetupMode || vehicleProfileNvsError) return HIGH_BEAM_INPUT_NONE;
+  return vehicleProfileHighBeamInput(activeVehicleProfile, activeVehicleTopology);
 }
 
 static inline bool activeProfileBodyControlsSupported() {

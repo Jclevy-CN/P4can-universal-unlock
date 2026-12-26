@@ -895,7 +895,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <div class="panelHero">灯光功能</div>
 <div class="panelSub">辅助驾驶远光、动态刹车灯、爆闪和氛围灯联动。爆闪仅供封闭场地测试，请勿在公共道路启用。</div>
 <section class="card">
-<div class="labControlRow"><div><div class="labControlTitle">辅助驾驶远光灯</div><div class="labControlSub">辅助驾驶时前推拨杆切换远光灯。</div></div><label class="toggle"><input aria-label="Manual high beam in Autopilot" id="lightingAp" type="checkbox" disabled/><span class="track"></span></label></div>
+<div class="labControlRow"><div><div class="labControlTitle" id="lightingApTitle">辅助驾驶远光灯</div><div class="labControlSub"><span id="lightingApInputHint">按车型使用原车远光控制。</span></div></div><label class="toggle"><input aria-label="Manual high beam in Autopilot" id="lightingAp" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="labControlRow"><div><div class="labControlTitle">远光爆闪</div><div class="labControlSub">支持拨杆或无拨杆车型的方向盘远光按键。</div></div><label class="toggle"><input aria-label="High beam strobe" id="lightingHighStrobe" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="labControlRow"><div><div class="labControlTitle">远光触发方式</div><div class="labControlSub">三连按后再按一次停止。长按时松开停止，无拨杆车型长按超过 2.5 秒交还原车控制。</div></div><select aria-label="High beam trigger" class="selectArrow labSelect" id="lightingHighTrig" disabled><option value="0">三连按（默认）</option><option value="1">长按</option><option value="2">两者均可</option></select></div>
 <div class="labControlRow"><div><div class="labControlTitle">远光爆闪时长</div><div class="labControlSub">仅限制三连按触发的最长时间。</div></div><select aria-label="High beam strobe duration" class="selectArrow labSelect" id="lightingHighSec" disabled><option value="0">手动停止（不限时）</option><option value="2">2 s</option><option value="3">3 s</option><option value="4">4 s</option><option value="5">5 s</option><option value="6">6 s</option><option value="8">8 s</option><option value="10">10 s</option><option value="12">12 s</option><option value="15">15 s</option></select></div>
@@ -1281,7 +1281,9 @@ function renderAmbientSettings(s,busy){
 function renderLighting(s){
   const ready=!!s, busy=lightingBusy, highReady=ready&&s.highStrobeSupported!==false;
   const ap=$("lightingAp"), hs=$("lightingHighStrobe"), rf=$("lightingRearFog"), br=$("lightingBrake");
-  if(ap){ap.checked=!!s?.apForcedHighBeam;ap.disabled=busy||!ready||!s.stalkSupported;}
+  if(ap){ap.checked=!!s?.apForcedHighBeam;ap.disabled=busy||!ready||(!s.apHighBeamSupported&&!ap.checked);}
+  const apTitle=$('lightingApTitle');if(apTitle)apTitle.textContent=s?.apHighBeamInput==='button'?'辅助驾驶远光灯（原车联动）':'辅助驾驶远光灯';
+  const apHint=$('lightingApInputHint');if(apHint)apHint.textContent=s?.apHighBeamInput==='button'?'方向盘原车长按常亮，反馈确认后显示运行；AP 内远光按键优先交给原车，不强制补发。':s?.apHighBeamInput==='stalk'?'辅助驾驶时前推拨杆切换远光灯。':'当前车型远光输入未确认。';
   if(hs){hs.checked=!!s?.highBeamStrobe;hs.disabled=busy||!highReady;}
   if(rf){rf.checked=!!s?.rearFogStrobe;rf.disabled=busy||!ready;}
   if(br){br.value=String(s?.dynamicBrakeMode??0);br.disabled=busy||!ready;}
@@ -1331,7 +1333,8 @@ function renderLighting(s){
   const parts=[];
   if(s.configOk===false)parts.push('配置存储异常，自动控制已停止，请重新保存或重置');
   if(s.strobeRunning)parts.push('爆闪中（再次按下停止）');
-  if(s.apRunning)parts.push('辅助驾驶远光');
+  if(s.apRunning)parts.push(s.apHighBeamInput==='button'?'原车远光常亮已确认':'辅助驾驶远光');
+  if(s.apHighBeamInput==='button'&&s.apForcedHighBeam&&s.apActive)parts.push('远光按键由原车优先控制');
   if(s.fogRunning)parts.push(s.fogAutoRunning?'后雾灯剩余 '+(s.fogRemaining??Math.ceil((s.fogEdge??0)/2))+' 次':'后雾灯 '+(s.fogEdge??0)+'/'+((s.fogSec??6)*10));
   const trigger=['三连按','长按','三连按或长按'][Number(s.highTrig??0)]||'三连按';
   parts.push('远光 '+trigger);

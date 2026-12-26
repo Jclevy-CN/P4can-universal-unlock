@@ -103,17 +103,14 @@ static constexpr uint8_t LIGHTING_HIGH_TRIG_MAX=2u;
 static uint8_t lightingFogTrigger=1u;
 // 0x3C2 MUX1（含左滚轮按压位）是否已经收到过，面板判灰与状态行用。
 static volatile bool lightingSeenVcleftPress=false;
-// 输入源判定：靠「真实的拨杆动作」而不是「有没有收到 0x249」。
-// 旧判定用 seenStalk（只要收到过真实 0x249 就算有杆车），结果焕新版被打成
-// 有杆车：它每 ~25 ms 都在发 0x249，但 d1 方向位恒 0（实车抓包 3 段 × 238 帧
-// 全为 0），于是手势永远没有 edge、爆闪不触发，即使手动 arm 也只会往 0x249
-// 注入，而车根本不看那条路径 —— 表现就是「焕新版爆闪完全没反应」。
-// 现在的判据：0x249 的 dir 出现过 1/2 才算有杆车（stalkActive，只置不清）。
-// 无杆车永远是 0，直接走方向盘远光按钮（0x3C2 MUX1 d5 bit7）。
-// 两条输入源互斥且不会误判：无杆车按按钮不会动 0x249 的方向位；
-// 有杆车拨杆也不会动 0x3C2 的 d5 bit7（那颗键在方向盘上，老款没有）。
-static bool lightingHighUsesStalk(const LightingStrobeRuntime &s){return s.stalkActive;}
-static bool lightingHighUsesButton(const LightingStrobeRuntime &s){return !s.stalkActive;}
+// Use the dedicated high-beam capability on known standard BODY profiles.
+// Keep the legacy diagnostic fallback on other profiles; AP high beam never
+// uses that fallback.
+static bool lightingHighUsesStalk(const LightingStrobeRuntime &s){
+  const auto input=activeProfileHighBeamInput();
+  return input==HIGH_BEAM_INPUT_STALK||(input==HIGH_BEAM_INPUT_NONE&&s.stalkActive);
+}
+static bool lightingHighUsesButton(const LightingStrobeRuntime &s){return !lightingHighUsesStalk(s);}
 // 生效触发方式：三档对手势一致，不再按车型改写档位。
 static uint8_t lightingHighTriggerEff(){return lightingHighTrigger;}
 // 手势此刻是否处于「按下未松开」：有杆车看拨杆当前方向，无杆车看按钮电平。
@@ -376,17 +373,23 @@ static bool lightingStrobeEcho3c2(LightingStrobeRuntime &s,const uint8_t *data,u
 }
 // 0x3C2 MUX1（VCLEFT 左开关模块）的全部分发：远光按钮 + 后雾灯键 + 模板缓存。
 // 注意：这一帧全系都有，有杆/无杆车都会发，所以这里不能按车型短路。
-static void lightingStrobeObserveFog(LightingStrobeRuntime &s,uint32_t id,uint8_t dlc,const uint8_t *data,uint32_t ms){
+static bool lightingStrobeObserveFog(LightingStrobeRuntime &s,uint32_t id,uint8_t dlc,const uint8_t *data,uint32_t ms,bool nativeBeamOwnsButton=false){
   if(id==0x273u&&dlc==8u){
     if(!s.fog.sent||uint32_t(ms-s.fog.sentMs)>200u||memcmp(data,s.fog.last,8)!=0){s.fog.valid=true;s.fog.ms=ms;memcpy(s.fog.data,data,8);}
   }
-  if(id!=0x3c2u||dlc!=8u||(data[0]&3u)!=1u)return;
+  if(id!=0x3c2u||dlc!=8u||(data[0]&3u)!=1u)return false;
   lightingSeenVcleftPress=true;
   const bool echo=lightingStrobeEcho3c2(s,data,ms);
   if(!echo){
     // 无杆车远光按钮：d5 bit7。必须先排掉自己的回显，否则自己发的 OFF 帧
     // 会被当成「松手」、ON 帧被当成「按下」，自己触发自己。
-    if(lightingHighUsesButton(s))lightingStrobeObserveButton(s,data,ms);
+    if(lightingHighUsesButton(s)){
+      if(nativeBeamOwnsButton){
+        // OEM owns this button while AP native handoff is enabled. Do not
+        // count a held button as a new strobe edge after AP exits.
+        s.btnPrev=s.btnHeld=(data[5]&0x80u)!=0u;
+      }else lightingStrobeObserveButton(s,data,ms);
+    }
     // 模板缓存：只翻 d5 bit7，其余原样照抄（车机的 d6/d7 带隐藏状态，不能改）。
     s.vcleft.valid=true;s.vcleft.ms=ms;memcpy(s.vcleft.data,data,8);
     // 车机每 100 ms 才发一次 MUX1，而车身控制器按「后到为准」解释这一槽。
@@ -394,6 +397,7 @@ static void lightingStrobeObserveFog(LightingStrobeRuntime &s,uint32_t id,uint8_
     // 落在 20 ms 注入网格的空隙里，成为该周期内最后一帧，把灯写回灭。
     s.highAttempted=false;
   }
+  if(echo)return false;
   // 后雾灯：1=左滚轮双击（不碰 d2 音量刻度）；0=旧手势（会动 d2）。
   if(lightingFogTrigger==1u){
     lightingStrobeObservePress(s,data,ms);
@@ -405,6 +409,7 @@ static void lightingStrobeObserveFog(LightingStrobeRuntime &s,uint32_t id,uint8_
     }
     s.fogKnown=true;s.fogHeld=held;
   }
+  return true;
 }
 // kind: 1 = 0x249 high-beam strobe, 2 = 0x273 rear-fog burst.
 static uint8_t lightingStrobePrepare(LightingStrobeRuntime &s,LightingTemplate &stalk,uint32_t now,bool blinkerBusy,CanFrame &out){

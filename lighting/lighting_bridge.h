@@ -75,13 +75,19 @@ static String ffLightingConfigJson() {
   const uint8_t rawDasState = dasAutopilotState4;
   const uint32_t rawDasMs = lastDASStatusMillis;
   portEXIT_CRITICAL(&stateMux);
+  const uint32_t statusNow=millis();
+  const bool apGateNow=lightingApSnapshot(statusNow);
   portENTER_CRITICAL(&lightingSettingsMux);
   const bool configOk=lightingConfigOk;
   const bool ap = lightingPermission;
   const bool strobe = lightingHighStrobePermission;
   const bool fog = lightingRearFogPermission;
   const uint8_t brakeMode = lightingBrakeMode;
-  const bool running = lightingState.run.running;
+  const auto apInput=activeProfileHighBeamInput();
+  const bool nativeConfirmed=configOk&&ap&&apGateNow&&apInput==HIGH_BEAM_INPUT_BUTTON&&
+    lightingState.apButton.running&&lightingApButtonAge(statusNow,lightingState.apButton.sampleMs,LIGHTING_AP_BUTTON_FRESH_MS)&&
+    lightingApButtonAge(statusNow,lightingState.beam5Ms,LIGHTING_3F5_FRESH_MS);
+  const bool running = nativeConfirmed || (configOk&&ap&&apGateNow&&apInput==HIGH_BEAM_INPUT_STALK&&lightingState.run.running);
   const bool strobeRunning = lightingState.strobe.high.armed;
   const bool fogRunning = lightingState.strobe.fogEdges != 0u;
   const uint8_t fogEdge = lightingState.strobe.fogEdges;
@@ -158,8 +164,11 @@ static String ffLightingConfigJson() {
   j += ",\"rearFogStrobe\":";   j += fog ? "true" : "false";
   j += ",\"dynamicBrakeMode\":"; j += String((unsigned)brakeMode);
   j += ",\"running\":"; j += running ? "true" : "false";
-  j += ",\"apActive\":"; j += lightingApSnapshot(millis()) ? "true" : "false";
-  j += ",\"stalkSupported\":"; j += (activeTurnSignalVariant == TURN_SIGNAL_STALK) ? "true" : "false";
+  j += ",\"apActive\":"; j += apGateNow ? "true" : "false";
+  j += ",\"stalkSupported\":"; j += (apInput == HIGH_BEAM_INPUT_STALK) ? "true" : "false";
+  j += ",\"apHighBeamSupported\":"; j += apInput!=HIGH_BEAM_INPUT_NONE ? "true" : "false";
+  j += ",\"apHighBeamInput\":\""; j += apInput==HIGH_BEAM_INPUT_BUTTON ? "button" : apInput==HIGH_BEAM_INPUT_STALK ? "stalk" : "none"; j += "\"";
+  j += ",\"apNativeConfirmed\":"; j += nativeConfirmed ? "true" : "false";
   // 远光爆闪是否可用：手势与车型无关，三档全车可用。
   // 面板不用 stalkSupported 判灰，否则 Highland/Juniper 的爆闪开关会被永久置灰。
   j += ",\"highStrobeSupported\":"; j += lightingHighStrobeSupported() ? "true" : "false";
@@ -456,11 +465,11 @@ static void httpFfLightingUpdate() {
     }
     mode = (uint8_t)v.toInt();
   }
-  // 对齐作者 v3.35.8：仅当「本次请求的开关」被打开且车型无拨杆时才拒绝；
-  // 否则关闭已有开关也会被 409 拦下，造成「保存不了、重进又变回去」。
+  // Disabling a persisted permission is always allowed. Only explicit enable
+  // requires a supported independent high-beam input.
   if (server.hasArg("apForcedHighBeam") && permission &&
-      activeTurnSignalVariant != TURN_SIGNAL_STALK) {
-    server.send(409, "application/json", "{\"error\":\"stalk-required\"}"); return;
+      !lightingApInputSupported()) {
+    server.send(409, "application/json", "{\"error\":\"high-beam-input-unsupported\"}"); return;
   }
   LightingConfig next=base;
   next.permission=permission;next.high=highStrobe;next.fog=rearFog;next.brakeMode=mode;
