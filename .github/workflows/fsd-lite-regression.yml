@@ -102,7 +102,7 @@ jobs:
           name="$(basename "$sketch").ino"
           test -s "$RUNNER_TEMP/p4-firmware/$name.bin"
           test -s "$RUNNER_TEMP/p4-firmware/$name.merged.bin"
-          python3 -c 'import json,sys; from pathlib import Path; from tools.verify_p4_twai import verify_image; print(json.dumps(verify_image(Path(sys.argv[1]),Path(sys.argv[2])),indent=2))' "$sketch" "$RUNNER_TEMP/p4-build/$name.elf" > "$RUNNER_TEMP/p4-artifacts/twai-image-verification.json"
+          python3 -c 'import json,sys; from pathlib import Path; from tools.verify_p4_twai import verify_image; print(json.dumps(verify_image(Path(sys.argv[1]),Path(sys.argv[2]),profile="fsd-lite"),indent=2))' "$sketch" "$RUNNER_TEMP/p4-build/$name.elf" > "$RUNNER_TEMP/p4-artifacts/twai-image-verification.json"
           cp "$RUNNER_TEMP/p4-firmware/$name.bin" "$RUNNER_TEMP/p4-artifacts/$prefix-OTA.bin"
           cp "$RUNNER_TEMP/p4-firmware/$name.merged.bin" "$RUNNER_TEMP/p4-artifacts/$prefix-FULLFLASH.merged.bin"
           cd "$RUNNER_TEMP/p4-artifacts"

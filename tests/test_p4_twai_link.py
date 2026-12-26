@@ -32,6 +32,26 @@ class CaptureLink(unittest.TestCase):
             with self.assertRaises(ValueError):
                 checker.verify_map(text, functions, objects)
 
+    def test_lite_optional_producers_not_required_but_checked_when_linked(self):
+        text, functions, objects = self.fixture()
+        for symbol in checker.LITE_OPTIONAL_SYMBOLS:
+            del functions[symbol]
+        report = checker.verify_map(text, functions, objects, "fsd-lite")
+        self.assertEqual(set(report["optional_not_linked"]), checker.LITE_OPTIONAL_SYMBOLS)
+        self.assertFalse(report["native_r79_priority"])
+        with self.assertRaises(ValueError):
+            checker.verify_map(text, functions, objects)
+        for symbol in ('p4TwaiDiagTxLoaded', 'p4TwaiDiagTxRetire',
+                       'p4_twai_transmit_mux1_now_v2', 'p4_twai_r79_input_done_v2'):
+            text, functions, objects = self.fixture()
+            del functions[symbol]
+            with self.assertRaises(ValueError):
+                checker.verify_map(text, functions, objects, "fsd-lite")
+        text, functions, objects = self.fixture()
+        functions['p4TwaiDiagTxQueued'] = 1
+        with self.assertRaises(ValueError):
+            checker.verify_map(text, functions, objects, "fsd-lite")
+
     def fixture(self):
         functions, objects, lines = {}, {}, []
         symbols = [('twai_hal_get_events', 'p4_twai_hal_v1.c.o', '.text'),

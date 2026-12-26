@@ -20,6 +20,15 @@ CAPTURE_SYMBOLS = ('p4TwaiDiagInit', 'p4TwaiDiagSnapshot', 'p4TwaiDiagRecordFrom
                    'p4TwaiDiagTxLoaded', 'p4TwaiDiagTxCancelled', 'p4TwaiDiagTxRetire',
                    'p4TwaiDiagConfigureRxCapture', 'p4TwaiDiagRxCaptureEnabledFromIsr',
                    'p4TwaiDiagRxFromIsr')
+# Lite excludes the R79 guarded TX producer, HardCore echo and TLSSC replay.
+# Arduino's section GC can discard their entry points and producer-only
+# diagnostics. Full builds still require all symbols. Any retained optional
+# symbol must pass the same ownership check as a mandatory one.
+LITE_OPTIONAL_SYMBOLS = frozenset((
+    'p4TwaiDiagTxQueued', 'p4_twai_transmit_r79_v2',
+    'p4_twai_r79_periodic_ready_v2', 'p4_twai_r79_input_current_v2',
+    'p4_twai_transmit_hardcore_echo_now_v2', 'p4_twai_transmit_restore_now_v2',
+))
 CAPTURE_ISR_SYMBOLS = ('p4TwaiDiagRecordFromIsr', 'p4TwaiDiagRxCaptureEnabledFromIsr',
                        'p4TwaiDiagRxFromIsr')
 STATE_SYMBOLS = ('sBuses', 'sMux', 'sReady', 'sBootId', 'sInvalidBus', 'sEpoch', 'sRevision',
@@ -86,15 +95,21 @@ def sections(text):
             if int(m[2], 16) and int(m[3], 16)]
 
 
-def verify_map(text, functions, objects):
+def verify_map(text, functions, objects, profile="full"):
+    if profile not in ("full", "fsd-lite"):
+        raise ValueError("Unknown TWAI link profile")
+    optional = LITE_OPTIONAL_SYMBOLS if profile == "fsd-lite" else frozenset()
     if 'libhal.a(twai_hal_v1.c.obj)' in text:
         raise ValueError('Stock TWAI HAL archive object remains linked')
     if 'libdriver.a(twai.c.obj)' in text:
         raise ValueError('Stock TWAI driver archive object remains linked')
     inputs = sections(text)
-    result = {'functions': {}, 'state': {}}
+    result = {'functions': {}, 'state': {}, 'profile': profile, 'optional_not_linked': []}
     for name in HAL_SYMBOLS + CAPTURE_SYMBOLS + DRIVER_SYMBOLS:
         if name not in functions:
+            if name in optional:
+                result['optional_not_linked'].append(name)
+                continue
             raise ValueError('Missing live TWAI function: ' + name)
         address = functions[name]
         expected = ('/sketch/p4_twai_hal_v1.c.o' if name in HAL_SYMBOLS else
@@ -131,7 +146,7 @@ def verify_map(text, functions, objects):
         result[key] = {'section': owners[0][0], 'bytes': owners[0][2]}
     result.update(rx_capture_isr_iram=True, rx_capture_state_dram=True,
                   controller_loaded_tx_context=True, r79_lifecycle_dram=True,
-                  native_r79_priority=True, priority_state_dram=True, rx_boundary_state_dram=True, package_owned_hal=True, capture_isr_iram=True, capture_state_dram=True,
+                  native_r79_priority='p4_twai_transmit_r79_v2' in result['functions'], priority_state_dram=True, rx_boundary_state_dram=True, package_owned_hal=True, capture_isr_iram=True, capture_state_dram=True,
                   package_owned_native_driver=True, native_rx_dlc_guarded=True)
     return result
 
@@ -217,11 +232,11 @@ def verify_priority_header(build, root):
     return verify_compiled_source(build, root, 'p4_twai_priority.h', 'p4_twai_driver.c.d')
 
 
-def verify_image(root, elf_path):
+def verify_image(root, elf_path, profile="full"):
     source = verify_sources(root)
     text = elf_path.with_suffix('.map').read_text()
     functions, objects = elf_symbols(elf_path.read_bytes())
-    report = verify_map(text, functions, objects)
+    report = verify_map(text, functions, objects, profile)
     # Both legacy driver and HAL now belong to the package. Obtain the real SDK
     # from the compiler's dependency list, never from a guessed tool location.
     dependencies = dependency_paths(elf_path.parent, 'p4_twai_driver.c.d')
