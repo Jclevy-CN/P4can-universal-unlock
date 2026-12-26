@@ -460,3 +460,8 @@ Build-only correction: accept only Arduino's exact leading #line 1 directive for
   output and no change to normal turn/AP semantics or automatic fog gating.
 - Add overlap, partial template, independent restoration, stale ownership and
   concurrent OEM observation tests. Physical validation still required.
+
+## v3.39.0-fsd-lite.4.7
+- Independent default-off blind ambient opt-in for normal builds on configured supported BODY topology; retains fresh OEM template and per-side zone gates.
+- Migrate older lighting records without silently promoting monitor permission. Keep automatic fog and experimental scoped turn/AP bench-only.
+- Report enqueued warning rather than physical lamp feedback; hardware acceptance remains pending.

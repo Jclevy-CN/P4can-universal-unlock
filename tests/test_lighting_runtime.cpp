@@ -38,6 +38,8 @@ struct Preferences{
  size_t putUInt(const char*k,uint32_t v){if(!writeOk)return 0;nvs[k]=v;return 4;}void end(){}
 };
 #include "runtime_gate_pure.h"
+bool vehicleProfileSetupMode=false,vehicleProfileNvsError=false,bodyProfileSupported=true;
+bool activeProfileBodyControlsSupported(){return bodyProfileSupported;}
 #include "lighting/lighting_runtime.h"
 struct String:std::string{
  using std::string::string;String(std::string s):std::string(s){}
@@ -70,7 +72,7 @@ void stalk(uint8_t push,uint8_t turn=0,uint8_t bus=0){uint8_t d[4]={0,0xc7,0xb0,
 void dark(){uint8_t d[8]={};lightingObserve(0,0x3f5,8,d,3,now);}
 void body(){uint8_t d[8]={0xf1,0x09,0x20,0xa1,0x42,0xa9,0x35,0};d[7]=teslaAdditiveChecksumPure(0x3e9,d);lightingObserve(0,0x3e9,8,d,3,now);}
 void pedal(bool pressed,bool hard){uint8_t d[8]={};d[2]=pressed?2:0;d[3]=hard?81:0;lightingObserve(1,0x39d,5,d,3,now);}
-void reset(){lightingState={};nvs.clear();blobs.clear();sent.clear();now=100;fresh();gateAPActive=true;lightingPermission=false;lightingBrakeMode=0;lightingHighStrobePermission=lightingRearFogPermission=false;canTxAdministrativeHold=false;activeTurnSignalVariant=1;txSuccess=ready=true;passive=false;activeTurn=0;canTxBarrierState.epoch=3;}
+void reset(){vehicleProfileSetupMode=vehicleProfileNvsError=false;bodyProfileSupported=true;lightingState={};nvs.clear();blobs.clear();sent.clear();now=100;fresh();gateAPActive=true;lightingPermission=false;lightingBrakeMode=0;lightingHighStrobePermission=lightingRearFogPermission=false;canTxAdministrativeHold=false;activeTurnSignalVariant=1;txSuccess=ready=true;passive=false;activeTurn=0;canTxBarrierState.epoch=3;}
 void rawStalk(uint8_t dir,uint8_t counter){uint8_t d[4]={0,uint8_t(0xc0u|(dir<<4)|counter),0xb0,0x31};d[0]=leftStalkChecksumPure(d,counter);lightingObserve(0,0x249,4,d,3,now);}
 void scroll(bool held,uint8_t mux=1,uint8_t bus=0){uint8_t d[8]={mux,uint8_t(held?0x20:0),uint8_t(held?0x3f:0),0,0,0,0,0x80};lightingObserve(bus,0x3c2,8,d,3,now);}
 void fogTemplate(){uint8_t d[8]={0x54,0x23,0x11,0x87,0x42,0x98,0xba,0xdc};lightingObserve(0,0x273,8,d,3,now);}
@@ -189,7 +191,7 @@ int main(){
  LightingConfig legacy;legacy.version=1;legacy.ambient=1;legacy.preset=4;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&legacy),18));
  lightingSettingsLoad();auto migrated=lightingConfigSnapshot();
- assert(lightingConfigOk&&migrated.version==3&&migrated.ambient&&migrated.preset==4);
+ assert(lightingConfigOk&&migrated.version==4&&migrated.ambient&&migrated.preset==4);
  assert(!migrated.apEnter&&!migrated.apExit&&!migrated.blind&&migrated.blindNight==60);
  server.args={{"apEnter","1"},{"apExit","1"},{"apEnterSec","2"},{"apExitSec","2"}};
  httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();
@@ -263,13 +265,23 @@ int main(){
  // V2 migration retains independent AP settings, all new fog permissions OFF.
  reset();LightingConfig v2;v2.version=2;v2.apEnter=1;v2.apExitColor=4;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v2),30));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==3&&lightingAmbientConfig.apEnter&&lightingAmbientConfig.apExitColor==4);
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==4&&lightingAmbientConfig.apEnter&&lightingAmbientConfig.apExitColor==4);
  assert(!lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==40&&lightingAmbientConfig.fogAutoSec==6);
  server.args={{"fogAuto","1"},{"fogDecelX10","50"},{"fogAutoSec","6"},{"fogCooldown","10"}};
  httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.fogAuto);
  server.args={{"fogAutoSec","7"},{"apEnter","0"}};httpFfLightingUpdate();assert(server.status==400&&lightingAmbientConfig.apEnter);
  server.args={{"fogMinKph","39"}};httpFfLightingUpdate();assert(server.status==400);
  server.args={{"fogWindow","5x"}};httpFfLightingUpdate();assert(server.status==400);
+ // V3 monitor permission is not carried into new live-output permission.
+ reset();LightingConfig v3;v3.version=3;v3.blind=1;v3.blindColor=4;v3.blindNight=40;v3.apEnter=1;v3.fogAuto=1;
+ assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v3),36));
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==4&&!lightingAmbientConfig.blind&&
+   lightingAmbientConfig.blindColor==4&&lightingAmbientConfig.blindNight==40&&lightingAmbientConfig.apEnter&&lightingAmbientConfig.fogAuto);
+ bodyProfileSupported=false;server.args={{"blind","1"}};httpFfLightingUpdate();assert(server.status==409&&!lightingAmbientConfig.blind);
+ bodyProfileSupported=true;httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.blind);
+ vehicleProfileSetupMode=true;assert(!lightingBlindAmbientSupported());vehicleProfileSetupMode=false;
+ vehicleProfileNvsError=true;assert(!lightingBlindAmbientSupported());vehicleProfileNvsError=false;
+ bodyProfileSupported=false;server.args={{"blind","0"}};httpFfLightingUpdate();assert(server.status==200&&!lightingAmbientConfig.blind);
  // Read-only 39B decoder: physical routes are separate, checksum/counter
  // continuity and both SNA values cannot produce a valid warning.
  reset();LightingConfig integrated;integrated.blind=1;integrated.fogAuto=1;assert(lightingConfigSave(integrated));
@@ -283,13 +295,11 @@ int main(){
  assert(lightingAutomation.blind[P4_PARTY].ms==blindMs);
  now+=50;blindFrame(3,3,4);assert(!lightingBlindFreshPure(lightingAutomation.blind[P4_PARTY],now));
  now+=50;blindFrame(0,2,5);assert(lightingBlindWarningPure(lightingAutomation.blind[P4_PARTY],now));
- // Actual ambient arbitration on the host bench; normal builds never
- // emit blind ambient even for a valid-looking sequence and saved permission.
+ // Both build modes permit scoped blind output after explicit opt-in.
  ambientScopedCar();lightingService();
  now+=300;blindFrame(0,2,6);ambientScopedCar();now+=5;lightingService();
- if(lightingBenchOutput)assert(lightingState.ambAppliedOwner==LightingAmbientOwner::Blind&&sent.back().can_id==0x679&&
+ assert(lightingState.ambAppliedOwner==LightingAmbientOwner::Blind&&sent.back().can_id==0x679&&
    lightingAmbientZonesPure(sent.back().data)==LIGHTING_AMBIENT_ZONE_RIGHT);
- else assert(sent.empty());
  now+=510;lightingService();assert(!lightingBlindFreshPure(lightingAutomation.blind[P4_PARTY],now));
  // All six named bits, preserve non-target fields, and independent side/SNA decoding.
  assert(lightingAmbientBlindZonesPure(true,1,0)==0x11);
@@ -311,7 +321,6 @@ int main(){
    now+=5;lightingService();
  };
  auto scopedExpect=[&](uint8_t zones,bool restore,uint8_t owned){
-   if(!lightingBenchOutput){assert(sent.empty()&&!lightingState.ambBlindAppliedZones);return;}
    assert(!sent.empty()&&sent.back().can_id==0x679);
    auto &f=sent.back();
    assert(lightingAmbientZonesPure(f.data)==zones&&!(zones&0x0c));
@@ -342,12 +351,17 @@ int main(){
  // scoped to its actual cached original color if OEM refreshes another zone.
  auto disabled=integrated;disabled.blind=0;assert(lightingConfigSave(disabled));
  now+=295;ambientScopedCar(0x22);now+=5;lightingService();
- if(lightingBenchOutput){assert(lightingAmbientZonesPure(sent.back().data)==0x11&&sent.back().data[4]==5&&!lightingState.ambBlindAppliedZones);}
- else assert(sent.empty());
+ assert(lightingAmbientZonesPure(sent.back().data)==0x11&&sent.back().data[4]==5&&!lightingState.ambBlindAppliedZones);
  // OEM stops streaming: no free-run, ownership expires in bounded time.
  reset();assert(lightingConfigSave(integrated));k=0;
  scopedTick(0,1);scopedTick(0,1);scopedTick(0,1);scopedExpect(0x22,false,0x22);
  n=sent.size();now+=1600;lightingService();assert(sent.size()==n&&!lightingState.ambBlindAppliedZones);
+ // Runtime capability loss and missing explicit opt-in never produce a warning write.
+ for(int blocked=0;blocked<3;++blocked){
+   reset();auto cfg=integrated;cfg.blind=blocked!=0;assert(lightingConfigSave(cfg));k=0;
+   if(blocked==1)bodyProfileSupported=false;if(blocked==2)vehicleProfileSetupMode=true;
+   scopedTick(1,0);scopedTick(1,0);scopedTick(1,0);assert(sent.empty());
+ }
  // Independent scoped effect arbitration and exact per-zone baseline colors.
  LightingAmbientZoneEngine zones{};
  uint8_t leftBase[7]={0x0a,17,34,51,35,6,0xa0},rightBase[7]={0x0a,80,90,100,70,6,0xa0};

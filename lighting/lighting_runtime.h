@@ -115,16 +115,16 @@ static bool lightingApSnapshot(uint32_t now) {
   // No reference harness exception: missing DAS data always closes the gate.
   return valid && ms!=0u && lightingApGateActivePure(ap,valid,state,ms,now);
 }
-// DBC decoding and detection are live read-only in all builds. The unverified
-// automatic light outputs require an explicitly isolated bench build; a saved
-// permission, a valid-looking frame, or a UI request cannot enable them in a
-// normal firmware build.
+// Automatic fog and experimental scoped turn/AP still require an isolated bench build.
+// Blind ambient is independently opt-in on supported configured topology.
 #if defined(P4_LIGHTING_ISOLATED_BENCH) && P4_LIGHTING_ISOLATED_BENCH == 1
 static constexpr bool lightingBenchOutput=true;
 #else
 static constexpr bool lightingBenchOutput=false;
 #endif
-static constexpr bool lightingBlindAmbientSupported=lightingBenchOutput;
+static bool lightingBlindAmbientSupported(){
+  return !vehicleProfileSetupMode&&!vehicleProfileNvsError&&activeProfileBodyControlsSupported();
+}
 struct LightingAutomationDiagnostics {
   uint32_t epoch=0;
   LightingBlindObservation blind[3]={};
@@ -149,7 +149,7 @@ static LightingAmbientApState lightingAmbientApSnapshot(uint32_t now){
 }
 // Canonical byte-only schema; older individual keys are read-only migration inputs.
 struct LightingConfig {
-  uint8_t version=3, permission=0, brakeMode=0, high=0, fog=0,
+  uint8_t version=4, permission=0, brakeMode=0, high=0, fog=0,
       highSec=6, fogSec=6, highTrig=0, fogTrig=1, half=70, share=50,
       ambient=0, preset=5, mode=0, hi=255, lo=0, rate=100, color2=0;
   uint8_t blind=0, blindColor=5, blindDay=100, blindNight=60,
@@ -166,7 +166,7 @@ static bool lightingAmbTmpPrevEnabled=false;
 static uint8_t lightingAmbTmpActive=0u;
 static uint32_t lightingAmbTmpUntil=0u;
 static bool lightingConfigValid(const LightingConfig &c){
-  return c.version==3&&c.permission<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
+  return c.version==4&&c.permission<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
     (c.highSec==0||(c.highSec>=LIGHTING_SEC_MIN&&c.highSec<=LIGHTING_SEC_MAX))&&
     c.fogSec>=LIGHTING_SEC_MIN&&c.fogSec<=LIGHTING_SEC_MAX&&c.highTrig<=LIGHTING_HIGH_TRIG_MAX&&
     c.fogTrig<=1&&c.half>=LIGHTING_HIGH_HALF_MIN_MS&&c.half<=LIGHTING_HIGH_HALF_MAX_MS&&
@@ -208,9 +208,10 @@ static void lightingConfigApplyLocked(const LightingConfig &c){
 static void lightingSettingsLoad(){
   LightingConfig c;size_t n=0;
   const auto state=configtxn::load("features",lightingConfigKeys,reinterpret_cast<uint8_t*>(&c),sizeof(c),n);
-  // Extend the compatible v1/v2 prefixes in memory; new permissions default OFF.
-  if(state==configtxn::Result::Valid&&((n==18u&&c.version==1u)||(n==30u&&c.version==2u))){
-    c.version=3;n=sizeof(c);
+  // Older monitor/bench permission must not silently authorize newly available output.
+  if(state==configtxn::Result::Valid&&((n==18u&&c.version==1u)||(n==30u&&c.version==2u)||(n==36u&&c.version==3u))){
+    c.version=4;n=sizeof(c);
+    if(lightingConfigValid(c))c.blind=0;
   }
   lightingConfigOk=state==configtxn::Result::Valid&&n==sizeof(c)&&lightingConfigValid(c);
   if(state==configtxn::Result::Missing){
@@ -487,13 +488,21 @@ static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &
   const auto &c=lightingAmbientConfig;
   const auto blind=lightingAmbientBlindSnapshot(now);
   const auto &blindSource=lightingAutomation.blind[P4_PARTY];
-  const uint8_t desiredBlindZones=lightingBlindAmbientSupported&&lightingAutomation.epoch==s.epoch&&c.blind&&
+  const bool blindSupported=lightingBlindAmbientSupported();
+  const uint8_t desiredBlindZones=blindSupported&&lightingAutomation.epoch==s.epoch&&c.blind&&
     lightingAmbientBlindActive(blind,now,500u)?
     lightingAmbientBlindZonesPure(true,blindSource.left,blindSource.right):0u;
   const bool verifiedBlind=desiredBlindZones!=0u;
-  const bool scoped=lightingBenchOutput&&(s.ambZones.enabled||s.ambScopedActive||verifiedBlind);
+  if(!blindSupported&&s.ambScopedActive){
+    lightingZoneYield(s.ambZones);lightingAmbientSyncZoneStatus(s);s.ambScopedActive=false;
+  }
+  if(!lightingBenchOutput&&s.ambScopedActive&&!verifiedBlind){
+    lightingZoneExpire(s.ambZones,now);lightingAmbientSyncZoneStatus(s);
+    if(!s.ambApplied)s.ambScopedActive=false;
+  }
+  const bool scoped=blindSupported&&(verifiedBlind||s.ambScopedActive||(lightingBenchOutput&&s.ambZones.enabled));
   const auto ap=lightingAmbientApStep(s.ambApPulse,apState,now,c.apEnter,c.apExit,
-      c.apEnterSec,c.apExitSec,!templateFresh||carBusy||(!scoped&&(turn||verifiedBlind)));
+      c.apEnterSec,c.apExitSec,!templateFresh||carBusy||((!scoped||!lightingBenchOutput)&&(turn||verifiedBlind||s.ambScopedActive)));
   // Release an earlier whole-cabin effect before starting a scoped warning.
   const bool handoff=scoped&&s.ambApplied&&!s.ambScopedActive;
   const auto owner=handoff?LightingAmbientOwner::None:
@@ -504,7 +513,7 @@ static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &
     // Yield to the original vehicle; never send even a restore frame during
     // fast OEM streaming. No queued AP pulse may resume afterward.
     s.ambOverride=false;s.ambApplied=false;s.ambAppliedOwner=LightingAmbientOwner::None;s.ambRestoreValid=false;s.ambCarPending=false;s.ambBlindAppliedZones=0;
-    lightingZoneYield(s.ambZones);
+    lightingZoneYield(s.ambZones);s.ambScopedActive=false;
     if(!templateFresh){s.ambPhase2.timing=false;s.ambPhase3.timing=false;}
     return false;
   }
@@ -524,8 +533,8 @@ static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &
     const uint8_t other=uint8_t(ready&~desiredBlindZones);
     const LightingAmbientIntent intents[3]={
       lightingAmbientEffect(s,warning?LightingAmbientOwner::Blind:LightingAmbientOwner::None,now,true,warning),
-      lightingAmbientEffect(s,turn?LightingAmbientOwner::Turn:LightingAmbientOwner::None,now,true,other),
-      lightingAmbientEffect(s,ap,now,true,other)};
+      lightingAmbientEffect(s,lightingBenchOutput&&turn?LightingAmbientOwner::Turn:LightingAmbientOwner::None,now,true,other),
+      lightingAmbientEffect(s,lightingBenchOutput?ap:LightingAmbientOwner::None,now,true,other)};
     s.ambZonePlan=lightingZonePlan(s.ambZones,intents,now);
     if(!s.ambZonePlan.zones)return false;
     memcpy(frame,s.ambZonePlan.frame,7);s.ambScopedPrepared=true;
@@ -691,7 +700,7 @@ static void lightingService(){
     portENTER_CRITICAL(&lightingSettingsMux);
     if(s.ambScopedPrepared){
       const uint32_t checkNow=millis(),since=checkNow-s.ambRxAnyMs;
-      bool safe=s.epoch==epoch&&s.ambZones.originalSeq==s.ambZonePlan.originalSeq&&
+      bool safe=lightingBlindAmbientSupported()&&s.epoch==epoch&&s.ambZones.originalSeq==s.ambZonePlan.originalSeq&&
         since>=LIGHTING_AMBIENT_FOLLOW_MIN_MS&&since<=LIGHTING_AMBIENT_FOLLOW_MAX_MS;
       if(s.ambZonePlan.owner==LightingAmbientOwner::Blind){
         const auto &bs=lightingAutomation.blind[P4_PARTY];

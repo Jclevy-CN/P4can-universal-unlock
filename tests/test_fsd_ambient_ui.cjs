@@ -12,6 +12,9 @@ const render=context.renderAmbientSettings,el=id=>elements.get(id);
 const base={configOk:true,apAmbientSupported:true,blindDecoderSupported:true,blindAmbientSupported:false,blind:true,fogAutoSupported:true,fogAutoOutputSupported:false,fogAuto:true,fogAutoRateValid:true,fogAutoDecelX10:56,fogAutoEvents:1,apEnter:true,apExit:false,ambientTemplate:true,apAmbientSignalFresh:true,apEnterLevel:83};
 render(base,false);
 assert(!el('lightingBlind').disabled&&el('lightingBlindStatus').textContent.includes('只读监测'));
+render({...base,blind:false},false);assert(el('lightingBlind').disabled);
+render({...base,blind:false,blindAmbientSupported:true},false);assert(!el('lightingBlind').disabled);
+render(base,false);
 assert(!el('lightingFogAuto').disabled&&el('lightingFogAutoStatus').textContent.includes('不驱动'));
 assert(el('lightingFogAutoDiagnostic').textContent.includes('5.6 m/s²'));
 assert(!el('lightingApEnter').disabled&&el('lightingApEnter').checked&&!el('lightingApExit').checked);
@@ -27,8 +30,8 @@ for(const [patch,status] of [
  [{apAmbientSupported:false},'当前固件不支持'],
  [{configOk:false},'控制器不可用']
 ]){render({...base,...patch},false);assert.equal(el('lightingApAmbientStatus').textContent,status);}
-render({...base,blindAmbientSupported:true,blindSignalFresh:true,ambientOwner:4,fogAutoOutputSupported:true,fogAutoRunning:true},false);
-assert.equal(el("lightingBlindStatus").textContent,"盲区提示中");
+render({...base,blindAmbientSupported:true,blindSignalFresh:true,blindEnqueuedZones:17,fogAutoOutputSupported:true,fogAutoRunning:true},false);
+assert.equal(el("lightingBlindStatus").textContent,"盲区提示已发送");
 assert.equal(el("lightingFogAutoStatus").textContent,"台架爆闪中");
 render(base,true);assert(el('lightingApEnter').disabled);
 render(null,false);assert(el('lightingApEnter').disabled);

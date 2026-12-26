@@ -115,10 +115,11 @@ OEM frame; if OEM refreshes all regions each time, the highest-priority
 warning may delay lower effects. Equal-priority incompatible groups rotate
 fairly. Never free-run the scoped engine or replay expired events. DBC
 brightness is an absolute 0..100 percentage for scoped output; unknown
-day/night uses the lower configured value. Normal firmware retains legacy
-turn and AP output semantics and only observes scoped baselines/diagnostics.
+day/night uses the lower configured value. Normal firmware retains legacy turn and AP output semantics while no scoped
+warning or release is active. During blind warning/release, only scoped blind
+output is allowed; interrupted AP pulses are not replayed.
 No hardware validation of candidate target routing, physical color restoration,
-or timing has been performed. No change to saved configuration schema.
+or timing has been performed. The v4 configuration introduces explicit normal-output opt-in.
 Diagnostics distinguish warning zones, compatible baseline zones, enqueued
 ownership by effect, relinquished and expired regions (not lamp feedback).
 
@@ -127,18 +128,22 @@ and consecutive, time-bounded samples, with plausibility checks, cooldown
 and rearm. The speed frame checksum has not been validated. The design
 includes brake and regenerative deceleration without requiring pedal input.
 
-Both diagnostics are available in normal firmware; blind ambient and automatic
-fog output are disabled in normal builds. Their output tests are restricted to
-an explicitly isolated bench build (P4_LIGHTING_ISOLATED_BENCH), which must never
-be connected to a road vehicle. The flag does not verify physical isolation.
+Both diagnostics are available in normal firmware. Blind ambient output may be
+explicitly enabled on a valid configured profile with supported standard BODY
+control topology; setup, profile errors and unsupported topology inhibit output.
+Automatic fog and experimental scoped turn/AP remain restricted to an explicitly
+isolated bench build (P4_LIGHTING_ISOLATED_BENCH). The flag does not verify physical
+isolation. Candidate blind routing remains supplemental and unvalidated on hardware.
 Manual/OEM lighting takes precedence over the simulated automatic fog request.
 Automatic fog output is bounded to six seconds plus a bounded release attempt.
 No road-use compliance or physical lamp acceptance is established.
 
 The atomically committed lighting record grows from 18-byte v1 and 30-byte v2
-to 36-byte v3. Old prefixes migrate in memory with new switches OFF; the next
-save persists v3. Legacy scalar migration still works. Settings use the existing
-features namespace and reset mechanisms. Older firmware cannot read v3.
+to 36-byte v4 (same length as v3). Old prefixes migrate in memory; old blind
+permission is cleared while color/brightness and unrelated settings are retained.
+Explicit opt-in persists across reboot after saving v4. Legacy scalar migration
+still works. Settings use the existing features namespace and reset mechanisms.
+Older firmware cannot read v4.
 
 Host regressions exercise both build variants, strict API validation, migration,
 freshness, arbitration, timing, restoration and the settings renderer. A real

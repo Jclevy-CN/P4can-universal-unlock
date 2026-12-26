@@ -213,7 +213,7 @@ static String ffLightingConfigJson() {
   j += ",\"ambientOwner\":"; j += String((unsigned)(ambApplied?ambOwner:LightingAmbientOwner::None));
   j += ",\"apAmbientSupported\":true";
   j += ",\"apAmbientSignalFresh\":"; j += lightingAmbientApSnapshot(ambNow)!=LightingAmbientApState::Unknown ? "true" : "false";
-  j += ",\"blindAmbientSupported\":"; j += lightingBlindAmbientSupported ? "true" : "false";
+  j += ",\"blindAmbientSupported\":"; j += lightingBlindAmbientSupported() ? "true" : "false";
   j += ",\"blindDecoderSupported\":true";
   j += ",\"blindSignalFresh\":"; j += blindFresh ? "true" : "false";
   j += ",\"blindWarning\":"; j += (blindFresh&&lightingBlindWarningPure(blindParty,ambNow)) ? "true" : "false";
@@ -485,6 +485,7 @@ static void httpFfLightingUpdate() {
     if(!ffLightHttpBool(t.name,value)){server.send(400,"application/json","{\"error\":\"invalid-ambient-toggle\"}");return;}
     *t.value=value;
   }
+  if(server.hasArg("blind")&&next.blind&&!lightingBlindAmbientSupported()){server.send(409,"application/json","{\"error\":\"blind-output-unsupported\"}");return;}
   if(!lightingConfigValid(next)){server.send(400,"application/json","{\"error\":\"invalid-config\"}");return;}
   if(!lightingConfigSave(next)){server.send(503,"application/json","{\"error\":\"save-failed-or-busy\"}");return;}
   httpFfLightingStats();

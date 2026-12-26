@@ -27,7 +27,7 @@ const dom = new JSDOM(read('zh-CN/dashboard_source.zh-CN.html'), {
         return Response.json({
           ok: true, supported: doorSupported, doorFresh: true, lightFresh: true, setupMode: false, profile: 2, topology: 2, turn: 1, configured: true,
           nagSupported: true, preheatSupported: true, pedalMapSupported: true,
-          stalkSupported: true, apAmbientSupported:true, blindDecoderSupported:true, blindAmbientSupported:false, fogAutoSupported:true, fogAutoOutputSupported:false, ambientTemplate:false, apEnter:false, apExit:false, canEnter: true, s3xy: true, fwVersion: 'test',
+          stalkSupported: true, apAmbientSupported:true, blindDecoderSupported:true, blindAmbientSupported:true, fogAutoSupported:true, fogAutoOutputSupported:false, ambientTemplate:false, apEnter:false, apExit:false, canEnter: true, s3xy: true, fwVersion: 'test',
           torque: [], devices: [], fast: {
             blink: {enabled:true,noaSessionStateName:'READY',dasStateValid:true,dasState:0},
             vehicle: {speedKph:0,gear:'P',brakePressed:false,torqueNm:-0.19,steeringDeg:2.5},
@@ -80,7 +80,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     await wait(60);
     assert(updates.some(u => u.includes('/api/'+route+'/update?'+key+'=1')), id);
   }
-  assert(w.document.getElementById('lightingBlindStatus').textContent.includes('只读'));
+  assert(w.document.getElementById('lightingBlindStatus').textContent.includes('只读') || w.document.getElementById('lightingBlindStatus').textContent.includes('等待有效'));
   doorSupported = false;
   await w.fetchDoorHazard();
   const door = w.document.getElementById('doorHzEnabled');
