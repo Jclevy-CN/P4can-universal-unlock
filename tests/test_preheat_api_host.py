@@ -81,12 +81,14 @@ reset+=r'''
 int main(){
  assert(resetFirmwareSettingsPreserveProfileAndBle());bool preheat=false;
  for(const auto&n:cleared){assert(n!="v3profile"&&n!="wifiap"&&n!="s3xy"&&n!="s3xyreg"&&n!="p4gpio");if(n=="preheat")preheat=true;}assert(preheat);
+ for(const char*k:{"dhzLite","dhz","gearshift"}){bool found=false;for(const auto&n:cleared)if(n==k)found=true;assert(found);}
  cleared.clear();assert(resetNvsKeepBleClearApplicationNamespaces());assert(cleared.size()==NVS_KEEP_BLE_APPLICATION_NAMESPACE_COUNT_PURE);
  preheat=false;for(const auto&n:cleared){assert(n!="s3xy"&&n!="s3xyreg"&&n!="p4gpio");if(n=="preheat")preheat=true;}assert(preheat);
+ for(const char*k:{"dhzLite","dhz","gearshift"}){bool found=false;for(const auto&n:cleared)if(n==k)found=true;assert(found);}
  succeed=false;assert(!resetNvsKeepBleClearApplicationNamespaces());
  auto state=nvsKeepBleResetStartPure(true);for(unsigned i=0;i<NVS_KEEP_BLE_APPLICATION_NAMESPACE_COUNT_PURE-1;++i)nvsKeepBleResetClearOnePure(state,true);
  nvsKeepBleResetWriteBootstrapPure(state,true);assert(!state.bootstrapWritten);nvsKeepBleResetClearOnePure(state,true);nvsKeepBleResetWriteBootstrapPure(state,true);nvsKeepBleResetClearGuardPure(state,true);assert(nvsKeepBleResetCompletePure(state));
- puts("PASS: actual reset allowlists clear preheat independently, preserve BLE, enforce 17-namespace failure model");
+ puts("PASS: reset allowlists clear preheat, door hazard and legacy shift settings; preserve BLE and enforce namespace failure model");
 }
 '''
 run(reset)

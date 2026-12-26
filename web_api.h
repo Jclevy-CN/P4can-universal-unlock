@@ -3975,7 +3975,8 @@ static bool resetFirmwareSettingsPreserveProfileAndBle() {
   // old migrations.
   static const char *const clearNamespaces[] = {
     "nag", "summon", "lab3f8", "ulc", "alc293lab", "countrylab", "r79lab", "r79", "lanegraph",
-    "researchcap", "features", "labv3fd", "preheat", "feifan", "seat"
+    "researchcap", "features", "labv3fd", "preheat", "feifan", "seat",
+    "dhzLite", "dhz", "gearshift"
   };
   bool ok = true;
   for (const char *ns : clearNamespaces) {
@@ -4027,7 +4028,8 @@ static bool resetNvsKeepBleClearApplicationNamespaces() {
   static const char *const clearNamespaces[] = {
     "v3profile", "wifiap", "nag", "summon", "lab3f8", "ulc",
     "alc293lab", "countrylab", "r79lab", "r79", "lanegraph", "researchcap", "features",
-    "p4CanDiag", "p4meta", "labv3fd", "preheat", "feifan", "seat"
+    "p4CanDiag", "p4meta", "labv3fd", "preheat", "feifan", "seat",
+    "dhzLite", "dhz", "gearshift"
   };
   static_assert(
       sizeof(clearNamespaces) / sizeof(clearNamespaces[0]) ==

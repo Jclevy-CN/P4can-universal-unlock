@@ -28,6 +28,7 @@ static void invalidateCanTxStateInternal(uint8_t invalidatedBusMask) {
                              xSemaphoreTake(canTxBarrierMutex, portMAX_DELAY) == pdTRUE;
   if (barrierLocked) {
     gearShiftInvalidateInputs();
+    doorHazardInvalidateLocked();
     const uint8_t preserved = canTxPreservedFreshMaskPure(
         canTxBarrierState.freshMask, invalidatedBusMask, physicalFreshMask);
     canTxBarrierInvalidatePreservePure(canTxBarrierState, preserved);
@@ -378,7 +379,7 @@ static void p4CanDrainExtra() {
     preheatRuntimeIngestPhysical(frame.bus, frame.can_id, frame.can_dlc, frame.data);
     const uint32_t rxEpoch=canTxEpochSnapshot(), rxMs=(uint32_t)millis();
     lightingObserve(frame.bus,frame.can_id,frame.can_dlc,frame.data,rxEpoch,rxMs);
-    doorHazardObserve(frame.bus,(uint16_t)(frame.can_id&0x7ffu),frame.data,frame.can_dlc,rxMs);
+    doorHazardObserve(frame.bus,(uint16_t)(frame.can_id&0x7ffu),frame.data,frame.can_dlc,rxMs,rxEpoch);
     isaSuppressParty39B(frame,rxEpoch,rxMs);
     if (p4CanOnline[p4CanBusExtra()]) p4CanExtraFresh = true;
     researchCaptureObserve(RESEARCH_CAPTURE_BUS_EXTRA, frame.can_id, frame.can_dlc, frame.data);
@@ -516,7 +517,7 @@ static void canTaskNativeA(void* arg) {
         preheatRuntimeIngestPhysical(rxf.bus, rxf.can_id, rxf.can_dlc, rxf.data);
       if((rxf.can_id&0xc0000000UL)==0){
         lightingObserve(rxf.bus,rxf.can_id,rxf.can_dlc,rxf.data,rxEpochLite,prefetchedRxMs[bi]);
-        doorHazardObserve(rxf.bus,(uint16_t)(rxf.can_id&0x7ffu),rxf.data,rxf.can_dlc,prefetchedRxMs[bi]);
+        doorHazardObserve(rxf.bus,(uint16_t)(rxf.can_id&0x7ffu),rxf.data,rxf.can_dlc,prefetchedRxMs[bi],rxEpochLite);
         isaSuppressParty39B(rxf,rxEpochLite,prefetchedRxMs[bi]);
       }
       if (canUsbPassive()) continue;
@@ -688,7 +689,7 @@ static void canTaskTwai(void* arg) {
         (void)r79DmsOnlyTransmit(f);
       }
       if(!f.extd && !f.rtr) lightingObserve(p4CanBusB(),f.identifier,f.data_length_code,f.data,rxEpochLite,stockRxMs);
-      if(!f.extd && !f.rtr) doorHazardObserve(p4CanBusB(),(uint16_t)f.identifier,f.data,f.data_length_code,stockRxMs);
+      if(!f.extd && !f.rtr) doorHazardObserve(p4CanBusB(),(uint16_t)f.identifier,f.data,f.data_length_code,stockRxMs,rxEpochLite);
       // Keep the supervisor heartbeat alive even under sustained CAN B traffic.
       const uint32_t frameNow = (uint32_t)millis();
       canTaskTwaiHeartbeatMs = frameNow;

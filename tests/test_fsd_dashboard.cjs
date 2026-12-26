@@ -6,6 +6,7 @@ const path = require('node:path');
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 const routes = new Set([...read('web_api.h').matchAll(/server\.on\("([^"]+)"/g)].map(m => m[1]));
 const errors = [];
+let doorSupported = true;
 const updates = [];
 const requests = new Set();
 const vc = new VirtualConsole();
@@ -24,7 +25,7 @@ const dom = new JSDOM(read('zh-CN/dashboard_source.zh-CN.html'), {
         updates.push(String(url));
         requests.add(String(url).split('?')[0]);
         return Response.json({
-          ok: true, setupMode: false, profile: 2, topology: 2, turn: 1, configured: true,
+          ok: true, supported: doorSupported, doorFresh: true, lightFresh: true, setupMode: false, profile: 2, topology: 2, turn: 1, configured: true,
           nagSupported: true, preheatSupported: true, pedalMapSupported: true,
           stalkSupported: true, canEnter: true, s3xy: true, fwVersion: 'test',
           torque: [], devices: [], fast: {}, slow: {}
@@ -58,6 +59,14 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
     await wait(60);
     assert(updates.some(u => u.includes('/api/'+route+'/update?'+key+'=1')), id);
   }
+  doorSupported = false;
+  await w.fetchDoorHazard();
+  const door = w.document.getElementById('doorHzEnabled');
+  assert(door.disabled);
+  const before = updates.filter(u => u.includes('/api/door-hazard/update')).length;
+  door.click();
+  await wait(60);
+  assert.equal(updates.filter(u => u.includes('/api/door-hazard/update')).length, before);
   for (const url of requests) assert(routes.has(url), 'Missing route ' + url);
   assert(requests.has('/api/preheat/stats') && requests.has('/api/smartshift/stats'));
   assert.deepEqual(errors, []);

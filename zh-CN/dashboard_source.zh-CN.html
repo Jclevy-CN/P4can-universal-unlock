@@ -908,7 +908,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <div class="listrow" id="doorHzHoldRow"><div><div class="listkey">双闪持续时间</div><div class="listdesc" id="doorHzHoldDesc">关门后关闭</div></div><select aria-label="Opening door lights duration" class="selectArrow labSelect" id="doorHzHold" disabled><option value="0">关门后关闭</option><option value="2">2 秒</option><option value="5">5 秒</option><option value="10">10 秒</option><option value="30">30 秒</option><option value="forever">持续闪烁</option></select></div>
 <div class="body"><div class="r"><span class="rk2">车门 · 双闪状态</span><span id="doorHzOpen">—</span></div><div class="r"><span class="rk2">控制权 · 目标 · 尝试次数</span><span id="doorHzOwn">—</span></div><div class="r"><span class="rk2">0x3C2 模板 / 0x3F5 帧数</span><span id="doorHzTpl">—</span></div><div class="r"><span class="rk2">发送成功 / 失败 / 重试 / 跳过</span><span id="doorHzTx">—</span></div><div class="r"><span class="rk2">触发 / 手动接管</span><span id="doorHzCnt">—</span></div><div class="r"><span class="rk2">时长 / 剩余时间</span><span id="doorHzHoldState">—</span></div></div>
 <div class="softNote" style="color:var(--warn,#b7791f)">仅收到最新原车模板后才发送请求，并检查双闪状态。重试次数有限，手动操作双闪时立即交还控制权。</div>
-<div class="softNote">不接管已手动开启的双闪。持续闪烁模式设有 10 分钟安全超时。</div><div class="softNote" id="doorHazardStatus" role="status">加载中…</div></section></div></section>
+<div class="softNote">不接管已手动开启的双闪。持续闪烁模式正常通信时设有 10 分钟超时。通信异常或禁用后请由驾驶员确认灯光状态。</div><div class="softNote" id="doorHazardStatus" role="status">加载中…</div></section></div></section>
 <section class="panel" id="panelSmartShift"><div class="panelin"><div class="paneltop"><button aria-label="返回" class="backbtn">‹</button><div class="paneltitle">设置</div></div><div class="panelHero">自动选择前进/倒车</div><div class="panelSub">实验功能；必须踩住刹车才能使用。</div><section class="card"><div class="labControlRow"><div><div class="labControlTitle">自动选择前进/倒车</div><div class="labControlSub">踩住刹车后，允许设备帮你选择前进或倒车。</div></div><label class="toggle"><input id="autoShift_enabled" aria-label="自动换挡" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">必须系安全带</div><div class="labControlSub">没检测到安全带时，不执行换挡。</div></div><label class="toggle"><input id="autoShift_requireSeatbelt" aria-label="必须系安全带" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">换挡前转方向盘确认</div><div class="labControlSub">没有检测到障碍物时才允许换挡。</div></div><label class="toggle"><input id="autoShift_steeringFallback" aria-label="换挡前转方向盘确认" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">转方向盘选择前进/倒车</div><div class="labControlSub">踩住刹车，再转动方向盘选择前进或倒车。</div></div><label class="toggle"><input id="autoShift_parkSteeringFallback" aria-label="转方向盘选择前进/倒车" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">有障碍物时必须转方向盘确认</div><div class="labControlSub">检测到障碍物时，必须转动方向盘确认。</div></div><label class="toggle"><input id="autoShift_requireSteering" aria-label="有障碍物时必须转方向盘确认" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div class="labControlTitle">协议</div><select class="selectArrow labSelect" id="autoShift_protocol" aria-label="Shifting protocol" disabled><option value="AUTO">自动</option><option value="V12">V12 · 0x229</option><option value="V13V14">V13/V14 · 0x678</option></select></div><div class="labControlRow"><div class="labControlTitle">车速信号来源</div><select class="selectArrow labSelect" id="autoShift_speedBus" aria-label="车速信号来源" disabled><option value="0">车身</option><option value="1">底盘</option><option value="2">PARTY</option></select></div><div class="body" style="padding:18px"><div class="fieldgrid"><div class="field"><label for="autoShift_maxKph">最高允许换挡速度（km/h）</label><input id="autoShift_maxKph" type="number" min="0" max="8" step="1" value="8" disabled/></div><div class="field"><label for="autoShift_hardCutKph">强制停止阈值（km/h）</label><input id="autoShift_hardCutKph" type="number" min="1" max="30" step="1" value="10" disabled/></div><div class="field"><label for="autoShift_cooldownMs">两次换挡最短间隔（毫秒）</label><input id="autoShift_cooldownMs" type="number" min="0" max="10000" step="1" value="200" disabled/></div><div class="field"><label for="autoShift_obstacleCm">障碍物判断距离（厘米）</label><input id="autoShift_obstacleCm" type="number" min="1" max="499" step="1" value="60" disabled/></div><div class="field"><label for="autoShift_pDeg">从 P 挡选择挡位的转向角（°）</label><input id="autoShift_pDeg" type="number" min="1" max="720" step="1" value="15" disabled/></div><div class="field"><label for="autoShift_drDeg">确认换挡的转向角（°）</label><input id="autoShift_drDeg" type="number" min="1" max="720" step="1" value="30" disabled/></div><div class="field"><label for="autoShift_obstacleDeg">有障碍物时的确认转向角（°）</label><input id="autoShift_obstacleDeg" type="number" min="1" max="720" step="1" value="30" disabled/></div></div></div><div class="body"><div class="r"><span>执行状态</span><span id="autoShiftState">—</span></div><div class="r"><span>目标 / 来源</span><span id="autoShiftCandidate">—</span></div><div class="r"><span>门控 / 原因</span><span id="autoShiftReason">—</span></div><div class="r"><span>请求 / 已确认 / 失败</span><span id="autoShiftCounts">—</span></div><div class="r"><span>请求模板 V12 / V13–14</span><span id="autoShiftTemplates">—</span></div></div><div class="softNote">每次请求都必须重新踩下制动踏板。不支持的路由和过期输入会阻止执行。转方向盘选择前进/倒车仅针对 Model Y 旧款进行校准。</div><div class="softNote">kl79613 提供的源代码</div></section></div></section>
 <section class="panel" id="panelBatteryPreheat"><div class="panelin"><div class="paneltop"><button aria-label="返回" class="backbtn">‹</button><div class="paneltitle">设置</div></div>
 <div class="panelHero">充电前电池预热</div><div class="panelSub">低温充电前加热电池。</div>
@@ -1275,9 +1275,9 @@ if(lightingSwatches&&!lightingSwatches.dataset.ready){
 if($("lightingAp"))fetchLighting();
 
 
-let doorHazardSaved=null,doorHazardBusy=false,doorHazardDoors=15;
+let doorHazardSaved=null,doorHazardBusy=false,doorHazardDoors=15,doorHazardGeneration=0;
 function renderDoorHazard(s){
-  const ready=!!s, disabled=doorHazardBusy||!ready;
+  const ready=s?.ok===true&&s?.supported===true, disabled=doorHazardBusy||!ready;
   const enabled=$("doorHzEnabled");
   if(enabled){enabled.checked=!!s?.enabled;enabled.disabled=disabled;}
   doorHazardDoors=Number(s?.doors??doorHazardDoors)&15;
@@ -1285,25 +1285,26 @@ function renderDoorHazard(s){
   const hold=$("doorHzHold");
   if(hold){hold.value=s?.holdForever?'forever':String(s?.holdSec??0);hold.disabled=disabled;}
   const desc=$("doorHzHoldDesc");
-  if(desc)desc.textContent=!s?'等待固件响应':s.holdForever?'持续闪烁，手动停止或 10 分钟后自动关闭':Number(s.holdSec||0)>0?String(s.holdSec)+' 秒后自动关闭，无需关门':'关门后关闭';
-  const open=$("doorHzOpen");if(open)open.textContent=!s?'—':(s.anyOpen?'车门开启':'车门已关闭')+' · '+(s.hazardOn?'双闪开启':'双闪关闭')+(s.lightFresh?'':' · 等待 0x3F5');
+  if(desc)desc.textContent=!s?'等待固件响应':s.holdForever?'持续闪烁，手动停止或正常通信时 10 分钟后自动关闭':Number(s.holdSec||0)>0?String(s.holdSec)+' 秒后自动关闭，无需关门':'关门后关闭';
+  const open=$("doorHzOpen");if(open)open.textContent=!s?'—':(s.doorFresh?(s.anyOpen?'车门开启':'车门已关闭'):'车门状态未知')+' · '+(s.lightFresh?(s.hazardOn?'双闪开启':'双闪关闭'):'双闪状态未知');
   const own=$("doorHzOwn");if(own)own.textContent=!s?'—':(s.owned?'已接管':'未接管')+' · 目标 '+(s.expectOn?'开':'关')+' · 尝试 '+(s.tries||0);
   const tpl=$("doorHzTpl");if(tpl)tpl.textContent=!s?'—':(s.tplSeen?'模板 '+(s.tplAgeMs||0)+' ms':'无模板')+' · 0x3F5 '+(s.rx3F5||0)+' 帧';
   const tx=$("doorHzTx");if(tx)tx.textContent=!s?'—':[s.txOk||0,s.txFail||0,s.retries||0,s.skips||0].join(' / ');
   const cnt=$("doorHzCnt");if(cnt)cnt.textContent=!s?'—':[(s.triggers||0),(s.userBlocks||0)].join(' / ');
   const holdState=$("doorHzHoldState");if(holdState){const label=!s?'—':s.holdForever?'持续闪烁':Number(s.holdSec||0)>0?String(s.holdSec)+' 秒后关闭':'关门后关闭';const remain=Math.ceil(Number(s?.holdRemainMs||0)/1000);holdState.textContent=label+(s?.owned?(remain>0?' · '+remain+' 秒剩余':' · 时间已到'):'');}
-  const row=$("ffDoorHzState");if(row)row.textContent=!s?'等待固件响应':s.enabled?'已开启 · 车门 0x'+doorHazardDoors.toString(16).toUpperCase()+(s.hazardOn?' · 双闪开启':''):'已关闭';
-  const badge=$("expDoorHzState");if(badge)badge.textContent=s?.enabled?'开':'关';
-  const status=$("doorHazardStatus");if(status)status.textContent=!s?(doorHazardBusy?'保存中…':'控制器不可用'):s.enabled?'就绪，驾驶员操作优先':'已关闭';
+  const row=$("ffDoorHzState");if(row)row.textContent=!s?'等待固件响应':!ready?'当前车型不支持':s.enabled?'已开启 · 车门 0x'+doorHazardDoors.toString(16).toUpperCase()+(s.hazardOn?' · 双闪开启':''):'已关闭';
+  const badge=$("expDoorHzState");if(badge)badge.textContent=!ready?'不可用':s.enabled?'开':'关';
+  const status=$("doorHazardStatus");if(status)status.textContent=!s?(doorHazardBusy?'保存中…':'控制器不可用'):!ready?'当前车型不支持':s.enabled?(s.doorFresh&&s.lightFresh?'驾驶员操作优先':'等待有效车门和灯光状态'):'已关闭';
 }
 async function fetchDoorHazard(){
   if(doorHazardBusy)return;
-  try{const s=await jget('/api/door-hazard/stats');doorHazardSaved=s;renderDoorHazard(s);}
-  catch(e){doorHazardSaved=null;renderDoorHazard(null);}
+  const g=++doorHazardGeneration;
+  try{const s=await jget('/api/door-hazard/stats');if(g!==doorHazardGeneration||doorHazardBusy)return;doorHazardSaved=s;renderDoorHazard(s);}
+  catch(e){if(g!==doorHazardGeneration||doorHazardBusy)return;doorHazardSaved=null;renderDoorHazard(null);}
 }
 async function setDoorHazard(query){
-  if(doorHazardBusy||!doorHazardSaved)return;
-  doorHazardBusy=true;renderDoorHazard(doorHazardSaved);
+  if(doorHazardBusy||doorHazardSaved?.ok!==true||doorHazardSaved?.supported!==true)return;
+  ++doorHazardGeneration;doorHazardBusy=true;renderDoorHazard(doorHazardSaved);
   try{await featurePostJson('/api/door-hazard/update?'+query);}
   catch(e){const status=$("doorHazardStatus");if(status)status.textContent='更新失败';}
   finally{doorHazardBusy=false;await fetchDoorHazard();}

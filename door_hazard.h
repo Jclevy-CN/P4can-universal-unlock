@@ -19,7 +19,7 @@
 //      不额外占用总线时隙，也不让车机看到两帧时序打架；
 //   3) 整帧照抄原车最新模板，只翻 d[0] 的 bit2/bit3 两个位，其余字节
 //      逐字节相同 —— 陈旧模板覆盖新状态的风险被消掉；
-//   4) 650 ms 冷却 + 0x3F5 bit4 闭环确认，最多重试 3 次；
+//   4) 650 ms 冷却 + 0x3F5 bit4 闭环确认，不重复不确定的翻转；
 //   5) 车主自己按双闪、或双闪本来就开着，立刻放弃所有权，绝不反抢。
 //
 // 点亮时长（2026-12-13 加，车主提议）
@@ -27,7 +27,7 @@
 //   关门太快，双闪一闪就灭，来不及提醒后车。现在多一个「最短点亮时长」：
 //   · 0（默认）= 关门即灭，和旧行为完全一致；
 //   · 5 / 10 / 30 秒 = 从自动点亮那一刻算，至少闪这么久，关门早了也继续；
-//   · 一直闪 = 关门不熄，只有车主手动关 / 关总开关 / 10 分钟兜底才灭。
+//   · 一直闪 = 关门不熄，正常情况下由车主手动关或 10 分钟超时结束；禁用、失联后由驾驶员接管。
 //   计时基准是 autoOnMs（我们按下双闪的那一刻），不是门沿 —— 门反复开合
 //   不会把时间越攒越长。
 // ─────────────────────────────────────────────────────────────
@@ -52,18 +52,11 @@ static constexpr uint32_t WINDOW_MS        = 45u;    // 收到原车 MUX0 后的
 static constexpr uint32_t RELEASE_MS       = 50u;    // 按下 → 松开
 static constexpr uint32_t COOLDOWN_MS      = 650u;   // 一次翻转后的观察期
 static constexpr uint32_t LIGHT_MAX_AGE_MS = 600u;   // 0x3F5 状态有效期
-static constexpr uint8_t  MAX_TRIES        = 3u;
+static constexpr uint32_t DOOR_MAX_AGE_MS = 1000u;   // 每扇所选车门必须独立确认
 static constexpr uint32_t WANT_TIMEOUT_MS  = 6000u;  // 等不到窗口就放弃（仅用于开灯）
 static constexpr uint32_t USER_SUPPRESS_MS = 4000u;  // 车主手动操作后静默
 static constexpr uint32_t DOOR_SETTLE_MS   = 400u;   // 全门关闭确认
 static constexpr uint32_t ECHO_WINDOW_MS   = 30u;
-// 我方按下后，车机可能把 bit3=1 保持得比 30 ms 回显窗更久（交换机状态反映）。
-// 那段时间里的 bit3=1 必须当成自己的回声，不能误判成「车主在按」——
-// 一旦误判就会清掉 autoOwned / closeLatch，关门后再也不熄灯。
-static constexpr uint32_t SELF_PRESS_GUARD_MS = 400u;
-// 关门不自停修复（2026-12-12）：关灯不能再是「一次性意图」。双闪工作时
-// 0x3C2 常被占用，关门那一刻未必有干净模板窗口，旧逻辑 6 秒超时就永久放弃
-// 关灯，而关门沿不会再来 → 双闪一直亮。改为关灯意图锁存，持续在窗口内重试。
 static constexpr uint32_t CLOSE_RETRY_MAX_MS = 120000u;  // 关灯最多重试 2 分钟
 static constexpr uint32_t AUTO_ON_MAX_MS     = 300000u;  // 自动点亮兜底：5 分钟必熄
 // 「一直闪」模式不因关门熄灭，但也不能真的永远亮着（忘记关就耗电 + 扰民），
@@ -92,6 +85,8 @@ struct Runtime {
   bool doorOpen[4] = {false, false, false, false};  // FL / FR / RL / RR
   uint8_t openBits = 0;
   uint32_t doorMs = 0;
+  uint32_t doorSeenMs[4] = {};
+  bool baselineClosed = false;
   uint32_t allClosedMs = 0;
   bool prevAnyOpen = false;
   // 灯光态
@@ -104,15 +99,15 @@ struct Runtime {
   uint32_t wantSinceMs = 0;
   uint8_t tries = 0;
   bool pulsePressed = false;   // 已发按下，等释放
-  bool pulseIsClose = false;   // 这次脉冲是「关」而不是「开」
   uint32_t releaseAtMs = 0;
   uint32_t lastPulseMs = 0;
+  bool waitingFeedback = false;
+  uint32_t commandMs = 0;
   bool autoOwned = false;
-  bool closeLatch = false;     // 关门后待熄灭：持续重试，不因单次超时放弃
+  bool closeLatch = false;     // 关门后待熄灭：只等待首次有效发送窗口
   uint32_t autoOnMs = 0;       // 自动点亮时刻，用于 5 分钟兜底熄灭
   uint32_t closeLatchMs = 0;   // 关灯意图起始时刻
   uint32_t userSuppressUntil = 0;
-  uint32_t selfPressUntil = 0; // 我方按下窗口：窗内的 bit3=1 是回显，不是车主
   // 自发回环
   bool selfSent = false;
   uint32_t selfSentMs = 0;
@@ -133,38 +128,104 @@ struct Runtime {
 
 static doorhazard::Config doorHzCfg;
 static doorhazard::Runtime doorHzRt;
+static bool doorHzRxMissed = false;
+
+// Shared with recovery, Web configuration and the final CAN enqueue. Never
+// wait on the barrier from a receive task, and never send outside it.
+struct DoorHazardGuard {
+  bool held;
+  explicit DoorHazardGuard(unsigned wait = 0) : held(canTxBarrierMutex &&
+      xSemaphoreTake(canTxBarrierMutex, wait) == pdTRUE) {}
+  ~DoorHazardGuard() { if (held) xSemaphoreGive(canTxBarrierMutex); }
+  DoorHazardGuard(const DoorHazardGuard &) = delete;
+  DoorHazardGuard &operator=(const DoorHazardGuard &) = delete;
+};
+
+static bool doorHazardSupported() {
+  return !vehicleProfileSetupMode && !vehicleProfileNvsError &&
+         activeProfileBodyControlsSupported();
+}
+
+// Caller owns the TX barrier (or runs before CAN tasks start). Never carry
+// ownership, stored observations or a pending toggle across an invalidation.
+static void doorHazardInvalidateLocked() {
+  auto &rt = doorHzRt;
+  const auto old = rt;
+  rt = {};
+  rt.txOk = old.txOk; rt.txFail = old.txFail;
+  rt.retries = old.retries; rt.skips = old.skips;
+  rt.userBlocks = old.userBlocks; rt.rx3C2 = old.rx3C2;
+  rt.rx3F5 = old.rx3F5; rt.triggers = old.triggers;
+}
+
+// Incomplete observation sets must be allowed to accumulate across ticks.
+static void doorHazardCancelIntentLocked() {
+  auto &rt = doorHzRt;
+  rt.baselineClosed = rt.prevAnyOpen = false;
+  rt.allClosedMs = 0;
+  rt.wantToggle = rt.pulsePressed = rt.waitingFeedback = false;
+  rt.autoOwned = rt.closeLatch = false;
+  rt.autoOnMs = 0;
+  rt.tries = 0;
+}
+
+static bool doorHazardConfigValid(const doorhazard::Config &c) {
+  return c.doors <= 0x0Fu && (!c.enabled || c.doors != 0u) &&
+         (c.holdSec == doorhazard::HOLD_FOREVER || c.holdSec <= doorhazard::HOLD_MAX_SEC);
+}
+
+// Validate the complete record; a corrupt v2 record must not resurrect v1.
+static bool doorHazardDecodeConfig(const uint8_t *raw, size_t size, doorhazard::Config &out) {
+  if (!raw || (size != 2u && size != 4u) || raw[0] > 1u || raw[1] > 0x0Fu) return false;
+  doorhazard::Config c;
+  c.enabled = raw[0] != 0;
+  c.doors = raw[1];
+  c.holdSec = size == 4u ? (uint16_t)(raw[2] | (uint16_t(raw[3]) << 8)) : 0u;
+  if (!doorHazardConfigValid(c)) return false;
+  out = c;
+  return true;
+}
+
+static bool doorHazardConfigSave(const doorhazard::Config &c);
 
 static void doorHazardConfigLoad() {
+  doorHzCfg = {};
   Preferences p;
   if (!p.begin("dhzLite", true)) return;
   uint8_t raw[4] = {};
-  const size_t n2 = p.getBytes("cfg_v2", raw, sizeof(raw));
-  size_t n = n2;
-  if (n2 < 4u) {
-    // 从 v1 迁移：老配置只有 enabled + doors，时长按「关门即灭」处理
-    uint8_t old[2] = {};
-    const size_t n1 = p.getBytes("cfg_v1", old, sizeof(old));
-    if (n1 >= 2u) { raw[0] = old[0]; raw[1] = old[1]; raw[2] = 0u; raw[3] = 0u; n = 4u; }
-    else n = 0u;
-  }
+  const bool v2 = p.isKey("cfg_v2");
+  const char *key = v2 ? "cfg_v2" : "cfg_v1";
+  const size_t n = v2 ? 4u : 2u;
+  const bool read = p.getBytesLength(key) == n && p.getBytes(key, raw, n) == n;
   p.end();
-  if (n < 4u) return;
   doorhazard::Config c;
-  c.enabled = raw[0] != 0u;
-  c.doors = raw[1] & 0x0Fu;
-  uint16_t hold = (uint16_t)raw[2] | (uint16_t)((uint16_t)raw[3] << 8);
-  if (hold != doorhazard::HOLD_FOREVER && hold > doorhazard::HOLD_MAX_SEC) hold = 0u;
-  c.holdSec = hold;
-  doorHzCfg = c;
+  if (read && doorHazardDecodeConfig(raw, n, c)) {
+    if (!doorHazardSupported() || !v2) c.enabled = false;
+    doorHzCfg = c;
+    if (!v2 && doorHazardSupported()) (void)doorHazardConfigSave(c);
+  }
 }
 
 static bool doorHazardConfigSave(const doorhazard::Config &c) {
+  if (!doorHazardConfigValid(c) || !doorHazardSupported()) return false;
+  DoorHazardGuard guard(pdMS_TO_TICKS(100));
+  if (!guard.held) return false;
   uint8_t raw[4] = {(uint8_t)(c.enabled ? 1u : 0u), (uint8_t)(c.doors & 0x0Fu),
                     (uint8_t)(c.holdSec & 0xFFu), (uint8_t)((c.holdSec >> 8) & 0xFFu)};
   Preferences p;
-  if (!p.begin("dhzLite", false) || p.putBytes("cfg_v2", raw, sizeof(raw)) != sizeof(raw))
-    return false;
+  if (!p.begin("dhzLite", false)) return false;
+  uint8_t check[4] = {};
+  const bool saved = p.putBytes("cfg_v2", raw, sizeof(raw)) == sizeof(raw) &&
+      p.getBytesLength("cfg_v2") == sizeof(raw) &&
+      p.getBytes("cfg_v2", check, sizeof(check)) == sizeof(check) &&
+      memcmp(check, raw, sizeof(raw)) == 0;
   p.end();
+  if (!saved) {
+    doorHazardInvalidateLocked();
+    doorHzCfg.enabled = false;
+    return false;
+  }
+  doorHazardInvalidateLocked();
   doorHzCfg = c;
   return true;
 }
@@ -186,8 +247,17 @@ static inline uint8_t doorHazardBits(const bool *open) {
 }
 
 static inline bool doorHazardBusOk() {
-  return !activeProfileIsYl() && !canTxAdministrativeHold && !canUsbPassive() &&
-         p4CanAllRunning();
+  return doorHazardSupported() && !canTxAdministrativeHold && !canUsbPassive() &&
+         !p4CanParkTxBlocked() && p4CanAllRunning();
+}
+
+static bool doorHazardDoorsFresh(const doorhazard::Runtime &rt, const doorhazard::Config &cfg, uint32_t now) {
+  if (!cfg.doors) return false;
+  for (uint8_t i = 0; i < 4; ++i) {
+    if ((cfg.doors & (1u << i)) && (!rt.doorSeenMs[i] ||
+        uint32_t(now - rt.doorSeenMs[i]) > doorhazard::DOOR_MAX_AGE_MS)) return false;
+  }
+  return true;
 }
 
 // ── 点亮时长 ─────────────────────────────────────────────────
@@ -210,7 +280,8 @@ static inline bool doorHazardHoldSatisfied(uint32_t now) {
 // 发一帧 0x3C2 MUX0：press=true 置 bit3，press=false 清 bit3；bit2 一律清零。
 static bool doorHazardSendPulse(uint32_t now, bool press) {
   auto &rt = doorHzRt;
-  if (!rt.tplValid || (uint32_t)(now - rt.tplMs) > doorhazard::TPL_MAX_AGE_MS) {
+  if (!doorHazardBusOk() || !rt.tplValid || rt.tplDlc != 8u ||
+      (uint32_t)(now - rt.tplMs) > doorhazard::WINDOW_MS) {
     rt.skips++;
     return false;
   }
@@ -233,31 +304,42 @@ static bool doorHazardSendPulse(uint32_t now, bool press) {
   rt.selfSentMs = now ? now : 1u;
   rt.selfDlc = out.can_dlc;
   memcpy(rt.selfData, out.data, out.can_dlc);
-  if (press) {
-    rt.selfPressUntil = rt.selfSentMs + doorhazard::SELF_PRESS_GUARD_MS;
-  }
   return true;
 }
 
 // 接收分发。bus 只认 P4_BODY。
 static void doorHazardObserve(uint8_t bus, uint16_t id, const uint8_t *d, uint8_t dlc,
-                              uint32_t nowMs) {
-  if (bus != P4_BODY || d == nullptr || dlc > 8u) return;
+                              uint32_t nowMs, uint32_t epoch) {
+  if (bus != P4_BODY || !doorHazardSupported() || d == nullptr || dlc > 8u ||
+      (id != doorhazard::ID_DOOR_L && id != doorhazard::ID_DOOR_R &&
+       id != doorhazard::ID_LIGHTING && id != doorhazard::ID_SWITCH_L)) return;
+  DoorHazardGuard guard;
+  if (!guard.held || !epoch || epoch != canTxBarrierState.epoch) {
+    __atomic_store_n(&doorHzRxMissed, true, __ATOMIC_RELEASE);
+    return;
+  }
+  if (__atomic_exchange_n(&doorHzRxMissed, false, __ATOMIC_ACQ_REL)) doorHazardInvalidateLocked();
   const uint32_t now = nowMs ? nowMs : 1u;
   auto &rt = doorHzRt;
 
   if (id == doorhazard::ID_DOOR_L || id == doorhazard::ID_DOOR_R) {
-    if (dlc < 1u) return;
+    if (dlc < 1u) {
+      const uint8_t idx = id == doorhazard::ID_DOOR_L ? 0u : 1u;
+      rt.doorSeenMs[idx] = rt.doorSeenMs[idx + 2u] = 0u;
+      return;
+    }
     const uint8_t lo = (uint8_t)(d[0] & 0x0Fu);
     const uint8_t hi = (uint8_t)((d[0] >> 4) & 0x0Fu);
     // 0x102 管左前/左后（索引 0/2），0x103 管右前/右后（索引 1/3）
     const uint8_t frontIdx = (id == doorhazard::ID_DOOR_L) ? 0u : 1u;
     const bool a = doorHazardNibble(lo, rt.doorOpen[frontIdx]);
     const bool b = doorHazardNibble(hi, rt.doorOpen[frontIdx + 2u]);
+    rt.doorSeenMs[frontIdx] = a ? now : 0u;
+    rt.doorSeenMs[frontIdx + 2u] = b ? now : 0u;
     if (!a && !b) return;   // 整帧都是 SNA/未知：什么都不动
     rt.openBits = doorHazardBits(rt.doorOpen);
     rt.doorMs = now;
-    if (rt.openBits == 0u) {
+    if ((rt.openBits & doorHzCfg.doors) == 0u) {
       if (rt.allClosedMs == 0u) rt.allClosedMs = now;
     } else {
       rt.allClosedMs = 0u;
@@ -271,11 +353,12 @@ static void doorHazardObserve(uint8_t bus, uint16_t id, const uint8_t *d, uint8_
       rt.lightOn = (d[0] & 0x10u) != 0u;
       rt.lightSeen = true;
       rt.lightMs = now;
-    }
+    } else { rt.lightSeen = false; }
     return;
   }
 
   if (id == doorhazard::ID_SWITCH_L) {
+    if (dlc != 8u) { rt.tplValid = false; return; }
     if ((d[0] & 0x03u) != 0u) return;   // 只认 MUX0
     rt.rx3C2++;
     // 自发回环：刚发的那帧原样回来，不算原车帧，也不算「车主在按」。
@@ -295,15 +378,18 @@ static void doorHazardObserve(uint8_t bus, uint16_t id, const uint8_t *d, uint8_
       memcpy(rt.tpl, d, sizeof(rt.tpl));
     }
     // 车主自己在按双闪（bit3 为 1 且不是我们发的）→ 让位，别反抢开关。
-    // 但「刚按下 400 ms 内」的 bit3=1 是我方回声（车机会把开关状态多保持一会儿），
-    // 不能算车主操作，否则关门后不再熄灯。
     if ((d[0] & doorhazard::D0_BIT_HAZARD) != 0u) {
-      if ((int32_t)(rt.selfPressUntil - now) > 0) return;
+      // A non-identical pressed frame can be a real manual action, even
+      // immediately after our own request. Never suppress it on a timer.
+      rt.tplValid = false;
       rt.userSuppressUntil = now + doorhazard::USER_SUPPRESS_MS;
       rt.autoOwned = false;
       rt.closeLatch = false;   // 车主接管，撤销我们的待熄灭意图
       rt.autoOnMs = 0;
       rt.wantToggle = false;
+      rt.waitingFeedback = false;
+      rt.pulsePressed = false;
+      rt.baselineClosed = false;
       rt.userBlocks++;
     }
     return;
@@ -312,40 +398,69 @@ static void doorHazardObserve(uint8_t bus, uint16_t id, const uint8_t *d, uint8_
 
 // 25 ms 一次的状态机 + 脉冲执行。now 用 millis()。
 static void doorHazardTick(uint32_t now) {
+  DoorHazardGuard guard;
+  if (!guard.held) return;
   auto &rt = doorHzRt;
-  if (!doorHzCfg.enabled) {
-    // 功能已关：只允许「把我们自己点亮的双闪熄掉」这一件事继续跑完，
-    // 否则关了开关灯还亮着，只能等兜底超时。
-    if (!(rt.autoOwned && rt.closeLatch)) {
-      if (rt.pulsePressed) rt.pulsePressed = false;
-      rt.prevAnyOpen = (rt.openBits & doorHzCfg.doors) != 0u;
-      return;
-    }
+  if (__atomic_exchange_n(&doorHzRxMissed, false, __ATOMIC_ACQ_REL) || !doorHazardBusOk()) {
+    doorHazardInvalidateLocked();
+    return;
   }
-  if (!doorHazardBusOk()) {
-    if (rt.pulsePressed) rt.pulsePressed = false;
+  if (!doorHzCfg.enabled) return;
+
+  const bool lightFresh = rt.lightSeen && uint32_t(now - rt.lightMs) <= doorhazard::LIGHT_MAX_AGE_MS;
+  const bool doorsFresh = doorHazardDoorsFresh(rt, doorHzCfg, now);
+  const bool anyOpen = (rt.openBits & doorHzCfg.doors) != 0u;
+  if (!lightFresh || !doorsFresh) {
+    // Missing observations are not evidence that a door is shut or that a
+    // toggle is required. Abort ownership and require a fresh closed baseline.
+    doorHazardCancelIntentLocked();
     return;
   }
 
   // 1) 释放帧到点就发
   if (rt.pulsePressed && (int32_t)(now - rt.releaseAtMs) >= 0) {
+    if (uint32_t(now - rt.commandMs) > doorhazard::LIGHT_MAX_AGE_MS) {
+      doorHazardInvalidateLocked();
+      return;
+    }
     if (doorHazardSendPulse(now, false)) {
       rt.pulsePressed = false;
       rt.lastPulseMs = now;
-      // 关闭脉冲落地 = 本次「自动开的那次」收工，所有权交还
-      if (rt.pulseIsClose) {
-        rt.autoOwned = false;
-        rt.closeLatch = false;
-        rt.autoOnMs = 0;
-        rt.pulseIsClose = false;
-      }
     }
+    return;
+  }
+  if (rt.pulsePressed) return;
+
+  // Enqueue success is not vehicle confirmation. Do not repeat a toggle when
+  // its effect is uncertain, even if the old reported value is still visible.
+  if (rt.waitingFeedback) {
+    const bool newer = (int32_t)(rt.lightMs - rt.commandMs) > 0;
+    if (newer && rt.lightOn == rt.expectOn) {
+      rt.waitingFeedback = false;
+      rt.wantToggle = false;
+      rt.closeLatch = false;
+      rt.autoOwned = rt.expectOn;
+      rt.autoOnMs = rt.autoOwned ? now : 0u;
+      rt.tries = 0u;
+    } else if (uint32_t(now - rt.commandMs) >= doorhazard::COOLDOWN_MS + doorhazard::RELEASE_MS) {
+      doorHazardInvalidateLocked();
+    }
+    return;
   }
 
   // 2) 门状态触发（只在全部关闭 → 任一门开 的上升沿，或反向）
-  const bool anyOpen = (rt.openBits & doorHzCfg.doors) != 0u;
-  const bool lightFresh = rt.lightSeen &&
-                          (uint32_t)(now - rt.lightMs) <= doorhazard::LIGHT_MAX_AGE_MS;
+  // A fresh all-closed observation is required after boot, recovery or a
+  // configuration change. A door already open is never treated as an edge.
+  if (!rt.baselineClosed) {
+    if (!anyOpen) { rt.baselineClosed = true; rt.prevAnyOpen = false; rt.allClosedMs = now; }
+    return;
+  }
+  if (rt.autoOwned && !rt.lightOn) {
+    rt.autoOwned = false;
+    rt.autoOnMs = 0;
+    rt.closeLatch = false;
+    rt.wantToggle = false;
+  }
   // 全门关闭的计时必须**电平维护**且早于下面的熄灭判定：
   // 关门那一帧 allClosedMs 才被置成 now，若等「稳定 400 ms」成立再进入
   // 门沿分支，就永远等不到（详见下方熄灭判定的注释）。
@@ -355,6 +470,7 @@ static void doorHazardTick(uint32_t now) {
   if (doorHzCfg.enabled && anyOpen && !rt.prevAnyOpen) {
     rt.triggers++;
     rt.wantToggle = false;   // 新的开门事件覆盖掉尚未执行的关闭意图
+    rt.closeLatch = false;
     if (!lightFresh) {
       // 不知道双闪现在什么状态就不按 —— 盲按可能把车主已经开着的双闪关掉。
       rt.skips++;
@@ -363,8 +479,8 @@ static void doorHazardTick(uint32_t now) {
       // 开门前就开着：车主自己开的（autoOwned=false）不认领；本功能开的
       // （autoOwned=true）保留所有权，关门时仍然负责熄灭。
     } else if (!rt.autoOwned) {
-      rt.autoOwned = true;
-      rt.autoOnMs = now;         // 记录自动点亮时刻，供 5 分钟兜底
+      // Ownership is acquired only after fresh post-command confirmation.
+      rt.autoOnMs = 0;
       rt.closeLatch = false;
       rt.wantToggle = true;
       rt.expectOn = true;
@@ -411,8 +527,7 @@ static void doorHazardTick(uint32_t now) {
                         (unsigned)doorHzCfg.holdSec);
   }
 
-  // 兜底：自动点亮超时仍未熄灭（例如门状态帧丢失、关门沿没来），
-  // 无条件置关灯锁存，避免双闪长时间亮着耗电/扰民。
+  // 正常有效观测下的超时兜底；失联或所有权不明时不发关灯请求。
   // 定时模式已经在上面按设定值处理，这里只剩「关门即灭」和「一直闪」两种。
   const uint32_t autoMax = doorHazardForever()
       ? doorhazard::FOREVER_MAX_MS
@@ -441,8 +556,7 @@ static void doorHazardTick(uint32_t now) {
 
   // 闭环确认：若 0x3F5 报的状态已经是目标值（比如车主抢先手动翻了），
   // 这一趟就不按了。关灯方向额外清掉锁存，表示已确认熄灭。
-  if (lightFresh && (int32_t)(now - rt.lastPulseMs) >= (int32_t)doorhazard::COOLDOWN_MS &&
-      rt.lightOn == rt.expectOn) {
+  if (rt.lightOn == rt.expectOn) {
     rt.wantToggle = false;
     rt.tries = 0u;
     if (!rt.expectOn) {
@@ -452,19 +566,14 @@ static void doorHazardTick(uint32_t now) {
     }
     return;
   }
-  // 关灯用 try 上限 + 2 分钟锁存超时；开灯维持原 6 秒超时。
-  // 关键：关灯到达 MAX_TRIES / 超时时保留 closeLatch 并重置 tries，
-  // 让后续 tick 继续找窗口重试，而不是永久放弃（关门不自停的根因）。
-  if (rt.tries >= doorhazard::MAX_TRIES) {
-    if (rt.closeLatch) {
-      rt.tries = 0u;
-      rt.wantSinceMs = now;   // 重新计时，配合 closeLatchMs 的总上限
-    } else {
-      rt.wantToggle = false;
-      rt.tries = 0u;
-    }
+  // An open intent must still be relevant, and only confirmed owner state
+  // may authorize a close intent. Do not toggle on stale or ambiguous input.
+  if ((rt.expectOn && !anyOpen) || (!rt.expectOn && !rt.autoOwned)) {
+    rt.wantToggle = false;
+    rt.closeLatch = false;
     return;
   }
+  // Bound the wait for an initial send window; never repeat a sent toggle.
   const uint32_t attemptLimit = rt.closeLatch
       ? doorhazard::CLOSE_RETRY_MAX_MS : doorhazard::WANT_TIMEOUT_MS;
   const uint32_t since = rt.closeLatch ? rt.closeLatchMs : rt.wantSinceMs;
@@ -481,32 +590,55 @@ static void doorHazardTick(uint32_t now) {
     rt.skips++;
     return;
   }
+  if (__atomic_load_n(&doorHzRxMissed, __ATOMIC_ACQUIRE)) {
+    doorHazardInvalidateLocked();
+    return;
+  }
   if (doorHazardSendPulse(now, true)) {
     rt.pulsePressed = true;
-    rt.pulseIsClose = !rt.expectOn;
+    rt.waitingFeedback = true;
+    rt.commandMs = now;
     rt.releaseAtMs = now + doorhazard::RELEASE_MS;
     rt.tries++;
-    if (rt.tries > 1u) rt.retries++;
     // 冷却从释放算起（释放分支会重写 lastPulseMs），这里只防重复触发
     rt.lastPulseMs = now;
+  } else {
+    // A failed enqueue never becomes an unbounded retry request.
+    doorHazardInvalidateLocked();
   }
 }
 
 // ── 页面 API ─────────────────────────────────────────────────
-static String doorHazardStatsJson() {
-  auto &rt = doorHzRt;
+static String doorHazardStatsJson(bool &ok) {
+  doorhazard::Runtime rt;
+  doorhazard::Config cfg;
+  bool supported;
+  bool missed;
+  {
+    DoorHazardGuard guard(pdMS_TO_TICKS(100));
+    if (!guard.held) { ok = false; return "{\"ok\":false,\"error\":\"busy\"}"; }
+    rt = doorHzRt;
+    cfg = doorHzCfg;
+    supported = doorHazardSupported();
+    missed = __atomic_load_n(&doorHzRxMissed, __ATOMIC_ACQUIRE);
+  }
+  ok = true;
+  const uint32_t snapshotMs = (uint32_t)millis();
+  const bool fresh = supported && !missed && doorHazardDoorsFresh(rt, cfg, snapshotMs);
   String j;
   j.reserve(420);
   j += "{\"ok\":true,\"enabled\":";
-  j += doorHzCfg.enabled ? "true" : "false";
-  j += ",\"doors\":"; j += String((unsigned)doorHzCfg.doors);
-  j += ",\"holdSec\":"; j += String((unsigned)doorHzCfg.holdSec);
-  j += ",\"holdForever\":"; j += doorHazardForever() ? "true" : "false";
+  j += (supported && cfg.enabled) ? "true" : "false";
+  j += ",\"supported\":"; j += supported ? "true" : "false";
+  j += ",\"doorFresh\":"; j += fresh ? "true" : "false";
+  j += ",\"doors\":"; j += String((unsigned)cfg.doors);
+  j += ",\"holdSec\":"; j += String((unsigned)cfg.holdSec);
+  j += ",\"holdForever\":"; j += (cfg.holdSec == doorhazard::HOLD_FOREVER) ? "true" : "false";
   {
     const uint32_t nowMs = (uint32_t)millis();
     uint32_t holdRemain = 0u;
     if (rt.autoOwned && rt.autoOnMs != 0u) {
-      const uint32_t h = doorHazardHoldMs();
+      const uint32_t h = (cfg.holdSec == doorhazard::HOLD_FOREVER ? doorhazard::FOREVER_MAX_MS : uint32_t(cfg.holdSec) * 1000u);
       const uint32_t age = (uint32_t)(nowMs - rt.autoOnMs);
       holdRemain = age < h ? h - age : 0u;
     }
@@ -514,11 +646,11 @@ static String doorHazardStatsJson() {
   }
   j += ",\"openBits\":"; j += String((unsigned)rt.openBits);
   j += ",\"anyOpen\":";
-  j += ((rt.openBits & doorHzCfg.doors) != 0u) ? "true" : "false";
+  j += ((rt.openBits & cfg.doors) != 0u) ? "true" : "false";
   j += ",\"hazardOn\":";
   j += rt.lightOn ? "true" : "false";
   j += ",\"lightFresh\":";
-  j += (rt.lightSeen && (uint32_t)(millis() - rt.lightMs) <= doorhazard::LIGHT_MAX_AGE_MS)
+  j += (supported && !missed && rt.lightSeen && (uint32_t)(millis() - rt.lightMs) <= doorhazard::LIGHT_MAX_AGE_MS)
            ? "true" : "false";
   j += ",\"owned\":";
   j += rt.autoOwned ? "true" : "false";
@@ -543,24 +675,47 @@ static String doorHazardStatsJson() {
 }
 
 static void httpDoorHazardStats() {
-  server.send(200, "application/json", doorHazardStatsJson());
+  bool ok;
+  const String json = doorHazardStatsJson(ok);
+  server.send(ok ? 200 : 503, "application/json", json);
+}
+
+static bool doorHazardParseDecimal(const String &value, uint32_t max, uint32_t &out) {
+  if (!value.length() || value.length() > 5u) return false;
+  uint32_t n = 0;
+  for (unsigned i = 0; i < value.length(); ++i) {
+    if (value[i] < '0' || value[i] > '9') return false;
+    n = n * 10u + uint32_t(value[i] - '0');
+    if (n > max) return false;
+  }
+  out = n;
+  return true;
 }
 
 static void httpDoorHazardUpdate() {
+  if (!doorHazardSupported()) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"unsupported-profile\"}");
+    return;
+  }
   if (!server.hasArg("enabled") && !server.hasArg("doors") && !server.hasArg("hold")) {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"bad-argument\"}");
     return;
   }
-  doorhazard::Config next = doorHzCfg;
+  doorhazard::Config next;
+  {
+    DoorHazardGuard guard(pdMS_TO_TICKS(100));
+    if (!guard.held) { server.send(503, "application/json", "{\"ok\":false,\"error\":\"busy\"}"); return; }
+    next = doorHzCfg;
+  }
   if (server.hasArg("enabled")) {
     const String v = server.arg("enabled");
     if (v == "1" || v.equalsIgnoreCase("true")) next.enabled = true;
-    else if (v == "0" || v.equalsIgnoreCase("false") || v.length() == 0) next.enabled = false;
+    else if (v == "0" || v.equalsIgnoreCase("false")) next.enabled = false;
     else { server.send(400, "application/json", "{\"ok\":false,\"error\":\"bad-enabled\"}"); return; }
   }
   if (server.hasArg("doors")) {
-    const uint32_t m = (uint32_t)strtoul(server.arg("doors").c_str(), nullptr, 0);
-    if (m > 0x0Fu) { server.send(400, "application/json", "{\"ok\":false,\"error\":\"bad-doors\"}"); return; }
+    uint32_t m;
+    if (!doorHazardParseDecimal(server.arg("doors"), 0x0Fu, m)) { server.send(400, "application/json", "{\"ok\":false,\"error\":\"bad-doors\"}"); return; }
     next.doors = (uint8_t)m;
   }
   if (server.hasArg("hold")) {
@@ -570,8 +725,8 @@ static void httpDoorHazardUpdate() {
     if (raw.equalsIgnoreCase("forever") || raw == "-1" || raw == "65535") {
       hold = doorhazard::HOLD_FOREVER;
     } else {
-      const long v = (long)strtol(raw.c_str(), nullptr, 0);
-      if (v < 0 || v > (long)doorhazard::HOLD_MAX_SEC) {
+      uint32_t v;
+      if (!doorHazardParseDecimal(raw, doorhazard::HOLD_MAX_SEC, v)) {
         server.send(400, "application/json", "{\"ok\":false,\"error\":\"bad-hold\"}");
         return;
       }
@@ -579,28 +734,15 @@ static void httpDoorHazardUpdate() {
     }
     next.holdSec = hold;
   }
-  if (!doorHazardConfigSave(next)) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"save-failed\"}");
+  if (!doorHazardConfigValid(next)) {
+    server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid-config\"}");
     return;
   }
-  if (!next.enabled) {
-    // 关功能时把未完成的脉冲收干净，绝不留一个按下的 bit3 在总线上。
-    // 但如果灯是我们点亮、现在仍亮着，就留一个一次性关灯意图，让 tick
-    // 继续跑完这一次熄灭脉冲（一直闪模式下尤其需要）。
-    doorHzRt.wantToggle = false;
-    doorHzRt.pulsePressed = false;
-    doorHzRt.tries = 0u;
-    if (doorHzRt.autoOwned && doorHzRt.lightSeen && doorHzRt.lightOn) {
-      doorHzRt.closeLatch = true;
-      doorHzRt.closeLatchMs = (uint32_t)millis();
-      doorHzRt.wantToggle = true;
-      doorHzRt.expectOn = false;
-      doorHzRt.wantSinceMs = doorHzRt.closeLatchMs;
-    } else {
-      doorHzRt.autoOwned = false;
-      doorHzRt.closeLatch = false;
-      doorHzRt.autoOnMs = 0;
-    }
+  if (!doorHazardConfigSave(next)) {
+    server.send(503, "application/json", "{\"ok\":false,\"error\":\"save-failed\"}");
+    return;
   }
-  server.send(200, "application/json", doorHazardStatsJson());
+  // On configuration changes, relinquish ownership. Never send a blind
+  // toggle to switch off lights whose current owner is uncertain.
+  httpDoorHazardStats();
 }

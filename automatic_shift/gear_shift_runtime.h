@@ -209,8 +209,8 @@ static inline void gearShiftConfigLoad() {
   // Unlock-more used gearshift/cfg_v1. Read it as a migration source when
   // the v3.36 namespace has no record; future writes use autoShiftCfg.
   bool sourceNamespace = false;
-  if (opened && !present) {
-    prefs.end();
+  if (!present) {
+    if (opened) prefs.end();
     opened = prefs.begin("gearshift", true);
     present = opened && prefs.isKey("cfg_v1");
     sourceNamespace = present;
@@ -221,7 +221,7 @@ static inline void gearShiftConfigLoad() {
   const bool read = present && length >= 16 && length <= sizeof(bytes) &&
       prefs.getBytes(key, bytes, length) == length;
   gearShiftConfigReadOk = opened && (!present || (read && gearShiftDeserializeConfig(bytes, length, loaded)));
-  prefs.end();
+  if (opened) prefs.end();
   loaded.enabled = false; // Lite never arms an active gear request from NVS at boot.
   portENTER_CRITICAL(&gearShiftMux);
   gearShiftConfig = loaded;
