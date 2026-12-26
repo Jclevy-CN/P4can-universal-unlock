@@ -35,10 +35,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm install --prefix "$RUNNER_TEMP/p4-dom" --no-save --ignore-scripts jsdom@24.1.3
+          npm install --prefix "$RUNNER_TEMP/p4-dom" --no-save --ignore-scripts jsdom@24.1.3 playwright@1.51.1
           NODE_PATH="$RUNNER_TEMP/p4-dom/node_modules" node tests/test_fsd_dashboard.cjs
+          "$RUNNER_TEMP/p4-dom/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/p4-dom/node_modules" node tests/test_fsd_smartshift_layout.cjs
   build:
-    needs: host-regression
+    needs: [host-regression, dashboard-dom]
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     env:
@@ -73,14 +75,14 @@ jobs:
           name="$(basename "$sketch").ino"
           test -s "$RUNNER_TEMP/p4-firmware/$name.bin"
           test -s "$RUNNER_TEMP/p4-firmware/$name.merged.bin"
-          cp "$RUNNER_TEMP/p4-firmware/$name.bin" "$RUNNER_TEMP/p4-artifacts/P4-CAN-FSD-Lite.4.1-REV3-BENCH-OTA.bin"
-          cp "$RUNNER_TEMP/p4-firmware/$name.merged.bin" "$RUNNER_TEMP/p4-artifacts/P4-CAN-FSD-Lite.4.1-REV3-BENCH-FULLFLASH.merged.bin"
+          cp "$RUNNER_TEMP/p4-firmware/$name.bin" "$RUNNER_TEMP/p4-artifacts/P4-CAN-FSD-Lite.4.2-REV3-BENCH-OTA.bin"
+          cp "$RUNNER_TEMP/p4-firmware/$name.merged.bin" "$RUNNER_TEMP/p4-artifacts/P4-CAN-FSD-Lite.4.2-REV3-BENCH-FULLFLASH.merged.bin"
           cd "$RUNNER_TEMP/p4-artifacts"
           printf '%s\n' "Source: $SOURCE_SHA" "Build workflow commit: $GITHUB_SHA" "Arduino ESP32: 3.3.12" "Board: $FQBN" "Bench testing only; no live vehicle validation." > build-info.txt
           sha256sum ./*.bin > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: P4-CAN-FSD-Lite.4.1-REV3-BENCH
+          name: P4-CAN-FSD-Lite.4.2-REV3-BENCH
           path: ${{ runner.temp }}/p4-artifacts/
           if-no-files-found: error
           retention-days: 7

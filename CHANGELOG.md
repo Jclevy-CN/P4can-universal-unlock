@@ -420,3 +420,9 @@ Build-only correction: accept only Arduino's exact leading #line 1 directive for
   independently before optional AP/blinker UI. Distinguish live, waiting, stale,
   stopped, recovering, bus-off, unavailable and unknown telemetry.
 - Exercise real HOME rendering and polling with three-bus mock snapshots.
+
+## v3.39.0-fsd-lite.4.2 (bench candidate)
+- Fix SmartShift mobile field/select overflow with responsive mapping columns.
+- Bound SmartShift scrolling to the viewport between fixed header and navigation.
+- Correct obsolete startup configuration text; no vehicle-control logic changes.
+- Add Chromium geometry regression across narrow, regular and wide viewports.
