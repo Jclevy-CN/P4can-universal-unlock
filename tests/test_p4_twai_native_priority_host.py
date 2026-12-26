@@ -208,20 +208,23 @@ esp_err_t p4_twai_transmit_mux1_now_v2(twai_handle_t h,const twai_message_t *m) 
 }
 '''
 runtime = (ROOT/'can_runtime.h').read_text()
-if 'static void r79ServiceCheckpoint()' in runtime:
+has_checkpoint = 'static void r79ServiceCheckpoint()' in runtime
+if has_checkpoint:
     start = runtime.index('static void r79ServiceCheckpoint()')
     checkpoint = runtime[start:runtime.index('\n}', start)+2]
-else:
-    start = runtime.index('if (r79ServiceStateRefreshTry())', runtime.index('static void canTaskTwai('))
-    checkpoint = 'static void r79ServiceCheckpoint(){' + runtime[start:runtime.index(';', start)+1] + '}'
-fixture += '''
+    fixture += """
+#define HAS_PRODUCTION_CHECKPOINT 1
 static twai_obj_t *checkpointDriver;
 static bool checkpointRefresh=false;
 static unsigned checkpointAdmissions;
 static twai_handle_t p4CanHandleB(void){return checkpointDriver;}
 static bool r79ServiceStateRefreshTry(void){return checkpointRefresh;}
 static void r79TransportSliceTick(bool ready){(void)ready;checkpointAdmissions++;}
-''' + checkpoint + '\n'
+""" + checkpoint + '\n'
+else:
+    # Lite removed the integration checkpoint. Test the actual native driver
+    # progress entry point independently, not a fabricated R79 checkpoint.
+    fixture += '\n#define HAS_PRODUCTION_CHECKPOINT 0\n'
 fixture += r'''
 static volatile uint32_t generation=1,cancel=2,permissionDeadline=20,retryGeneration=7;
 static volatile bool hold=false;
@@ -549,7 +552,11 @@ int main(void) {
   halRx(&d,rxFrame(0x456,0));hookDriver=&d;lateId=0x456;queueSendHook=appendDuringDrain;
   finish(&d);assert(h.n==1&&q.n==1&&d.tx_msg_count==2&&h.rxN==1);
   if(revoke)hold=true;
+#if HAS_PRODUCTION_CHECKPOINT
   checkpointDriver=&d;checkpointRefresh=false;checkpointAdmissions=0;r79ServiceCheckpoint();assert(checkpointAdmissions==0);
+#else
+  (void)p4_twai_r79_periodic_ready_v2(&d);
+#endif
   if(revoke){assert(h.n==2&&h.sent[1].header.id==0x222&&q.n==0&&d.tx_msg_count==1);}
   else {assert(h.n==2&&h.sent[1].header.id==0x3FD&&q.n==1);finish(&d);assert(h.n==3&&h.sent[2].header.id==0x222&&q.n==0);}
  }

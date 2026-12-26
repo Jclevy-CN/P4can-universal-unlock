@@ -212,3 +212,27 @@ elapsed seconds and existing lamp/TX metrics separately. Host regression
 exercises one hour of fresh samples and stop/recovery behavior. This does
 not establish a one-hour physical test or on-car CAN timing. The normal
 build and original Legacy stalk execution path remain unchanged.
+
+
+## 4.14 candidate: current behavior (supersedes historical 4.11–4.13 notes)
+
+Both AP input profiles use one session engine, without a fixed session limit.
+The stalk outward edge and steering-wheel press edge are normalized to the
+same toggle. Only fresh OEM high-beam confirmation admits output; a native
+dip relinquishes output for the remainder of the session, not a retry. Fault,
+stale reports, transport trouble, profile switch or AP loss end the session.
+This is not equivalence to the former unconditional forced-beam behavior.
+The course flag identifies the engineering build, not a route or safety check.
+
+Dynamic brake uses complete ESP and IBST driver-apply enumerations, fresh
+samples, agreement and an independent native brake-lamp signal. No output
+on invalid input, startup, disagreement, stale data or ineligible drive state.
+Hard-press mode stays saved for compatibility but is not calibrated and
+does not request output. Diagnostics separate validity and requested state;
+neither is a physical lamp acknowledgement.
+
+Door warning and high-beam strobe share software admission for the switch
+frame under the existing TX barrier, with bounded door gesture ownership.
+This is not a guarantee about OEM or already-enqueued traffic, wire timing
+or physical acknowledgement. Manual fog behavior and SmartShift configuration
+are outside this change. Host tests do not substitute for vehicle acceptance.

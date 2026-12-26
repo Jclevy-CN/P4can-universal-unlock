@@ -237,7 +237,7 @@ int main() {
     for (const auto &b : out.buses) assert(b.count == 0 && !b.hasFirst && !b.hasLast);
 
     for (uint8_t bus = 0; bus < 3; ++bus)
-        for (uint32_t n = 0; n < 201 + bus; ++n) record(bus, n + bus * 1000);
+        for (uint32_t n = 0; n < 201u + bus; ++n) record(bus, n + bus * 1000);
     record(3, 1); record(255, 1);
     assert(p4TwaiDiagSnapshot(&out));
     assert(out.invalidBus == 2);

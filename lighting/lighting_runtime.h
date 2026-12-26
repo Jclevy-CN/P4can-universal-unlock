@@ -2,6 +2,8 @@
 #include "../config_transaction.h"
 #include "lighting_reference_pure.h"
 #include "lighting_ap_button_pure.h"
+#include "lighting_brake_state_pure.h"
+#include "body_switch_arbiter.h"
 #include "lighting_ambient_pure.h"
 #include "lighting_ambient_engine_pure.h"
 #include "lighting_automation_pure.h"
@@ -19,13 +21,11 @@ struct LightingRuntime {
   LightingStrobeRuntime strobe;
   uint32_t epoch=0;
   LightingTemplate stalk, body;
-  LightingAp1RunPure run={};
-  LightingApButtonPure apButton={};
-  LightingApButtonCoursePure apButtonCourse={};
+  LightingApButtonCoursePure run={};
+  uint8_t apInputKind=0xffu;
   LightingAp1PushPure train={};
-  LightingDynHighPure dynamic={};
-  LightingBrakeSignalPure brake[2]={};
-  bool brakeSeen[2]={}; uint32_t brakeMs[2]={};
+  LightingBrakeSample brake[2]={};
+  LightingBrakeDecision brakeDecision={};
   uint8_t prevPush=0, beam5=0, beamD4=0, beam6=3, beam6Right=3;
   uint32_t carPushMs=0, beam5Ms=0, beam6Ms=0;
   // AP 强制远光在线诊断，字段名与 Lx 固件 /api/lighting 对齐：
@@ -118,7 +118,7 @@ static bool lightingApSnapshot(uint32_t now) {
   return valid && ms!=0u && lightingApGateActivePure(ap,valid,state,ms,now);
 }
 // Separate real-vehicle engineering build. This is not a bench-only flag and
-// cannot establish that a road is closed. Normal builds never enter this path.
+// cannot establish that a road is closed. This flag labels the build only.
 #if defined(P4_LIGHTING_CLOSED_COURSE) && P4_LIGHTING_CLOSED_COURSE == 1
 static constexpr bool lightingCourseOutput=true;
 #else
@@ -381,7 +381,7 @@ static void lightingAmbientSyncZoneStatus(LightingRuntime &s){
 static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *data,uint32_t epoch,uint32_t ms){
   if(!data||dlc>8u||id>0x7ffu||epoch==0u)return;
   const bool ap=lightingApSnapshot(ms);
-  const bool courseAp=lightingCourseOutput&&lightingApCourseSnapshot(ms);
+  const bool courseAp=lightingApCourseSnapshot(ms);
   portENTER_CRITICAL(&lightingSettingsMux);
   if(lightingState.epoch!=epoch){
     if(lightingState.epoch&&int32_t(epoch-lightingState.epoch)<0){portEXIT_CRITICAL(&lightingSettingsMux);return;}
@@ -401,34 +401,28 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
           c.fogMinKph,c.fogDecelX10,c.fogWindow,c.fogCooldown);
     }
   }
-  if(bus==P4_CHASSIS&&((id==0x145u&&dlc==8u)||(id==0x39du&&dlc==5u))){
-    const uint8_t i=id==0x145u?0u:1u;
-    s.brake[i]=i==0?lightingDecodeBrake145Pure(data,dlc):lightingDecodeBrake39DPure(data,dlc);s.brakeMs[i]=ms;s.brakeSeen[i]=true;
-  }
+  if(bus==P4_CHASSIS&&id==0x145u)lightingBrakeObserveEsp(s.brake[0],data,dlc,ms);
+  if(bus==P4_CHASSIS&&id==0x39du)lightingBrakeObserveIbst(s.brake[1],data,dlc,ms);
   if(bus==P4_BODY){
     const auto input=activeProfileHighBeamInput();
+    if(s.apInputKind!=uint8_t(input)){s.run={};s.apInputKind=uint8_t(input);}
     const bool nativeOwns=input==HIGH_BEAM_INPUT_BUTTON&&lightingConfigOk&&lightingPermission&&ap;
     const bool genuineButton=lightingStrobeObserveFog(s.strobe,id,dlc,data,ms,nativeOwns);
-    if(genuineButton){
-      if(lightingCourseOutput){
-        const bool eligible=nativeOwns&&courseAp&&lightingCourseInputsReady(s,ms);
-        lightingApButtonCourseObserve(s.apButtonCourse,eligible,(data[5]&0x80u)!=0u,ms);
-      }else{
-        const bool alreadyLatched=lightingApButtonAge(ms,s.beam5Ms,LIGHTING_3F5_FRESH_MS)&&
-          s.beam5==LIGHTING_3F5_HIGH_BEAM_LATCHED&&(s.beamD4&LIGHTING_3F5_LATCHED_FUNCTION_BIT)!=0u;
-        const bool wasRunning=s.apButton.running;
-        const bool wasHeld=s.apButton.held;
-        lightingApButtonObserve(s.apButton,nativeOwns,(data[5]&0x80u)!=0u,ms);
-        if(alreadyLatched&&!wasRunning&&!wasHeld&&s.apButton.held)s.apButton.candidate=false;
-      }
+    if(genuineButton&&input==HIGH_BEAM_INPUT_BUTTON){
+      const bool eligible=nativeOwns&&courseAp&&lightingCourseInputsReady(s,ms);
+      lightingApButtonCourseObserve(s.run,eligible,(data[5]&0x80u)!=0u,ms);
     }
-    if(id==0x3f5u&&dlc>=5u){s.beam5=lightingHighBeamControlStatePure(data);s.beamD4=data[4];s.beam5Ms=ms;}
-    if(id==0x3f6u&&dlc>=1u){
-      s.beam6=lightingHighBeamLeftStatusPure(data);s.beam6Right=(data[0]>>6)&3u;s.beam6Ms=ms;
-      if(s.beam6>LIGHTING_3F6_BEAM_ON||s.beam6Right>LIGHTING_3F6_BEAM_ON)s.apButtonCourse={};
+    if(id==0x3f5u){
+      if(dlc>=5u){s.beam5=lightingHighBeamControlStatePure(data);s.beamD4=data[4];s.beam5Ms=ms;}
+      else {s.beam5Ms=0;s.run={};}
     }
-    if(lightingCourseOutput&&((id==0x3f5u&&dlc>=5u)||(id==0x3f6u&&dlc>=1u)))
-      lightingApButtonCourseFeedback(s.apButtonCourse,lightingCourseOemAllows(s,ms));
+    if(id==0x3f6u){
+      if(dlc>=1u){s.beam6=lightingHighBeamLeftStatusPure(data);s.beam6Right=(data[0]>>6)&3u;s.beam6Ms=ms;}
+      else {s.beam6Ms=0;s.run={};}
+      if(s.beam6>LIGHTING_3F6_BEAM_ON||s.beam6Right>LIGHTING_3F6_BEAM_ON)s.run={};
+    }
+    if((id==0x3f5u&&dlc>=5u)||(id==0x3f6u&&dlc>=1u))
+      lightingApButtonCourseFeedback(s.run,lightingCourseOemAllows(s,ms));
     // 转向灯两组灯：抓包无法证明哪个 ID 对应哪一侧，两个相位都独立喂。
     if(id==0x3e2u&&dlc>=1u)lightingAmbientPhaseObservePure(s.ambPhase2,(data[0]&0x10u)!=0u,ms);
     if(id==0x3e3u&&dlc>=1u)lightingAmbientPhaseObservePure(s.ambPhase3,(data[0]&0x10u)!=0u,ms);
@@ -482,21 +476,14 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
           if(activeProfileHighBeamInput()!=HIGH_BEAM_INPUT_BUTTON)
             lightingStrobeObserve249(s.strobe,data,ms,lightingHighStrobePermission&&lightingHighStrobeSupported());
           const uint8_t push=(data[1]>>4)&3u;
-          const bool edge=push==2u&&s.prevPush!=2u;
-          // quiet 只挡「我们自己的补发列车还在总线上」那段回显雾霾。
-          // 旧写法用最后一次发送时刻算 1500 ms 长窗口，而补发每 300 ms 就重启
-          // 一轮 —— 窗口永远不会过期，用户每一次真实拨杆都被吞掉，表现就是
-          // 「能开、关不掉，想再开也没反应」。改成按列车起点算：
-          // 4 帧 × 10 ms + 100 ms 沉降，之后立刻把拨杆交还给车主。
-          const bool quiet=s.train.lastTrainMs==0u||
-            uint32_t(ms-s.train.lastTrainMs)>=((uint32_t)LIGHTING_AP1_PUSH_FRAMES*LIGHTING_AP1_PUSH_SPACING_MS+LIGHTING_AP1_CAR_PUSH_SETTLE_MS);
-          if(edge){s.hbEdgeCount++;s.lastHbEdgeMs=ms?ms:1u;}
-          const bool wasRunning=s.run.running;
-          const bool nowRunning=lightingAp1RunStepPure(s.run,lightingPermission&&ap&&activeProfileHighBeamInput()==HIGH_BEAM_INPUT_STALK,edge,quiet,ms);
-          // Lx 的 rearm 语义：一次真实拨杆把灯拉起来，就把补发配额重新给满。
-          // 我们的 spent 一旦置位只能等「灯亮」复位，灯本来就不亮时等于永久
-          // 放弃 —— 这正是「拨了没反应」的直接原因，搬 Lx 的 rearm 到这里。
-          if(edge&&nowRunning&&!wasRunning){s.train.spent=false;s.train.attempts=0u;s.train.lastTrainMs=0u;s.rearmCount++;}
+          if(activeProfileHighBeamInput()==HIGH_BEAM_INPUT_STALK){
+            const bool eligible=lightingPermission&&lightingConfigOk&&ap&&courseAp&&lightingCourseInputsReady(s,ms)&&!lightingStrobeOwns249(s.strobe);
+            const bool edge=push==2u&&!s.run.held;
+            const bool wasRunning=s.run.running;
+            lightingApButtonCourseObserve(s.run,eligible,push==2u,ms);
+            if(edge&&eligible){s.hbEdgeCount++;s.lastHbEdgeMs=ms;}
+            if(!wasRunning&&s.run.running)s.rearmCount++;
+          }
           s.prevPush=push;if(push==2u)s.carPushMs=ms;
         }
       }
@@ -665,7 +652,7 @@ static void lightingService(){
   const uint32_t epoch=canTxBarrierState.epoch;
   const bool transport=!canTxAdministrativeHold&&!canUsbPassive()&&p4CanAllRunning()&&epoch!=0u&&(P4_BODY!=p4CanBusB()||twaiNonSummonAdmissionOpen());
   const bool ap=lightingApSnapshot(now);
-  const bool courseAp=lightingCourseOutput&&lightingApCourseSnapshot(now);
+  const bool courseAp=lightingApCourseSnapshot(now);
   portENTER_CRITICAL(&stateMux);
   const uint8_t gear=gear118Raw;const uint32_t gearMs=gear118Ms;
   portEXIT_CRITICAL(&stateMux);
@@ -676,12 +663,11 @@ static void lightingService(){
   portENTER_CRITICAL(&blinkAMux);
   const bool blinkerBusy=activeTurn!=STALK_IDLE||blinkerTxRequestState.pendingDir!=0u;
   portEXIT_CRITICAL(&blinkAMux);
-  CanFrame out={};out.bus=P4_BODY;bool send=false;uint8_t counter=0;bool requested=false;uint8_t strobeKind=0;bool fogPrepared=false,autoFogPrepared=false;
+  CanFrame out={};out.bus=P4_BODY;bool send=false;bool requested=false;uint8_t strobeKind=0;bool fogPrepared=false,autoFogPrepared=false;
   const auto ambientAp=lightingAmbientApSnapshot(now);
   CanFrame ambOut={};ambOut.bus=P4_BODY;bool ambSend=false;
-  // 0x3E9 强制远光决策独立成帧：不能和爆闪/补发列车共用 out 的 else-if 链，
-  // 否则列车期间整拍不发 0x3E9，车机 decision=OFF 趁空窗把灯拉回近光。
-  CanFrame bodyOut={};bodyOut.bus=P4_BODY;bool bodySend=false;uint8_t bodyCounter=0;bool bodyBeam=false,bodyCourseBeam=false;uint32_t courseBodyMs=0;uint8_t courseBodyData[8]={};
+  // Shared BODY composition: never overwrite a native dim decision.
+  CanFrame bodyOut={};bodyOut.bus=P4_BODY;bool bodySend=false;uint8_t bodyCounter=0;bool bodyBeam=false;uint32_t courseBodyMs=0;uint8_t courseBodyData[8]={};
   portENTER_CRITICAL(&lightingSettingsMux);
   auto &s=lightingState;
   if(s.epoch!=epoch){s=LightingRuntime{};s.epoch=epoch;s.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);}
@@ -690,49 +676,29 @@ static void lightingService(){
   if(!transport||!lightingConfigOk){s=LightingRuntime{};s.epoch=epoch;s.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);}
   else {
     ambSend=lightingAmbientStepLocked(s,now,ambOut,ambientAp);
-    if (!s.stalk.valid || uint32_t(now-s.stalk.ms)>200u) { s.run={}; s.train={}; }
     const auto input=activeProfileHighBeamInput();
+    if(s.apInputKind!=uint8_t(input)){s.run={};s.apInputKind=uint8_t(input);}
     const bool nativeOwns=input==HIGH_BEAM_INPUT_BUTTON&&lightingPermission&&ap;
-    lightingAp1RunStepPure(s.run,lightingPermission&&ap&&input==HIGH_BEAM_INPUT_STALK,false,true,now);
     if(nativeOwns){
-      // Do not send even the old strobe release edge when handing the shared
-      // physical button back to OEM. A fresh native report is mandatory.
       lightingStrobeStopHigh(s.strobe);
       s.strobe.release=s.strobe.highSent=false;
     }
-    const bool fb5=lightingApButtonAge(now,s.beam5Ms,LIGHTING_3F5_FRESH_MS);
-    const bool nativeLatched=s.beam5==LIGHTING_3F5_HIGH_BEAM_LATCHED&&
-      (s.beamD4&LIGHTING_3F5_LATCHED_FUNCTION_BIT)!=0u;
-    const bool veto6=lightingApButtonAge(now,s.beam6Ms,LIGHTING_3F6_FRESH_MS)&&
-      int32_t(s.beam6Ms-s.beam5Ms)>=0&&s.beam6!=LIGHTING_3F6_BEAM_ON;
-    // During an initial press the lamp may still be OFF; veto only an
-    // asserted native latch contradicted by recent lamp status.
-    lightingApButtonTick(s.apButton,nativeOwns,fb5,nativeLatched,veto6&&nativeLatched,s.beam5Ms,now);
-    const bool beam=lightingPermission&&ap&&input==HIGH_BEAM_INPUT_STALK&&s.run.running&&!lightingStrobeOwns249(s.strobe);
-    const bool courseEligible=lightingCourseOutput&&nativeOwns&&courseAp&&lightingCourseInputsReady(s,now)&&!blinkerBusy;
-    lightingApButtonCourseTick(s.apButtonCourse,courseEligible,now);
-    const bool courseOemAllows=lightingCourseOemAllows(s,now);
-    lightingApButtonCourseFeedback(s.apButtonCourse,courseOemAllows);
-    const bool courseBeam=lightingApButtonCourseOutputAllowed(s.apButtonCourse,courseEligible,courseOemAllows,now);
-    LightingBrakeSignalPure a={},b={};
-    if(s.brakeSeen[0]&&uint32_t(now-s.brakeMs[0])<=300u)a=s.brake[0];
-    if(s.brakeSeen[1]&&uint32_t(now-s.brakeMs[1])<=300u)b=s.brake[1];
-    const auto brake=lightingMergeBrakePure(a,b);
-    const bool driveFresh=gearMs!=0u&&uint32_t(now-gearMs)<=500u&&speedValid;
-    lightingDynHighStepPure(s.dynamic,driveFresh?lightingBrakeMode:0u,brake.brake,brake.hard,gear,driveFresh?speed:0);
-    requested=s.dynamic.requested;
-    bool fresh=false,lit=false,cancel=false;
-    lightingBeamReportPure(now,s.beam6Ms,s.beam6,s.beam5Ms,s.beam5,fresh,lit,cancel,s.beamD4,s.beam5Ms!=0u);
-    if(fresh)s.beamLitNow=lit;
-    LightingAp1TopupEventPure event={};
-    bool train=false;
-    if(!beam)lightingAp1PushResetPure(s.train);
-    else if(fresh||s.train.left!=0u){
-      const bool wasSpent=s.train.spent;
-      train=lightingAp1TopupDuePure(s.train,beam,fresh,lit,s.carPushMs!=0u&&uint32_t(now-s.carPushMs)<120u,s.carPushMs,now,LIGHTING_TOPUP_PROFILE_RETRY,&event);
-      // Lx 的 rearmTimeout：配额用尽即放弃，直到下一次真实拨杆重新武装。
-      if(!wasSpent&&s.train.spent)s.rearmFailCount++;
-    }
+    const bool inputFresh=input==HIGH_BEAM_INPUT_STALK?
+      (s.stalk.valid&&lightingApButtonAge(now,s.stalk.ms,200u)):
+      (input==HIGH_BEAM_INPUT_BUTTON&&s.strobe.vcleft.valid&&lightingApButtonAge(now,s.strobe.vcleft.ms,LIGHTING_AP_BUTTON_FRESH_MS));
+    const bool eligible=lightingPermission&&ap&&courseAp&&inputFresh&&
+      lightingCourseInputsReady(s,now)&&!blinkerBusy&&!lightingStrobeOwns249(s.strobe);
+    lightingApButtonCourseTick(s.run,eligible,now);
+    const bool nativeAllows=lightingCourseOemAllows(s,now);
+    lightingApButtonCourseFeedback(s.run,nativeAllows);
+    const bool beam=lightingApButtonCourseOutputAllowed(s.run,eligible,nativeAllows,now);
+    s.beamLitNow=nativeAllows;
+    // No native authority to distinguish a safe dark retry from a dip:
+    // neither adapter replays a physical control against absent permission.
+    lightingAp1PushResetPure(s.train);
+    const bool driveFresh=lightingBlindAmbientSupported()&&gearMs!=0u&&uint32_t(now-gearMs)<=500u&&speedValid;
+    s.brakeDecision=lightingBrakeDecisionPure(s.brake[0],s.brake[1],now,lightingBrakeMode,driveFresh,gear,driveFresh?speed:0);
+    requested=s.brakeDecision.requested;
     // Automatic fog uses the existing single strobe owner, but never a
     // manual run's edge quota or duration. A read-only event is consumed once
     // even if no valid lamp template exists at that instant.
@@ -746,18 +712,14 @@ static void lightingService(){
     // Own four-frame train yields to normal blinker work; never replace a real stalk action.
     strobeKind=lightingStrobePrepare(s.strobe,s.stalk,now,blinkerBusy,out);
     if(strobeKind){send=true;fogPrepared=strobeKind==2u;autoFogPrepared=fogPrepared&&s.strobe.fogAutomatic;}
-    else if(train&&!lightingStrobeOwns249(s.strobe)&&!blinkerBusy&&s.stalk.valid&&uint32_t(now-s.stalk.ms)<=200u&&uint32_t(now-s.lastStalkAttempt)>=10u&&((s.stalk.data[1]>>4)&3u)==0u&&(s.stalk.data[2]&15u)==0u){
-      send=true;out.can_id=0x249u;out.can_dlc=4;memcpy(out.data,s.stalk.data,4);
-      counter=(s.stalk.counter+1u)&15u;out.data[1]=(out.data[1]&0xc0u)|0x20u|counter;
-      out.data[0]=leftStalkChecksumPure(out.data,counter);s.lastStalkAttempt=now;
-    }
-    if(s.body.valid&&uint32_t(now-s.body.ms)<=1500u&&uint32_t(now-s.lastBodyAttempt)>=20u&&(beam||courseBeam||requested||s.dynSent)){
+    if(s.body.valid&&uint32_t(now-s.body.ms)<=1500u&&uint32_t(now-s.lastBodyAttempt)>=20u&&(beam||requested||s.dynSent)){
       bodySend=true;bodyOut.can_id=0x3e9u;bodyOut.can_dlc=8;memcpy(bodyOut.data,s.body.data,8);
       // Preserve the car's brake request and all unrelated bits. No beam write on stop.
       if(requested)lightingApplyDynamicBrakePure(bodyOut.data,true);
       // Preserve the received AHLB override and unrelated fields; this is
       // deliberately not an additional override or OffReason modification.
-      if(beam||courseBeam){bodyBeam=true;bodyCourseBeam=courseBeam;courseBodyMs=s.body.ms;if(courseBeam)memcpy(courseBodyData,s.body.data,8);lightingApplyApForcedHighBeamPure(bodyOut.data,true,false);}
+      if(beam){bodyBeam=true;lightingApplyApForcedHighBeamPure(bodyOut.data,true,false);}
+      courseBodyMs=s.body.ms;memcpy(courseBodyData,s.body.data,8);
       bodyCounter=(s.body.counter+1u)&15u;bodyOut.data[6]=(bodyOut.data[6]&15u)|(bodyCounter<<4);
       bodyOut.data[7]=teslaAdditiveChecksumPure(0x3e9u,bodyOut.data);
     }
@@ -778,38 +740,56 @@ static void lightingService(){
     if(!same)send=false;
     portEXIT_CRITICAL(&lightingSettingsMux);
   }
+  if(send&&out.can_id==0x3c2u){
+    const uint32_t checkNow=millis();
+    portENTER_CRITICAL(&lightingSettingsMux);
+    const auto &tpl=s.strobe.vcleft;
+    const bool current=s.epoch==epoch&&lightingConfigOk&&lightingHighStrobePermission&&
+      tpl.valid&&uint32_t(checkNow-tpl.ms)<=2000u&&
+      (s.strobe.high.armed||s.strobe.release);
+    bool bytesMatch=current;
+    for(uint8_t i=0;i<8u&&bytesMatch;++i)
+      bytesMatch=i==5u?((tpl.data[i]^out.data[i])&0x7fu)==0u:tpl.data[i]==out.data[i];
+    if(!bytesMatch)send=false;
+    portEXIT_CRITICAL(&lightingSettingsMux);
+    if(send)send=bodySwitchAdmit(bodySwitchArbiter,epoch,checkNow,1u,false,out.data[0]&3u);
+  }
   if(send){
     const esp_err_t result=p4CanSendFrame(&out);
     portENTER_CRITICAL(&lightingSettingsMux);
     if(result==ESP_OK){
-      lightingTxOk++;if(strobeKind){lightingStrobeSent(s.strobe,s.stalk,strobeKind,out,now);}else{s.stalk.counter=counter;s.stalk.sent=true;s.stalk.sentMs=now;memcpy(s.stalk.last,out.data,out.can_dlc);
-      lightingAp1PushSentPure(s.train);}
+      lightingTxOk++;if(strobeKind)lightingStrobeSent(s.strobe,s.stalk,strobeKind,out,now);
     }else {lightingTxFail++;if(strobeKind)lightingStrobeFailed(lightingState.strobe,strobeKind,now);}
     portEXIT_CRITICAL(&lightingSettingsMux);
   }
-  // Recheck the engineering request after the other TX work. Never replay
-  // physical button frames: the existing normal strobe path owns that input.
-  if(bodySend&&bodyCourseBeam){
+  if(bodySend){
     const uint32_t checkNow=millis();
     const bool apNow=lightingApCourseSnapshot(checkNow);
     const bool transportNow=!canTxAdministrativeHold&&!canUsbPassive()&&p4CanAllRunning()&&
       canTxBarrierState.epoch==epoch&&(P4_BODY!=p4CanBusB()||twaiNonSummonAdmissionOpen());
+    portENTER_CRITICAL(&stateMux);
+    const uint8_t finalGear=gear118Raw;const uint32_t finalGearMs=gear118Ms;
+    portEXIT_CRITICAL(&stateMux);
+    portENTER_CRITICAL(&nagCtxMux);
+    const bool finalSpeedValid=nagCtx.vehicleSpeedValid&&uint32_t(checkNow-nagCtx.lastVehicleSpeedMs)<=500u;
+    const int32_t finalSpeed=nagPartySpeedKphX100Pure(nagCtx.vehicleSpeedRaw);
+    portEXIT_CRITICAL(&nagCtxMux);
     portENTER_CRITICAL(&blinkAMux);
     const bool blinkerNow=activeTurn!=STALK_IDLE||blinkerTxRequestState.pendingDir!=0u;
     portEXIT_CRITICAL(&blinkAMux);
     portENTER_CRITICAL(&lightingSettingsMux);
-    const bool valid=transportNow&&!blinkerNow&&s.epoch==epoch&&lightingConfigOk&&lightingPermission&&
-      activeProfileHighBeamInput()==HIGH_BEAM_INPUT_BUTTON&&apNow&&
-      lightingCourseInputsReady(s,checkNow)&&
-      lightingApButtonCourseOutputAllowed(s.apButtonCourse,true,lightingCourseOemAllows(s,checkNow),checkNow)&&
+    const auto input=activeProfileHighBeamInput();
+    const bool inputFresh=input==HIGH_BEAM_INPUT_STALK?
+      (s.stalk.valid&&lightingApButtonAge(checkNow,s.stalk.ms,200u)):
+      (input==HIGH_BEAM_INPUT_BUTTON&&s.strobe.vcleft.valid&&lightingApButtonAge(checkNow,s.strobe.vcleft.ms,LIGHTING_AP_BUTTON_FRESH_MS));
+    const bool base=transportNow&&s.epoch==epoch&&lightingConfigOk&&
+      s.body.valid&&lightingApButtonAge(checkNow,s.body.ms,1500u)&&
       s.body.ms==courseBodyMs&&memcmp(s.body.data,courseBodyData,8)==0;
-    if(!valid){
-      bodySend=false;
-      if(!transportNow||blinkerNow||s.epoch!=epoch||!lightingConfigOk||!lightingPermission||
-         activeProfileHighBeamInput()!=HIGH_BEAM_INPUT_BUTTON||!apNow||!lightingCourseInputsReady(s,checkNow))
-        s.apButtonCourse={};
-      else lightingApButtonCourseFeedback(s.apButtonCourse,lightingCourseOemAllows(s,checkNow));
-    }
+    const bool beamStillAllowed=base&&lightingPermission&&apNow&&s.apInputKind==uint8_t(input)&&inputFresh&&!blinkerNow&&
+      !lightingStrobeOwns249(s.strobe)&&lightingApButtonCourseOutputAllowed(s.run,true,lightingCourseOemAllows(s,checkNow),checkNow);
+    const auto brakeNow=lightingBrakeDecisionPure(s.brake[0],s.brake[1],checkNow,lightingBrakeMode,
+      lightingBlindAmbientSupported()&&finalGearMs!=0u&&uint32_t(checkNow-finalGearMs)<=500u&&finalSpeedValid,finalGear,finalSpeed);
+    if(!base||(bodyBeam&&!beamStillAllowed)||(requested!=brakeNow.requested))bodySend=false;
     portEXIT_CRITICAL(&lightingSettingsMux);
   }
   if(bodySend){
@@ -821,7 +801,7 @@ static void lightingService(){
       s.body.counter=bodyCounter;s.body.sent=true;s.body.sentMs=now;
       memcpy(s.body.last,bodyOut.data,8);
       s.lastBodyAttempt=now;s.dynSent=requested;
-    }else {lightingTxFail++;if(bodyCourseBeam)s.apButtonCourse={};}
+    }else {lightingTxFail++;if(bodyBeam)s.run={};}
     portEXIT_CRITICAL(&lightingSettingsMux);
   }
   // 氛围闪是独立帧（0x679），与爆闪/AP 不共用 out，可在同一 tick 各发一帧。

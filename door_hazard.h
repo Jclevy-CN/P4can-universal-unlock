@@ -3,6 +3,7 @@
 #include <Preferences.h>
 #include <string.h>
 #include "config_transaction.h"
+#include "lighting/body_switch_arbiter.h"
 
 // ─────────────────────────────────────────────────────────────
 // 任意门开门自动双闪
@@ -152,6 +153,7 @@ static bool doorHazardSupported() {
 // Caller owns the TX barrier (or runs before CAN tasks start). Never carry
 // ownership, stored observations or a pending toggle across an invalidation.
 static void doorHazardInvalidateLocked(uint8_t reason = 1u) {
+  bodySwitchDoorCancel(bodySwitchArbiter);
   auto &rt = doorHzRt;
   const auto old = rt;
   rt = {};
@@ -167,6 +169,7 @@ static void doorHazardInvalidateLocked(uint8_t reason = 1u) {
 
 // Incomplete observation sets must be allowed to accumulate across ticks.
 static void doorHazardCancelIntentLocked() {
+  bodySwitchDoorCancel(bodySwitchArbiter);
   auto &rt = doorHzRt;
   if (rt.autoOwned || rt.waitingFeedback || rt.pulsePressed) {
     rt.handoffRequired = true;
@@ -307,7 +310,11 @@ static bool doorHazardSendPulse(uint32_t now, bool press) {
   if (press) out.data[0] |= doorhazard::D0_BIT_HAZARD;
   else       out.data[0] &= (uint8_t)~doorhazard::D0_BIT_HAZARD;
 
+  if(!bodySwitchAdmit(bodySwitchArbiter,canTxBarrierState.epoch,now,0u,press,out.data[0]&3u)){
+    rt.skips++;return false;
+  }
   const esp_err_t res = p4CanSendFrame(&out);
+  bodySwitchDoorResult(bodySwitchArbiter,press,res==ESP_OK);
   if (res != ESP_OK) {
     rt.txFail++;
     return false;
@@ -398,6 +405,7 @@ static void doorHazardObserve(uint8_t bus, uint16_t id, const uint8_t *d, uint8_
     if ((d[0] & doorhazard::D0_BIT_HAZARD) != 0u) {
       // A non-identical pressed frame can be a real manual action, even
       // immediately after our own request. Never suppress it on a timer.
+      bodySwitchDoorCancel(bodySwitchArbiter);
       rt.tplValid = false;
       rt.userSuppressUntil = now + doorhazard::USER_SUPPRESS_MS;
       rt.handoffRequired = false; rt.handoffReason = 0;

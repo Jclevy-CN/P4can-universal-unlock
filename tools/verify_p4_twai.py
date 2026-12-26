@@ -10,7 +10,7 @@ UPSTREAM_SHA = '2ea3ddf64d7fc97bbae7f5f826994e95c01c7c63ea4ee881bcf39fbbb6d50734
 UPSTREAM_COMMIT = 'b774170ff46c393eeb5e495ea37936038d3f4f4f'
 DRIVER_UPSTREAM_SHA = '7680a0ef354cd67dc1add8c636675482f7f7c39123d13597f4a4ced3756d96bc'
 DRIVER_SYMBOLS = ('twai_driver_install_v2', 'twai_receive_v2', 'twai_transmit_v2', 'p4_twai_transmit_r79_v2', 'p4_twai_transmit_mux1_now_v2', 'p4_twai_transmit_restore_now_v2', 'p4_twai_transmit_hardcore_echo_now_v2', 'p4_twai_r79_periodic_ready_v2', 'p4_twai_rx_metadata_v2', 'p4_twai_r79_input_current_v2', 'p4_twai_r79_input_done_v2')
-DRIVER_PATCH_SHA = '9040fbbcb09a584af3751a2dc060fef646733540ab2e775120bc6c2f57695b43'
+DRIVER_PATCH_SHA = 'a1ede30ac91e21891cc6dc8b1c0d44fde2e166aca2aa0227c74d04d95b8e4ab2'
 DRIVER_RX_GUARD = ('    // Reject malformed raw DLC before the remaining-byte count can underflow.\n'
                    '    TWAI_CHECK(message->data_length_code <= TWAI_FRAME_MAX_LEN, ESP_ERR_INVALID_SIZE);\n')
 HAL_SYMBOLS = ('twai_hal_get_events', 'twai_hal_init', 'twai_hal_get_mem_requirment',
@@ -57,7 +57,9 @@ def verify_sources(root):
             driver_manifest['bytes'] != len(driver_original)):
         raise ValueError('Pinned native TWAI upstream source changed')
     patch_bytes = (root / 'tools/p4_twai_driver_patch.json').read_bytes()
-    if hashlib.sha256(patch_bytes).hexdigest() != DRIVER_PATCH_SHA:
+    if (hashlib.sha256(patch_bytes).hexdigest() != DRIVER_PATCH_SHA or
+            driver_manifest.get('patchSha256') != DRIVER_PATCH_SHA or
+            driver_manifest.get('patchHunks') != len(json.loads(patch_bytes))):
         raise ValueError('Native driver approved patch changed')
     expected = driver_original.decode()
     boundary = len(expected)

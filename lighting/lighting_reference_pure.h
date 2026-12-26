@@ -348,33 +348,17 @@ static inline void lightingBeamReportPure(uint32_t nowMs, uint32_t status3f6Ms,
   fresh = false;
   lit = false;
   cancel = false;
-  const bool f6Fresh = status3f6Ms != 0u &&
-                       (uint32_t)(nowMs - status3f6Ms) <= LIGHTING_3F6_FRESH_MS &&
-                       status3f6 != LIGHTING_3F6_BEAM_SNA;
-  const bool f5Fresh = mirror3f5Ms != 0u &&
-                       (uint32_t)(nowMs - mirror3f5Ms) <= LIGHTING_3F5_FRESH_MS;
-  // 0x3F6 answers only when it is strictly newer; a tie belongs to 0x3F5's d4.
-  if (f6Fresh && (!f5Fresh || (int32_t)(status3f6Ms - mirror3f5Ms) > 0)) {
-    // Only an explicit OFF is evidence of a cancel. FAULT ("the lamp is not
-    // working") and SNA are not: a broken lamp must keep the plain periodic
-    // re-assert instead of turning into a top-up stream the limit has to stop.
-    fresh = true;
-    lit = (status3f6 != LIGHTING_3F6_BEAM_OFF);
-    cancel = !lit;
-    return;
+  const bool f6Fresh=status3f6Ms&&uint32_t(nowMs-status3f6Ms)<=LIGHTING_3F6_FRESH_MS;
+  const bool f5Fresh=mirror3f5Ms&&uint32_t(nowMs-mirror3f5Ms)<=LIGHTING_3F5_FRESH_MS;
+  // A recent explicit fault or unknown lamp value is never evidence of ON.
+  if(f6Fresh&&status3f6>=LIGHTING_3F6_BEAM_FAULT){cancel=true;return;}
+  if(f5Fresh&&mirror3f5==LIGHTING_3F5_HIGH_BEAM_DAS_AUTO){cancel=true;return;}
+  if(f6Fresh&&(!f5Fresh||int32_t(status3f6Ms-mirror3f5Ms)>0)){
+    fresh=true;lit=status3f6==LIGHTING_3F6_BEAM_ON;cancel=!lit;return;
   }
-  if (f5Fresh) {
-    fresh = true;
-    lit = lightingHighBeamLitPure(mirror3f5, mirror3f5d4, mirror3f5d4Seen);
-    // 0x3F5 is the CONTROLLER's decision, and DAS_AUTO (3) is a mode, not a
-    // verdict: the lamp can be dark because automatic high beam decided so,
-    // because our request has not been accepted yet, or because the driver
-    // cancelled. Only an explicit IDLE is the driver's cancellation. Counting
-    // DAS_AUTO as a cancel is what made AP/FSD forced high beam stop after a few
-    // ticks: "blocked" never moved, txOk3e9 stayed 0, and every later tick took
-    // the "suppressed" early-out. The 2026-11-15 capture is entirely
-    // DAS_AUTO/IDLE, and the feature sent nothing.
-    cancel = (mirror3f5 == LIGHTING_3F5_HIGH_BEAM_IDLE);
+  if(f5Fresh){
+    fresh=true;lit=lightingHighBeamLitPure(mirror3f5,mirror3f5d4,mirror3f5d4Seen);
+    cancel=mirror3f5==LIGHTING_3F5_HIGH_BEAM_IDLE;
   }
 }
 

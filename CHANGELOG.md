@@ -1,3 +1,17 @@
+# FSD Lite 4.14 candidate — 2026-12-27
+
+- Use a shared AP beam session for stalk and steering-wheel inputs; native latch
+  and bilateral lamp feedback are prerequisites, and native dim relinquishes
+  output. No synthetic control replay, no fixed session duration.
+- Serialize door warning and high-beam strobe switch-frame admission, with
+  a bounded door press/release lease and recovery-epoch reset.
+- Replace dynamic brake holding with fresh, mutually consistent driver-brake
+  and native lamp evidence. Hard-press output remains uncalibrated and disabled.
+  Preserve the original brake request and unrelated BODY fields.
+- Pin the reviewed TWAI patch manifest (38 hunks), retain upstream/SDK and
+  final image verification, and extend host regression.
+- Candidate only; firmware build and physical acceptance are separate gates.
+
 # P4-CAN Universal v3.39.0 — 2026-12-16
 
 ## SmartShift / Unlock-more / YL integration — 2026-12-16

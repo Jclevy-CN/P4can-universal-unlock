@@ -77,7 +77,7 @@ static String ffLightingConfigJson() {
   portEXIT_CRITICAL(&stateMux);
   const uint32_t statusNow=millis();
   const bool apGateNow=lightingApSnapshot(statusNow);
-  const bool courseApNow=lightingCourseOutput&&lightingApCourseSnapshot(statusNow);
+  const bool courseApNow=lightingApCourseSnapshot(statusNow);
   portENTER_CRITICAL(&lightingSettingsMux);
   const bool configOk=lightingConfigOk;
   const bool ap = lightingPermission;
@@ -85,18 +85,17 @@ static String ffLightingConfigJson() {
   const bool fog = lightingRearFogPermission;
   const uint8_t brakeMode = lightingBrakeMode;
   const auto apInput=activeProfileHighBeamInput();
-  const bool nativeConfirmed=!lightingCourseOutput&&configOk&&ap&&apGateNow&&apInput==HIGH_BEAM_INPUT_BUTTON&&
-    lightingState.apButton.running&&lightingApButtonAge(statusNow,lightingState.apButton.sampleMs,LIGHTING_AP_BUTTON_FRESH_MS)&&
-    lightingApButtonAge(statusNow,lightingState.beam5Ms,LIGHTING_3F5_FRESH_MS);
-  const bool courseRunning=lightingCourseOutput&&configOk&&ap&&apGateNow&&courseApNow&&
-    apInput==HIGH_BEAM_INPUT_BUTTON&&lightingCourseInputsReady(lightingState,statusNow)&&
-    lightingApButtonCourseActive(lightingState.apButtonCourse,true,statusNow);
+  const bool courseRunning=configOk&&ap&&apGateNow&&courseApNow&&
+    apInput!=HIGH_BEAM_INPUT_NONE&&lightingState.apInputKind==uint8_t(apInput)&&lightingCourseInputsReady(lightingState,statusNow)&&
+    lightingApButtonCourseActive(lightingState.run,true,statusNow);
   const bool courseOutputAllowed=courseRunning&&lightingApButtonCourseOutputAllowed(
-    lightingState.apButtonCourse,true,lightingCourseOemAllows(lightingState,statusNow),statusNow);
-  const bool courseRelinquished=courseRunning&&lightingState.apButtonCourse.relinquished;
-  const uint64_t courseElapsed=courseRunning?lightingState.apButtonCourse.elapsedMs/1000u:0u;
+    lightingState.run,true,lightingCourseOemAllows(lightingState,statusNow),statusNow);
+  const bool nativeConfirmed=courseRunning&&lightingCourseOemAllows(lightingState,statusNow);
+  const bool courseRelinquished=courseRunning&&lightingState.run.relinquished;
+  const uint64_t courseElapsed=courseRunning?lightingState.run.elapsedMs/1000u:0u;
   const uint32_t courseRunSec=courseElapsed>0xffffffffu?0xffffffffu:uint32_t(courseElapsed);
-  const bool running = nativeConfirmed || courseRunning || (configOk&&ap&&apGateNow&&apInput==HIGH_BEAM_INPUT_STALK&&lightingState.run.running);
+  const bool running=courseRunning;
+  const auto brakeDecision=lightingState.brakeDecision;
   const bool strobeRunning = lightingState.strobe.high.armed;
   const bool fogRunning = lightingState.strobe.fogEdges != 0u;
   const uint8_t fogEdge = lightingState.strobe.fogEdges;
@@ -172,6 +171,9 @@ static String ffLightingConfigJson() {
   j += ",\"highBeamStrobe\":";  j += strobe ? "true" : "false";
   j += ",\"rearFogStrobe\":";   j += fog ? "true" : "false";
   j += ",\"dynamicBrakeMode\":"; j += String((unsigned)brakeMode);
+  j += ",\"dynamicBrakeDeepCalibrated\":false";
+  j += ",\"dynamicBrakeValid\":"; j += brakeDecision.valid ? "true" : "false";
+  j += ",\"dynamicBrakeRequested\":"; j += brakeDecision.requested ? "true" : "false";
   j += ",\"running\":"; j += running ? "true" : "false";
   j += ",\"apActive\":"; j += apGateNow ? "true" : "false";
   j += ",\"stalkSupported\":"; j += (apInput == HIGH_BEAM_INPUT_STALK) ? "true" : "false";

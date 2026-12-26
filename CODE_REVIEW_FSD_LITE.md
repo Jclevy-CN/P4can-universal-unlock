@@ -72,3 +72,19 @@
 2. 硬件在环：CAN 错误/掉线/重复帧、进出 AP、实际灯态、原车控制优先、SmartShift 硬件互锁与恢复。
 3. 配置/恢复：损坏槽、断电、部分重置及用户诊断；旧测试归档、剩余相应功能补齐。
 4. 再确认实车适配范围。当前候选只适合代码评审和隔离验证；按钮配置在正常构建可用，但不承诺强制点亮或道路可靠性。
+
+
+## 4.14 candidate follow-up
+
+- TWAI: current patch has 38 reviewed hunks; its SHA-256 is pinned in both
+  verifier and source manifest. Exact reverse reconstruction of upstream
+  and existing ABI/ELF/MAP verification are retained. Native driver tests
+  now match the actual lite source rather than the removed checkpoint.
+- BODY switch contention: shared serialized admission with a door gesture
+  lease, epoch reset and final template checks. Existing hardware queues
+  and other ECUs are not governed by this software arbiter.
+- AP headlight: shared native-confirmed feedback policy for both input types;
+  no replay against an OEM dim. Stale/fault/AP loss cancels.
+- Brake: full enumerations, independent native lamp evidence, dual freshness
+  and agreement; deep-press physical calibration is still open.
+- Build and physical validation remain separate acceptance gates.

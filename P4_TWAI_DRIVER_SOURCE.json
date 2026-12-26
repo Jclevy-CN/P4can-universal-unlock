@@ -15,5 +15,7 @@
     "include/soc/esp32p4/include/soc/soc_caps.h": "4aba7eaad13804d97e6cf8ff4cfe965e4892438fab43eb1fc18193eb072ad651",
     "sdkconfig": "9c776200408fa46d17d8b3e18d89328059d2d6ebcc52d4a0e296bcf9f15205f0",
     "qio_qspi/include/sdkconfig.h": "d22029ff6e5870ca70f5e3065f3e9cd2e99c2c05ad0dbb73fb848189e063cd2b"
-  }
+  },
+  "patchSha256": "a1ede30ac91e21891cc6dc8b1c0d44fde2e166aca2aa0227c74d04d95b8e4ab2",
+  "patchHunks": 38
 }

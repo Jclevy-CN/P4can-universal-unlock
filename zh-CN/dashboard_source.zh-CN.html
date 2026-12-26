@@ -903,7 +903,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <div class="labControlRow"><div><div class="labControlTitle">远近光占比</div><div class="labControlSub">向左增加远光时间，向右增加近光时间。</div></div><div class="labRangeWrap"><input aria-label="High / low beam duty cycle" class="labRange" id="lightingHighShare" type="range" min="20" max="80" step="1" value="50" disabled/><div class="labRangeVal" id="lightingHighShareVal">远光 50% · 近光 50%</div></div></div>
 <div class="labControlRow"><div><div class="labControlTitle">后雾灯爆闪</div><div class="labControlSub">可选双击或传统手势。</div></div><label class="toggle"><input aria-label="Rear fog strobe" id="lightingRearFog" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">后雾灯触发方式</div><div class="labControlSub">再次双击左滚轮可停止。传统手势为按住右滚轮并向下滚动左滚轮，可能改变音量。</div></div><select aria-label="Rear fog trigger" class="selectArrow labSelect" id="lightingFogTrig" disabled><option value="1">双击左滚轮（默认）</option><option value="0">传统手势</option></select></div>
 <div class="labControlRow"><div><div class="labControlTitle">后雾灯爆闪时长</div><div class="labControlSub">闪烁次数随时长变化。</div></div><select aria-label="后雾灯爆闪时长" class="selectArrow labSelect" id="lightingFogSec" disabled><option value="2">2 s</option><option value="3">3 s</option><option value="4">4 s</option><option value="5">5 s</option><option value="6">6 s</option><option value="8">8 s</option><option value="10">10 s</option><option value="12">12 s</option><option value="15">15 s</option></select></div>
-<div class="labControlRow"><div><div class="labControlTitle">动态刹车灯</div><div class="labControlSub">仅在前进挡且车速超过 8 km/h 时工作。</div></div><select aria-label="Dynamic brake light" class="selectArrow labSelect" id="lightingBrake" disabled><option value="0">关闭</option><option value="1">轻踩</option><option value="2">重踩</option></select></div>
+<div class="labControlRow"><div><div class="labControlTitle">动态刹车灯</div><div class="labControlSub">前进挡、车速超过 8 km/h、双路制动及原车灯态有效。深踩模式待车型标定。</div></div><select aria-label="Dynamic brake light" class="selectArrow labSelect" id="lightingBrake" disabled><option value="0">关闭</option><option value="1">轻踩</option><option value="2">重踩（待标定）</option></select></div>
 <div class="labControlRow"><div><div class="labControlTitle">转向联动氛围灯</div><div class="labControlSub">跟随转向灯单色呼吸或双色交替，结束后恢复原车颜色。需要收到原车颜色报文。</div></div><label class="toggle"><input aria-label="Turn-signal ambient flash" id="lightingAmbient" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="labControlRow"><div><div class="labControlTitle">氛围灯颜色</div><div class="labControlSub">开启后可选单色呼吸颜色或交替模式的第一种颜色。</div></div><div class="ambSwatches" id="lightingAmbientColors" role="radiogroup" aria-label="Flash colour"></div></div>
 <div class="labControlRow"><div><div class="labControlTitle">闪烁模式</div><div class="labControlSub">单色明暗变化或两种颜色交替。</div></div><select aria-label="Flash mode" class="selectArrow labSelect" id="lightingAmbientMode" disabled><option value="0">单色呼吸</option><option value="1">双色交替</option></select></div>
@@ -1282,11 +1282,11 @@ function renderLighting(s){
   const ready=!!s, busy=lightingBusy, highReady=ready&&s.highStrobeSupported!==false;
   const ap=$("lightingAp"), hs=$("lightingHighStrobe"), rf=$("lightingRearFog"), br=$("lightingBrake");
   if(ap){ap.checked=!!s?.apForcedHighBeam;ap.disabled=busy||!ready||(!s.apHighBeamSupported&&!ap.checked);}
-  const apTitle=$('lightingApTitle');if(apTitle)apTitle.textContent=s?.apHighBeamInput==='button'?(s.apCourseTestBuild?'辅助驾驶远光灯（封闭道路测试）':'辅助驾驶远光灯（原车联动）'):'辅助驾驶远光灯';
-  const apHint=$('lightingApInputHint');if(apHint)apHint.textContent=s?.apHighBeamInput==='button'?(s.apCourseTestBuild?'封闭道路测试：短按启动，再按取消；持续记录运行状态。原车确认才写入，主动降光后停止写入，数据异常自动退出。':'方向盘原车长按常亮，反馈确认后显示运行；AP 内远光按键优先交给原车，不强制补发。'):s?.apHighBeamInput==='stalk'?'辅助驾驶时前推拨杆切换远光灯。':'当前车型远光输入未确认。';
+  const apTitle=$('lightingApTitle');if(apTitle)apTitle.textContent='辅助驾驶远光灯';
+  const apHint=$('lightingApInputHint');if(apHint)apHint.textContent=s?.apHighBeamInput==='button'?'短按方向盘远光按键启动，再按取消；原车确认后写入，主动降光后仅观察。':s?.apHighBeamInput==='stalk'?'前推拨杆启动，再推取消；原车确认后写入，主动降光后仅观察。':'当前车型远光输入未确认。';
   if(hs){hs.checked=!!s?.highBeamStrobe;hs.disabled=busy||!highReady;}
   if(rf){rf.checked=!!s?.rearFogStrobe;rf.disabled=busy||!ready;}
-  if(br){br.value=String(s?.dynamicBrakeMode??0);br.disabled=busy||!ready;}
+  if(br){br.value=String(s?.dynamicBrakeMode??0);br.disabled=busy||!ready;const deep=Array.from(br.options||[]).find(o=>o.value==="2");if(deep)deep.disabled=s?.dynamicBrakeDeepCalibrated===false;}
   lightingSetValue('lightingHighTrig',s?.highTrig??0);
   lightingSetValue('lightingHighSec',s?.highSec??6);
   lightingSetValue('lightingFogTrig',s?.fogTrig??1);
@@ -1334,7 +1334,8 @@ function renderLighting(s){
   if(s.configOk===false)parts.push('配置存储异常，自动控制已停止，请重新保存或重置');
   if(s.strobeRunning)parts.push('爆闪中（再次按下停止）');
   if(s.apRunning)parts.push(s.apCourseTestActive?((s.apCourseOutputAllowed?'远光请求中':s.apCourseRelinquished?'原车降光 · 观察中':'等待原车确认 · 观察中')+' · '+String(s.apCourseRunSec??0)+'s'):s.apHighBeamInput==='button'?'原车远光常亮已确认':'辅助驾驶远光');
-  if(s.apHighBeamInput==='button'&&s.apForcedHighBeam&&s.apActive&&!s.apCourseTestActive)parts.push(s.apCourseTestBuild?'封闭道路测试待命':'远光按键由原车优先控制');
+  if(s.apHighBeamSupported&&s.apForcedHighBeam&&s.apActive&&!s.apCourseTestActive)parts.push('辅助驾驶远光待命');
+  if(s.dynamicBrakeMode===2&&s.dynamicBrakeDeepCalibrated===false)parts.push('深踩模式待标定 · 不输出');
   if(s.fogRunning)parts.push(s.fogAutoRunning?'后雾灯剩余 '+(s.fogRemaining??Math.ceil((s.fogEdge??0)/2))+' 次':'后雾灯 '+(s.fogEdge??0)+'/'+((s.fogSec??6)*10));
   const trigger=['三连按','长按','三连按或长按'][Number(s.highTrig??0)]||'三连按';
   parts.push('远光 '+trigger);
