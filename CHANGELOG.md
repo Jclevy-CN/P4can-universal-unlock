@@ -475,3 +475,8 @@ Build-only correction: accept only Arduino's exact leading #line 1 directive for
 - Manual and rapid-deceleration rear fog use independent full-cycle quotas. Distinct accepted automatic events append without restarting phase, capped at 75 outstanding cycles; no fixed run-duration cutoff.
 - Retain source/OEM priority and a no-progress watchdog; bound final OFF attempts. v6 settings migrate old seconds at 5 cycles/s, preserve v5 opt-ins, support legacy seconds API.
 - Keep high beam and ambient effects unchanged. Closed-course testing only; physical lamp acceptance pending.
+
+## v3.39.0-fsd-lite.4.10
+- Restore manual rear fog duration setting (2–15 s), gesture and original duration backstop. Retain shared abnormal-exit/OEM priority safeguards. Automatic count/stacking unaffected.
+- v7 migrates v6 manual counts to seconds (round up, min 2); auto settings and permissions preserved.
+- AP forced high beam remains stalk-only; add regression coverage for stalkless rejection and disabling saved permission. No high-beam behavior changes.

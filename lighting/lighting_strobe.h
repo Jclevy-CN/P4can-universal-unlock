@@ -3,7 +3,7 @@
 // 手势与车型无关：有杆车读 0x249 左拨杆，无杆车读 0x3C2 MUX1 d5 bit7 远光按钮，
 // 两条输入源都归一成 edge / release 一对沿后走同一套状态机。
 // Called only while lightingSettingsMux is held; TX uses the existing barrier.
-static uint8_t lightingFogCount=30u;
+static uint8_t lightingFogSec=6u;
 static constexpr uint8_t LIGHTING_FOG_MAX_COUNT=75u,LIGHTING_FOG_AUTO_MAX_COUNT=30u;
 static_assert(LIGHTING_FOG_MAX_COUNT*2u<=255u,"fog edge quota fits");
 struct LightingStrobeRuntime {
@@ -17,7 +17,7 @@ struct LightingStrobeRuntime {
   bool stalkActive=false;
   uint8_t prevDir=0, fogEdges=0;
   bool fogHeld=true, fogKnown=false, fogOn=false, fogRelease=false;
-  bool fogAutomatic=false;uint32_t fogProgressMs=0;
+  bool fogAutomatic=false;uint32_t fogProgressMs=0,fogManualStartMs=0;
   bool highAttempted=false, fogAttempted=false, highAttemptLevel=false;
   uint32_t highAttemptMs=0, fogAttemptMs=0;
   // 按住拨杆模式：真实 PULL 的上升沿起闪，回到 IDLE/PUSH 立即停止。
@@ -210,12 +210,12 @@ static void lightingStrobeConfigure(LightingStrobeRuntime &s,bool high,bool fog)
   // 不重置 btnPrev：它必须跟着物理按键状态走。若按键正按着时清零，
   // 下一帧会把「一直按着」当成新的一次按下沿，凭空起闪。
 }
-// 后雾灯完整周期计数：每次亮灭两个成功入队的边沿。
+// 手动后雾灯恢复原有秒数配置（100 ms 半周期，秒数乘 10）。
 static void lightingStrobeFireFog(LightingStrobeRuntime &s){
   const uint32_t now=millis();
   if(!lightingRearFogPermission||s.fogEdges||s.fogRelease||s.fogAutomatic||s.fogOn||
      !s.fog.valid||uint32_t(now-s.fog.ms)>1500u||(s.fog.data[2]&0x80u))return;
-  s.fogEdges=uint8_t(lightingFogCount*2u);s.fogOn=false;s.fogAttempted=false;s.fogProgressMs=now;
+  s.fogEdges=uint8_t(lightingFogSec*10u);s.fogOn=false;s.fogAttempted=false;s.fogProgressMs=now;s.fogManualStartMs=now;
 }
 // 后雾灯立即停止（正在闪时再双击一次）。剩余边沿直接清零，不再往下闪；
 // 若灯此刻是我们点亮的，加一帧灭灯收尾（fogRelease），否则灯会停在亮的位置。
@@ -243,14 +243,16 @@ static void lightingStrobeStartAutoFog(LightingStrobeRuntime &s,uint32_t now,uin
   s.fogAutomatic=true;s.fogEdges=uint8_t(count*2u);
   s.fogOn=false;s.fogAttempted=false;s.fogProgressMs=now;
 }
-// No fixed total burst duration: only a no-progress watchdog and a bounded
-// final OFF attempt. Missing OEM source or OEM ON always relinquishes.
+// Automatic has no fixed total burst duration; manual retains its original
+// duration backstop. Missing OEM source or OEM ON always relinquishes.
 static void lightingStrobeFogTick(LightingStrobeRuntime &s,uint32_t now,bool profile,bool autoGate,bool manualGate){
   if(!s.fogEdges&&!s.fogRelease&&!s.fogOn){s.fogAutomatic=false;return;}
   if(!profile||!s.fog.valid||uint32_t(now-s.fog.ms)>1500u||(s.fog.data[2]&0x80u)){
     s.fogEdges=0;s.fogRelease=false;s.fogOn=false;s.fogAutomatic=false;return;
   }
-  if(s.fogEdges&&(!(s.fogAutomatic?autoGate:manualGate)||uint32_t(now-s.fogProgressMs)>=LIGHTING_REAR_FOG_STALL_MS)){
+  // Original manual duration plus 3s guard; never applies to automatic quota.
+  const bool manualExpired=!s.fogAutomatic&&uint32_t(now-s.fogManualStartMs)>=uint32_t(lightingFogSec)*1000u+3000u;
+  if(s.fogEdges&&(!(s.fogAutomatic?autoGate:manualGate)||manualExpired||uint32_t(now-s.fogProgressMs)>=LIGHTING_REAR_FOG_STALL_MS)){
     lightingStrobeStopFog(s);
   }else if(s.fogRelease&&uint32_t(now-s.fogProgressMs)>=LIGHTING_REAR_FOG_STALL_MS){
     s.fogRelease=false;s.fogOn=false;

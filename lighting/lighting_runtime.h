@@ -151,8 +151,8 @@ static LightingAmbientApState lightingAmbientApSnapshot(uint32_t now){
 }
 // Canonical byte-only schema; older individual keys are read-only migration inputs.
 struct LightingConfig {
-  uint8_t version=6, permission=0, brakeMode=0, high=0, fog=0,
-      highSec=6, fogCount=30, highTrig=0, fogTrig=1, half=70, share=50,
+  uint8_t version=7, permission=0, brakeMode=0, high=0, fog=0,
+      highSec=6, fogSec=6, highTrig=0, fogTrig=1, half=70, share=50,
       ambient=0, preset=5, mode=0, hi=255, lo=0, rate=100, color2=0;
   uint8_t blind=0, blindColor=5, blindDay=100, blindNight=60,
       apEnter=0, apExit=0, apEnterColor=2, apExitColor=6,
@@ -168,9 +168,9 @@ static bool lightingAmbTmpPrevEnabled=false;
 static uint8_t lightingAmbTmpActive=0u;
 static uint32_t lightingAmbTmpUntil=0u;
 static bool lightingConfigValid(const LightingConfig &c){
-  return c.version==6&&c.permission<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
+  return c.version==7&&c.permission<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
     (c.highSec==0||(c.highSec>=LIGHTING_SEC_MIN&&c.highSec<=LIGHTING_SEC_MAX))&&
-    c.fogCount>=1u&&c.fogCount<=LIGHTING_FOG_MAX_COUNT&&c.highTrig<=LIGHTING_HIGH_TRIG_MAX&&
+    c.fogSec>=LIGHTING_SEC_MIN&&c.fogSec<=LIGHTING_SEC_MAX&&c.highTrig<=LIGHTING_HIGH_TRIG_MAX&&
     c.fogTrig<=1&&c.half>=LIGHTING_HIGH_HALF_MIN_MS&&c.half<=LIGHTING_HIGH_HALF_MAX_MS&&
     c.share>=20&&c.share<=80&&c.ambient<=1&&lightingAmbientPresetValidPure(c.preset)&&
     c.mode<=1&&c.lo<=128&&c.hi>c.lo&&c.rate>=LIGHTING_AMBIENT_RATE_MIN&&
@@ -188,7 +188,7 @@ static LightingConfig lightingConfigSnapshot(){
   portENTER_CRITICAL(&lightingSettingsMux);
   LightingConfig c=lightingAmbientConfig;
   c.permission=lightingPermission;c.brakeMode=lightingBrakeMode;c.high=lightingHighStrobePermission;
-  c.fog=lightingRearFogPermission;c.highSec=lightingHighSec;c.fogCount=lightingFogCount;
+  c.fog=lightingRearFogPermission;c.highSec=lightingHighSec;c.fogSec=lightingFogSec;
   c.highTrig=lightingHighTrigger;c.fogTrig=lightingFogTrigger;c.half=lightingHighHalfMs;c.share=lightingHighShare;
   c.ambient=lightingAmbTmpActive?lightingAmbTmpPrevEnabled:lightingAmbientEnabled;
   c.preset=lightingAmbTmpActive?lightingAmbTmpPrevPreset:lightingAmbientPreset;
@@ -200,7 +200,7 @@ static void lightingConfigApplyLocked(const LightingConfig &c){
   lightingAmbientConfig=c;
   lightingAutomation=LightingAutomationDiagnostics{};
   lightingPermission=c.permission;lightingBrakeMode=c.brakeMode;lightingHighStrobePermission=c.high;
-  lightingRearFogPermission=c.fog;lightingHighSec=c.highSec;lightingFogCount=c.fogCount;
+  lightingRearFogPermission=c.fog;lightingHighSec=c.highSec;lightingFogSec=c.fogSec;
   lightingHighTrigger=c.highTrig;lightingFogTrigger=c.fogTrig;lightingHighHalfMs=c.half;lightingHighShare=c.share;
   lightingAmbientEnabled=c.ambient;lightingAmbientPreset=c.preset;lightingAmbientMode=c.mode;
   lightingAmbientHi=c.hi;lightingAmbientLo=c.lo;lightingAmbientRate=c.rate;lightingAmbientColor2=c.color2;
@@ -210,13 +210,16 @@ static void lightingConfigApplyLocked(const LightingConfig &c){
 static void lightingSettingsLoad(){
   LightingConfig c;size_t n=0;
   const auto state=configtxn::load("features",lightingConfigKeys,reinterpret_cast<uint8_t*>(&c),sizeof(c),n);
-  // Same byte layout, v1-v5 store seconds. Validate old units before converting.
-  if(state==configtxn::Result::Valid&&((n==18u&&c.version==1u)||(n==30u&&c.version==2u)||(n==36u&&c.version>=3u&&c.version<=5u))){
+  // v1-v5 stored manual seconds; v6 stored complete cycles for both.
+  // v7 restores manual seconds, keeping automatic count and saved permissions.
+  if(state==configtxn::Result::Valid&&((n==18u&&c.version==1u)||(n==30u&&c.version==2u)||(n==36u&&c.version>=3u&&c.version<=6u))){
     const uint8_t oldVersion=c.version;
-    if(c.fogCount>=2u&&c.fogCount<=15u&&(oldVersion<3u||(c.fogAutoCount>=2u&&c.fogAutoCount<=6u&&c.fogCooldown>=10u))){
-      c.fogCount=uint8_t(c.fogCount*5u);
-      if(oldVersion>=3u)c.fogAutoCount=uint8_t(c.fogAutoCount*5u);
-      c.version=6;n=sizeof(c);
+    const bool oldUnits=oldVersion==6u?(c.fogSec>=1u&&c.fogSec<=75u&&c.fogAutoCount>=1u&&c.fogAutoCount<=30u):
+      (c.fogSec>=2u&&c.fogSec<=15u&&(oldVersion<3u||(c.fogAutoCount>=2u&&c.fogAutoCount<=6u&&c.fogCooldown>=10u)));
+    if(oldUnits){
+      if(oldVersion==6u){const uint8_t seconds=uint8_t((c.fogSec+4u)/5u);c.fogSec=seconds<2u?2u:seconds;}
+      else if(oldVersion>=3u)c.fogAutoCount=uint8_t(c.fogAutoCount*5u);
+      c.version=7;n=sizeof(c);
       if(lightingConfigValid(c)){if(oldVersion<4u)c.blind=0;if(oldVersion<5u)c.fogAuto=0;}
     }
   }
@@ -229,7 +232,7 @@ static void lightingSettingsLoad(){
       uint32_t raw=p.getUInt("lightingLite",p.getUInt("lighting",0)&~0x18u);
       if(raw && ((raw&~0x11fu)!=0u||!(raw&0x100u)||((raw>>1)&3u)>2))lightingConfigOk=false;
       if(raw){c.permission=raw&1u;c.brakeMode=(raw>>1)&3u;c.high=(raw>>3)&1u;c.fog=(raw>>4)&1u;}
-      uint32_t sec=p.getUInt("lightingSec",0);if(sec){c.highSec=sec&255u;const uint32_t f=(sec>>8)&255u;if(f<2u||f>15u)lightingConfigOk=false;else c.fogCount=uint8_t(f*5u);}
+      uint32_t sec=p.getUInt("lightingSec",0);if(sec){c.highSec=sec&255u;const uint32_t f=(sec>>8)&255u;if(f<2u||f>15u)lightingConfigOk=false;else c.fogSec=uint8_t(f);}
       const uint32_t trigger=p.getUInt("highTrig",0);
       // Legacy value 2 has two incompatible meanings across releases.
       // Preserve unambiguous values only; ambiguous enabled high beam is disarmed.
@@ -324,7 +327,7 @@ static bool lightingHighTriggerSave(uint8_t trig){auto c=lightingConfigSnapshot(
 static bool lightingFogTriggerSave(uint8_t trig){auto c=lightingConfigSnapshot();c.fogTrig=trig;return lightingConfigSave(c);}
 static bool lightingHighHalfSave(uint32_t half){if(half>255u)return false;auto c=lightingConfigSnapshot();c.half=half;return lightingConfigSave(c);}
 static bool lightingHighShareSave(uint8_t share){auto c=lightingConfigSnapshot();c.share=share;return lightingConfigSave(c);}
-static bool lightingSecsSave(uint8_t highSec,uint8_t fogCount){auto c=lightingConfigSnapshot();c.highSec=highSec;c.fogCount=fogCount;return lightingConfigSave(c);}
+static bool lightingSecsSave(uint8_t highSec,uint8_t fogSec){auto c=lightingConfigSnapshot();c.highSec=highSec;c.fogSec=fogSec;return lightingConfigSave(c);}
 static bool lightingSettingsSave(bool permission,uint8_t brakeMode,bool highStrobe=false,bool rearFog=false){auto c=lightingConfigSnapshot();c.permission=permission;c.brakeMode=brakeMode;c.high=highStrobe;c.fog=rearFog;return lightingConfigSave(c);}
 // Software ownership only; a genuine OEM command relinquishes its addressed
 // regions, but is not physical lamp feedback.
@@ -757,7 +760,7 @@ static void lightingService(){
   }
   xSemaphoreGive(canTxBarrierMutex);
 }
-// 远光时长守护；后雾灯仅按次数和异常退出。
+// 远光时长守护；手动后雾灯恢复原有时长保护，自动只按次数和异常退出。
 // 每 5 ms 调用，放在 lightingService 之前；不动作者的提前停止保护，
 // 只在作者原有停止路径之外追加一个可配置的时长上限。
 static uint32_t lightingHighStartMs=0;

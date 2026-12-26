@@ -902,7 +902,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <div class="labControlRow"><div><div class="labControlTitle">远光爆闪频率</div><div class="labControlSub">向左加快，向右减慢。</div></div><div class="labRangeWrap"><input aria-label="High beam strobe speed" class="labRange" id="lightingHighHalf" type="range" min="40" max="250" step="10" value="70" disabled/><div class="labRangeVal" id="lightingHighHalfVal">7.1 Hz</div></div></div>
 <div class="labControlRow"><div><div class="labControlTitle">远近光占比</div><div class="labControlSub">向左增加远光时间，向右增加近光时间。</div></div><div class="labRangeWrap"><input aria-label="High / low beam duty cycle" class="labRange" id="lightingHighShare" type="range" min="20" max="80" step="1" value="50" disabled/><div class="labRangeVal" id="lightingHighShareVal">远光 50% · 近光 50%</div></div></div>
 <div class="labControlRow"><div><div class="labControlTitle">后雾灯爆闪</div><div class="labControlSub">可选双击或传统手势。</div></div><label class="toggle"><input aria-label="Rear fog strobe" id="lightingRearFog" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">后雾灯触发方式</div><div class="labControlSub">再次双击左滚轮可停止。传统手势为按住右滚轮并向下滚动左滚轮，可能改变音量。</div></div><select aria-label="Rear fog trigger" class="selectArrow labSelect" id="lightingFogTrig" disabled><option value="1">双击左滚轮（默认）</option><option value="0">传统手势</option></select></div>
-<div class="labControlRow"><div><div class="labControlTitle">后雾灯爆闪次数</div><div class="labControlSub">一次完整亮灭计为一次。</div></div><select aria-label="后雾灯爆闪次数" class="selectArrow labSelect" id="lightingFogCount" disabled><option value="1">1 次</option><option value="3">3 次</option><option value="5">5 次</option><option value="10">10 次</option><option value="15">15 次</option><option value="20">20 次</option><option value="25">25 次</option><option value="30">30 次</option><option value="40">40 次</option><option value="50">50 次</option><option value="60">60 次</option><option value="75">75 次</option></select></div>
+<div class="labControlRow"><div><div class="labControlTitle">后雾灯爆闪时长</div><div class="labControlSub">闪烁次数随时长变化。</div></div><select aria-label="后雾灯爆闪时长" class="selectArrow labSelect" id="lightingFogSec" disabled><option value="2">2 s</option><option value="3">3 s</option><option value="4">4 s</option><option value="5">5 s</option><option value="6">6 s</option><option value="8">8 s</option><option value="10">10 s</option><option value="12">12 s</option><option value="15">15 s</option></select></div>
 <div class="labControlRow"><div><div class="labControlTitle">动态刹车灯</div><div class="labControlSub">仅在前进挡且车速超过 8 km/h 时工作。</div></div><select aria-label="Dynamic brake light" class="selectArrow labSelect" id="lightingBrake" disabled><option value="0">关闭</option><option value="1">轻踩</option><option value="2">重踩</option></select></div>
 <div class="labControlRow"><div><div class="labControlTitle">转向联动氛围灯</div><div class="labControlSub">跟随转向灯单色呼吸或双色交替，结束后恢复原车颜色。需要收到原车颜色报文。</div></div><label class="toggle"><input aria-label="Turn-signal ambient flash" id="lightingAmbient" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="labControlRow"><div><div class="labControlTitle">氛围灯颜色</div><div class="labControlSub">开启后可选单色呼吸颜色或交替模式的第一种颜色。</div></div><div class="ambSwatches" id="lightingAmbientColors" role="radiogroup" aria-label="Flash colour"></div></div>
@@ -1288,10 +1288,10 @@ function renderLighting(s){
   lightingSetValue('lightingHighTrig',s?.highTrig??0);
   lightingSetValue('lightingHighSec',s?.highSec??6);
   lightingSetValue('lightingFogTrig',s?.fogTrig??1);
-  const fogCountEl=$('lightingFogCount');if(fogCountEl&&fogCountEl.options&&!Array.from(fogCountEl.options).some(o=>o.value===String(s?.fogCount??30))){const o=document.createElement('option');o.value=String(s?.fogCount??30);o.textContent=o.value+' 次';fogCountEl.appendChild(o);}
-  lightingSetValue('lightingFogCount',s?.fogCount??30);
+  const fogSecEl=$('lightingFogSec');if(fogSecEl&&fogSecEl.options&&!Array.from(fogSecEl.options).some(o=>o.value===String(s?.fogSec??6))){const o=document.createElement('option');o.value=String(s?.fogSec??6);o.textContent=o.value+' s';fogSecEl.appendChild(o);}
+  lightingSetValue('lightingFogSec',s?.fogSec??6);
   ['lightingHighTrig','lightingHighSec','lightingHighHalf','lightingHighShare'].forEach(id=>lightingSetDisabled(id,busy||!highReady));
-  ['lightingFogTrig','lightingFogCount'].forEach(id=>lightingSetDisabled(id,busy||!ready));
+  ['lightingFogTrig','lightingFogSec'].forEach(id=>lightingSetDisabled(id,busy||!ready));
   const half=window.lightingHalfDirty?$("lightingHighHalf"):lightingSetValue('lightingHighHalf',s?.highHalf??70);
   const halfValue=Number(half?.value??70);
   const halfLabel=$("lightingHighHalfVal");
@@ -1332,11 +1332,11 @@ function renderLighting(s){
   if(s.configOk===false)parts.push('配置存储异常，自动控制已停止，请重新保存或重置');
   if(s.strobeRunning)parts.push('爆闪中（再次按下停止）');
   if(s.apRunning)parts.push('辅助驾驶远光');
-  if(s.fogRunning)parts.push('后雾灯剩余 '+(s.fogRemaining??Math.ceil((s.fogEdge??0)/2))+' 次');
+  if(s.fogRunning)parts.push(s.fogAutoRunning?'后雾灯剩余 '+(s.fogRemaining??Math.ceil((s.fogEdge??0)/2))+' 次':'后雾灯 '+(s.fogEdge??0)+'/'+((s.fogSec??6)*10));
   const trigger=['三连按','长按','三连按或长按'][Number(s.highTrig??0)]||'三连按';
   parts.push('远光 '+trigger);
   if(Number(s.highTrig??0)!==1)parts.push('远光 '+(Number(s.highSec??6)===0?'手动':String(s.highSec??6)+'s'));
-  parts.push('后雾灯 '+String(s.fogCount??30)+' 次');
+  parts.push('手动后雾灯 '+String(s.fogSec??6)+'s');
   if(s.highSource)parts.push('来源 '+s.highSource);
   if(s.ambientBlink)parts.push('氛围灯 '+(s.ambientActive?'闪烁中':'待机'));
   parts.push('TX '+String(s.txOk??0)+(s.txFail?' / 失败 '+s.txFail:''));
@@ -1354,7 +1354,7 @@ async function updateLighting(key){
   if(key==='highShare'){const e=$("lightingHighShare");value=String(100-(e&&e.value!==''?Number(e.value):50));}
   else if(key==='ambientPreset')value=String(window.lightingAmbientPreset||5);
   else if(ambientSettingFields[key]){const e=$(ambientSettingFields[key][0]);if(!e||e.disabled)return;value=e.type==='checkbox'?(e.checked?'1':'0'):e.value;}
-  else{const id={highTrig:'lightingHighTrig',highSec:'lightingHighSec',fogTrig:'lightingFogTrig',fogCount:'lightingFogCount',highHalf:'lightingHighHalf',ambientHi:'lightingAmbientHi',ambientLo:'lightingAmbientLo',ambientRate:'lightingAmbientRate',ambientMode:'lightingAmbientMode',ambientColor2:'lightingAmbientColor2'}[key]||map[key]||'lightingBrake';const e=$(id);value=e?.type==='checkbox'?(e.checked?'1':'0'):(e?.value??'0');}
+  else{const id={highTrig:'lightingHighTrig',highSec:'lightingHighSec',fogTrig:'lightingFogTrig',fogSec:'lightingFogSec',highHalf:'lightingHighHalf',ambientHi:'lightingAmbientHi',ambientLo:'lightingAmbientLo',ambientRate:'lightingAmbientRate',ambientMode:'lightingAmbientMode',ambientColor2:'lightingAmbientColor2'}[key]||map[key]||'lightingBrake';const e=$(id);value=e?.type==='checkbox'?(e.checked?'1':'0'):(e?.value??'0');}
   lightingBusy=true;lightingGeneration++;renderLighting(lightingSaved);
   const status=$("lightingStatus");
   try{lightingSaved=await featurePostJson('/api/lighting/update?'+new URLSearchParams([[key,value]]));if(status)status.textContent='已保存';}
@@ -1363,7 +1363,7 @@ async function updateLighting(key){
 }
 window.fetchLighting=fetchLighting;window.updateLighting=updateLighting;window.lightingAmbientPreset=5;
 window.setAmbientPreset=function(preset){if(lightingBusy||!lightingSaved)return;window.lightingAmbientPreset=preset;updateLighting('ambientPreset');};
-[['lightingHighStrobe','highBeamStrobe'],['lightingRearFog','rearFogStrobe'],['lightingAp','apForcedHighBeam'],['lightingBrake','dynamicBrakeMode'],['lightingHighTrig','highTrig'],['lightingHighSec','highSec'],['lightingFogTrig','fogTrig'],['lightingFogCount','fogCount'],['lightingAmbient','ambientBlink'],['lightingAmbientMode','ambientMode'],['lightingAmbientColor2','ambientColor2']].forEach(([id,key])=>{const e=$(id);if(e)e.onchange=()=>updateLighting(key);});
+[['lightingHighStrobe','highBeamStrobe'],['lightingRearFog','rearFogStrobe'],['lightingAp','apForcedHighBeam'],['lightingBrake','dynamicBrakeMode'],['lightingHighTrig','highTrig'],['lightingHighSec','highSec'],['lightingFogTrig','fogTrig'],['lightingFogSec','fogSec'],['lightingAmbient','ambientBlink'],['lightingAmbientMode','ambientMode'],['lightingAmbientColor2','ambientColor2']].forEach(([id,key])=>{const e=$(id);if(e)e.onchange=()=>updateLighting(key);});
 [['lightingHighHalf','highHalf','lightingHalfDirty'],['lightingHighShare','highShare','lightingShareDirty'],['lightingAmbientHi','ambientHi','ambientHiDirty'],['lightingAmbientLo','ambientLo','ambientLoDirty'],['lightingAmbientRate','ambientRate','ambientRateDirty']].forEach(([id,key,dirty])=>{const e=$(id);if(!e)return;e.oninput=()=>{window[dirty]=true;renderLighting(lightingSaved);};e.onchange=()=>updateLighting(key);});
 Object.entries(ambientSettingFields).forEach(([key,[id]])=>{const e=$(id);if(e)e.onchange=()=>updateLighting(key);});
 const lightingSwatches=$("lightingAmbientColors");

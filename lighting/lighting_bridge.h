@@ -176,9 +176,9 @@ static String ffLightingConfigJson() {
   j += ",\"fogPress\":"; j += String((unsigned)fogPress);
   // 爆闪时长（秒），默认 6，范围 2-15；与开关位域分开存。
   j += ",\"highSec\":"; j += String((unsigned)lightingHighSec);
-  j += ",\"fogCount\":"; j += String((unsigned)lightingFogCount);
+  j += ",\"fogCount\":"; j += String((unsigned)(lightingFogSec*5u));
   j += ",\"fogRemaining\":"; j += String((unsigned)((fogEdge+1u)/2u));
-  j += ",\"fogSec\":"; j += String((unsigned)((lightingFogCount+4u)/5u));
+  j += ",\"fogSec\":"; j += String((unsigned)lightingFogSec);
   j += ",\"secMin\":"; j += String((unsigned)LIGHTING_SEC_MIN);
   j += ",\"secMax\":"; j += String((unsigned)LIGHTING_SEC_MAX);
   // 远光触发方式：0=三连 1=按住 2=二合一。三档对车型一致，只换输入源。
@@ -365,7 +365,7 @@ static void httpFfLightingUpdate() {
     ambColor2 = (uint8_t)n;
   }
 
-  // 远光时长 / 后雾灯次数独立更新，旧秒数 API 作迁移兼容。
+  // 远光和手动后雾灯时长；自动后雾灯次数独立。
   const bool hasSec = server.hasArg("highSec") || server.hasArg("fogCount") || server.hasArg("fogSec") || server.hasArg("fogAutoSec");
   // 远光触发方式：0=三连 1=按住 2=二合一
   bool hasHighTrig = server.hasArg("highTrig");
@@ -409,7 +409,7 @@ static void httpFfLightingUpdate() {
     }
     reqHalf = (uint32_t)n;
   }
-  uint8_t reqHighSec = base.highSec, reqFogCount = base.fogCount;
+  uint8_t reqHighSec = base.highSec, reqFogSec = base.fogSec;
   if (server.hasArg("highSec")) {
     const String v = server.arg("highSec");
     const long n = ffLightStrictDecimal(v);
@@ -419,19 +419,16 @@ static void httpFfLightingUpdate() {
     }
     reqHighSec = (uint8_t)n;
   }
-  if (server.hasArg("fogCount")) {
-    const String v = server.arg("fogCount");
-    const long n = ffLightStrictDecimal(v);
-    if (n < 1 || n > LIGHTING_FOG_MAX_COUNT) {
-      server.send(400, "application/json", "{\"error\":\"invalid-fog-count\"}"); return;
-    }
-    reqFogCount = (uint8_t)n;
-  }
-  // Previous dashboards may still send seconds; translate exactly. Reject mixed units.
   if(server.hasArg("fogSec")){
     const long n=ffLightStrictDecimal(server.arg("fogSec"));
     if(server.hasArg("fogCount")||n<2||n>15){server.send(400,"application/json","{\"error\":\"invalid-fog-sec\"}");return;}
-    reqFogCount=uint8_t(n*5);
+    reqFogSec=uint8_t(n);
+  }
+  // Cached 4.9 dashboards can still submit an exactly representable count.
+  if(server.hasArg("fogCount")){
+    const long n=ffLightStrictDecimal(server.arg("fogCount"));
+    if(n<10||n>75||n%5){server.send(400,"application/json","{\"error\":\"invalid-fog-count\"}");return;}
+    reqFogSec=uint8_t(n/5);
   }
   bool hasNewAmbient=false;
   for(const char *key:{"blind","blindColor","blindDay","blindNight","apEnter","apExit","apEnterColor","apExitColor","apEnterLevel","apExitLevel","apEnterSec","apExitSec","fogAuto","fogMinKph","fogDecelX10","fogWindow","fogAutoCount","fogCooldown"})
@@ -467,7 +464,7 @@ static void httpFfLightingUpdate() {
   }
   LightingConfig next=base;
   next.permission=permission;next.high=highStrobe;next.fog=rearFog;next.brakeMode=mode;
-  next.highSec=reqHighSec;next.fogCount=reqFogCount;next.highTrig=reqHighTrig;next.fogTrig=reqFogTrig;
+  next.highSec=reqHighSec;next.fogSec=reqFogSec;next.highTrig=reqHighTrig;next.fogTrig=reqFogTrig;
   next.share=reqShare;next.half=(uint8_t)reqHalf;
   next.ambient=ambEnabled;next.preset=ambPreset;next.mode=ambMode;
   next.hi=ambHi;next.lo=ambLo;next.rate=ambRate;next.color2=ambColor2;
