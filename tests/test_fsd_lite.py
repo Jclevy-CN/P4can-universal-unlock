@@ -21,7 +21,7 @@ assert 'fsd-lite' in ino
 assert not re.search(r'\b(?:seatControlTask|sruTask|eapNrLoad|sruLoad|dcasLoad|r79CfgLoad|summonCfgLoad|seatLoad|hcEchoLoad)\b',ino)
 assert not re.search(r'\b(?:injectTLSSC|r79ProcessStockFrame|r79FixedTick|r79TransportSliceTick|injectDriverAssistControl|eapNrObserve331|hcEchoObserve|dcasObserve|seatObserve|blinkATxTick|sruHandlePhone|chinaRestoreEcho|injectUlcSnooze3fdMux1)\(',rx)
 assert 'gearShiftObserveStalk(' in rx and 'gearStalkYieldActive()' in read('automatic_shift/gear_shift_runtime.h')
-assert re.search(r'loaded\.enabled\s*=\s*false;', read('automatic_shift/gear_shift_runtime.h'))
+assert 'loaded.enabled=present && gearShiftConfigReadOk && loaded.enabled' in read('automatic_shift/gear_shift_runtime.h')
 assert 'labMenuEnabled = true;' in ino and 'researchCaptureInit();' in ino
 routes = set(re.findall(r'server\.on\("(/[^"]*)"',web))
 for route in routes:

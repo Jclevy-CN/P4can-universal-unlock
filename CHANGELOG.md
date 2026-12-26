@@ -410,3 +410,13 @@ Build-only correction: accept only Arduino's exact leading #line 1 directive for
   plus strict actual lighting API validation and migration safeguards.
 - Explicit door hazard handoff and configuration error status.
 - Candidate-branch CI for host fault injection and REV3 bench build. H04 excluded.
+
+## v3.39.0-fsd-lite.4.1 (bench candidate)
+- Restore the stored SmartShift permission on startup only for a valid,
+  compatible configuration. Preserve all physical brake and live CAN guards.
+- Keep new, corrupt, incompatible and legacy bypass-dependent configurations
+  disabled. No pending action or brake epoch is restored.
+- Restore the missing HOME blinker session formatter; render each CAN bus
+  independently before optional AP/blinker UI. Distinguish live, waiting, stale,
+  stopped, recovering, bus-off, unavailable and unknown telemetry.
+- Exercise real HOME rendering and polling with three-bus mock snapshots.

@@ -82,7 +82,27 @@ struct AutoFixture {
 void tick(AutoFixture &f){f.step();clockMs=f.now;uint8_t t[3]={gearshift::v12Checksum(0,f.tick&15),uint8_t(f.tick&15),1};gearHintDisplayObserveRaw(0,0x229,3,false,false,t,canTxBarrierState.epoch,clockMs);gearShiftServiceTick();}
 int main(){
  gearShiftConfigLoad();assert(!gearShiftConfig.enabled);gearshift::Config cfg;cfg.enabled=true;cfg.protocol=gearshift::Protocol::V12;cfg.speedBus=1;assert(gearShiftConfigSave(cfg));
- gearShiftConfig={};gearShiftConfigLoad();assert(!gearShiftConfig.enabled&&gearShiftConfig.speedBus==1);
+ gearShiftConfig={};gearShiftConfigLoad();assert(gearShiftConfig.enabled&&gearShiftConfig.speedBus==1);
+ // Restart with saved permission and no vehicle data must not send anything.
+ gearShiftServiceTick();assert(sent==0&&!gearShiftBrakeEpochTracker.releaseSeen());
+ // Saved OFF survives restart too.
+ auto disabledCfg=cfg;disabledCfg.enabled=false;assert(gearShiftConfigSave(disabledCfg));
+ gearShiftConfigLoad();assert(gearShiftConfigReadOk&&!gearShiftConfig.enabled);
+ // Valid legacy records get the same permission policy as committed records.
+ uint8_t legacyRecord[gearshift::kConfigV6Size]={};
+ auto legacyLen=gearshift::serializeConfig(cfg,legacyRecord);
+ nvs.clear();blob.assign(legacyRecord,legacyRecord+legacyLen);
+ gearShiftConfigLoad();assert(gearShiftConfigReadOk&&gearShiftConfig.enabled);
+ // Unsupported vehicle or protocol never arms on load.
+ activeVehicleProfile=1;gearShiftConfigLoad();assert(!gearShiftConfig.enabled);
+ activeVehicleProfile=VEHICLE_MODEL_Y_JUNIPER;gearShiftConfigLoad();assert(!gearShiftConfig.enabled);
+ activeVehicleProfile=3;routeSupported=false;gearShiftConfigLoad();assert(!gearShiftConfig.enabled);
+ routeSupported=true;gearShiftConfigLoad();assert(gearShiftConfig.enabled);
+ auto bypassCfg=cfg;bypassCfg.brakeBypass=true;
+ legacyLen=gearshift::serializeConfig(bypassCfg,legacyRecord);
+ blob.assign(legacyRecord,legacyRecord+legacyLen);gearShiftConfigLoad();
+ assert(gearShiftConfigReadOk&&!gearShiftConfig.enabled&&!gearShiftConfig.brakeBypass);
+ blob.clear();
  assert(gearShiftConfigSave(cfg));
  for(int profile:{3,2,1}){
    activeVehicleProfile=profile;

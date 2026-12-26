@@ -87,3 +87,9 @@ independently verified. Legacy brake-bypass configuration is not supported for
 active requests. All active requests require valid physical brake evidence;
 an uncertain request is never replayed. Existing diagnostic fields are retained
 for compatibility, not permission to bypass the gate.
+
+### Lite.4.1 持久化启用状态
+有效且与车型、协议、物理车速来源兼容的 NVS 记录（含旧版迁移记录）
+可以恢复用户保存的启用状态。首次安装、读取失败、配置损坏、不兼容车型
+或依赖已停用制动绕过的旧配置保持关闭。恢复的仅是用户许可，不是历史
+动作、观测、模板或制动周期；所有既有实时门控不变。

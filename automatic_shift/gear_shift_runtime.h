@@ -209,6 +209,10 @@ static inline bool gearShiftProfileSupported() {
 static inline bool gearShiftConfiguredSpeedSupported(const gearshift::Config &cfg) {
   return gearShiftProfileSupported() && gearShiftSpeedBusSupported(activeProfileIsYl(), cfg.speedBus);
 }
+static inline bool gearShiftProtocolSupported(bool juniper, gearshift::Protocol protocol) {
+  return protocol == gearshift::Protocol::Auto ||
+      protocol == gearShiftEffectiveProtocol(juniper, protocol);
+}
 static constexpr configtxn::Keys gearShiftConfigKeys{"ssCfgA","ssCfgB","ssCfgCommit"};
 static inline void gearShiftConfigLoad() {
   gearshift::Config loaded;
@@ -231,7 +235,13 @@ static inline void gearShiftConfigLoad() {
     if(!present&&gearShiftConfigReadOk)loaded.speedBus=gearShiftExpectedSpeedBus(activeProfileIsYl());
   }
   if(!gearShiftConfigReadOk)loaded={};
-  loaded.enabled=false;
+  // Restore only the stored user permission from a valid compatible record.
+  // CAN observations, the brake epoch and pending actions are never persisted.
+  // Do not restore permission from a legacy configuration relying on a
+  // removed brake bypass or from an unsupported profile/protocol/speed bus.
+  loaded.enabled=present && gearShiftConfigReadOk && loaded.enabled &&
+      !loaded.brakeBypass && gearShiftConfiguredSpeedSupported(loaded) &&
+      gearShiftProtocolSupported(activeVehicleProfile == VEHICLE_MODEL_Y_JUNIPER,loaded.protocol);
   loaded.brakeBypass=false;
   portENTER_CRITICAL(&gearShiftMux);
   gearShiftConfig=loaded;
@@ -327,10 +337,6 @@ static inline gearhintv12live::PrearmResult gearShiftPrearmSnapshot(uint32_t now
     if (!out.speedCut) out.reason = gearhintv12live::Reason::Stale;
   } else if (out.remainingMs > age) out.remainingMs -= age;
   return out;
-}
-static inline bool gearShiftProtocolSupported(bool juniper, gearshift::Protocol protocol) {
-  return protocol == gearshift::Protocol::Auto ||
-      protocol == gearShiftEffectiveProtocol(juniper, protocol);
 }
 static inline bool gearShiftProfileAvailable(const gearshift::Config &cfg) {
   if (vehicleProfileSetupMode || vehicleProfileNvsError || canSubsystemBusy ||

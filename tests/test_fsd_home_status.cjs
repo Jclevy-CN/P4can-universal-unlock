@@ -16,7 +16,7 @@ const elements=new Map([...home.matchAll(/id="([^"]+)"/g)].map(m=>[m[1],{textCon
 const ctx={
   $:id=>{assert(elements.has(id),'missing home element: '+id);return elements.get(id)},
   nagCfg:{method:0,enabled:false},
-  renderApPresentation(){},renderHomeBlinkerState(){},fmtMs:ms=>ms+' ms',
+  renderApPresentation(){},fmtMs:ms=>ms+' ms',
   renderHomeSlow(){},showHeaderTemperature(){},ok(){},
   document:{querySelectorAll:()=>[],hidden:false},otaUiPhase:'idle',downloadInProgress:false,
   pageSnapshotBusy:false,requests:[],jget:async url=>{ctx.requests.push(url);return ctx.response},
@@ -24,6 +24,7 @@ const ctx={
 const main=[...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].find(m=>m[1].includes('function formatHomeUptime'))[1];
 vm.createContext(ctx);
 for(const [a,b] of [
+  ['function blinkerNoaSessionName','// CAN_GPIO_SETTINGS_BEGIN'],
   ['let homeUptimeLastMs=null;','function renderHomeSlow'],
   ['function formatHomeUptime','let homeUptimeLastMs=null;'],
   ['let headerTempBusy=false;','setInterval(refreshHeaderTemperature'],
@@ -45,9 +46,35 @@ const uptime=()=>elements.get('homeUptime').textContent;
    ctx.renderHomeUptime(null);ctx.renderHomeFast({uptimeS:seconds});
    assert.equal(uptime(),expected);
  }
- ctx.response={fast:{uptimeS:3661}};
+ const traffic=n=>elements.get('can'+n+'Traffic').textContent;
+ const badge=n=>elements.get('can'+n+'Badge').textContent;
+ const bus=(n,state,ready,seen,online,age=20)=>Object.fromEntries(
+   Object.entries({State:state,Ready:ready,TrafficSeen:seen,TrafficOnline:online,TrafficAgeMs:age})
+     .map(([k,v])=>['can'+n+k,v]));
+ const live={...bus(1,1,true,true,true),...bus(2,1,true,true,true),...bus(3,1,true,true,true)};
+ assert.equal(traffic(1),'状态未知');
+ ctx.renderHomeFast({cantraffic:{...bus(1,1,true,true,true),...bus(2,1,true,false,false),...bus(3,1,true,true,false,1600)}});
+ assert.deepEqual([1,2,3].map(traffic),['通信正常','等待中','通信超时']);
+ assert.deepEqual([1,2,3].map(badge),['运行中','运行中','运行中']);
+ ctx.renderHomeFast({cantraffic:{...bus(1,2,false,true,true),...bus(2,3,false,true,true),...bus(3,0,false,true,true)}});
+ assert.deepEqual([1,2,3].map(traffic),['总线故障','恢复中','已停止']);
+ ctx.renderHomeFast({cantraffic:{...bus(1,1,false,true,true),...bus(2,1,true,false,true),...bus(3,1,true,'true','true')}});
+ assert.deepEqual([1,2,3].map(traffic),['未就绪','状态未知','状态未知']);
+ for(const [blink,expected] of [
+  [{},'—'],[{enabled:false},'关闭'],[{enabled:true,noaSessionState:0},'空闲'],
+  [{enabled:true,noaSessionStateName:'STABILIZATION',noaStabilizationRemainingMs:2200},'3s'],
+  [{enabled:true,noaSessionStateName:'READY'},'就绪'],[{enabled:true,noaSessionState:3},'退出等待'],
+  [{enabled:true,cancelPaused:true},'已暂停'],[{enabled:true},'—']
+ ]){
+  ctx.renderHomeFast({blink,cantraffic:live});
+  assert.equal(elements.get('blinkerState').textContent,expected);
+  assert.deepEqual([1,2,3].map(traffic),['通信正常','通信正常','通信正常']);
+ }
+ ctx.response={fast:{uptimeS:3661,blink:{enabled:true,noaSessionStateName:'READY'},cantraffic:live}};
  await ctx.fetchHomeSnapshot(true);
  assert.equal(uptime(),'01:01:01');
+ assert.deepEqual([1,2,3].map(traffic),['通信正常','通信正常','通信正常']);
+ assert.equal(elements.get('blinkerState').textContent,'就绪');
  assert.deepEqual(ctx.requests,['/api/snapshot?groups=home-fast&slow=1']);
  ctx.response={fast:{uptimeS:2}}; // Actual device reboot.
  await ctx.fetchHomeSnapshot();
@@ -63,8 +90,9 @@ const uptime=()=>elements.get('homeUptime').textContent;
  assert.equal(uptime(),'00:02:03');
  vm.runInContext('homeUptimeLastMs=Date.now()-12001;expireHomeUptime()',ctx);
  assert.equal(uptime(),'—');
- ctx.renderHomeFast({uptimeS:5});
+ ctx.renderHomeFast({uptimeS:5,cantraffic:live});
  ctx.setConn(false);
  assert.equal(uptime(),'—');
- console.log('PASS: HOME status-only, settings control preserved, device uptime, no CAN, invalid telemetry, reboot, disconnect and no additional API requests');
+ assert.deepEqual([1,2,3].map(traffic),['状态未知','状态未知','状态未知']);
+ console.log('PASS: HOME status-only, settings control preserved, device uptime, no CAN, invalid telemetry, reboot, disconnect and no additional API requests; actual blinker and three CAN status renderers');
 })().catch(e=>{console.error(e);process.exitCode=1});
