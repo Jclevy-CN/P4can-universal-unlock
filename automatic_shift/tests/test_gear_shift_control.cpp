@@ -19,7 +19,7 @@ static void fill229(Template &t, uint32_t now, uint8_t counter=3) {
   memcpy(t.data,d,sizeof(d));
 }
 static SafetyInputs safe() {
-  SafetyInputs s; s.gear=1; s.driverBrake=2; s.brakeApply=1; s.accelerator=0;
+  SafetyInputs s; s.gear=1; s.driverBrake=2; s.brakeApply=1; s.brakeLamp=1; s.accelerator=0;
   s.speedCentiKph=0; s.speedValid=true; s.leftFront=2; s.leftRear=2;
   s.rightFront=2; s.rightRear=2; s.trunk=2; s.buckle=2; s.brakeEpoch=1; s.brakeEpochValid=true; s.brakeEdge=true; return s;
 }
@@ -143,6 +143,20 @@ int main() {
   assert(safetyDeny(in,cfg)==Deny::Moving);++checks;
   in.speedCentiKph=1001;
   assert(safetyDeny(in,cfg)==Deny::HardSpeedCut);++checks;
+  { // Missing lamp blocks the initial P request; valid feedback does not authorize a replay.
+    ExecutionEngine one;TemplateObserver t;auto sample=safe();auto active=active229();
+    fill229(t.v12,7000);Decision target{true,Target::Drive,"TEST"};sample.brakeLamp=-1;
+    assert(!one.service(7000,true,sample,active,target,t).send);++checks;
+    sample.brakeLamp=1;assert(one.service(7000,true,sample,active,target,t).send);++checks;
+    sample.brakeEdge=false;
+    for(uint32_t now=7010;now<7090;now+=10)assert(!one.service(now,true,sample,active,Decision{},t).send);
+    ++checks;
+  }
+  {ExecutionEngine denied;TemplateObserver t;auto sample=safe();auto active=active229();
+    active.brakeBypass=true;sample.driverBrake=0;sample.brakeEpochValid=false;
+    fill229(t.v12,7000);Decision target{true,Target::Drive,"TEST"};
+    assert(!denied.service(7000,true,sample,active,target,t).send);++checks;
+  }
   // Pending P retry is cancelled on invalid physical brake/speed evidence.
   for(int scenario=0;scenario<4;++scenario){
     ExecutionEngine pending;TemplateObserver t;auto sample=safe();sample.brakeLamp=1;

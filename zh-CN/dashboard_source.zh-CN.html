@@ -1173,6 +1173,7 @@ const autoShiftNumbers={maxKph:['maxSpeedKph',0,8],hardCutKph:['hardCutSpeedKph'
 const autoShiftSelects=['protocol','speedBus','pressParkMode','scrollLP','scrollLN','scrollRP','scrollRN'];
 const autoShiftKeys=[...autoShiftSwitches,...autoShiftSelects,...Object.keys(autoShiftNumbers)];
 function renderSmartShift(s){ensureSmartShiftExtras();const cfg=s?.config||{};for(const key of autoShiftKeys){const el=$('autoShift_'+key);el.disabled=smartShiftBusy||!s||s.profileSupported!==true;if(autoShiftEditing.has(key)&&!smartShiftBusy)continue;if(autoShiftSwitches.includes(key))el.checked=key==='enabled'?!!s?.executionEnabled:!!cfg[key];else el.value=key==='protocol'?(s?.configuredProtocol||s?.protocol||'AUTO'):key==='speedBus'?(cfg.speedBus??''):(cfg[autoShiftNumbers[key]?.[0]||key]??el.defaultValue);}
+ const bypass=$('autoShift_brakeBypass');if(bypass&&s?.brakeBypassSupported===false){bypass.disabled=true;bypass.checked=false;bypass.title='安全门控：必须满足有效物理制动条件';}
  const speed=$('autoShift_speedBus'), expected=s?.expectedSpeedBus;
  for(const option of speed.options)option.disabled=expected!==Number(option.value);
  if(s?.profileSupported===true&&(s?.speedBusSupported!==true||s?.protocolSupported!==true)){
@@ -1240,6 +1241,7 @@ function renderLighting(s){
   if(!status)return;
   if(!ready){status.textContent=busy?'保存中…':'控制器不可用';return;}
   const parts=[];
+  if(s.configOk===false)parts.push('配置存储异常，自动控制已停止，请重新保存或重置');
   if(s.strobeRunning)parts.push('爆闪中（再次按下停止）');
   if(s.apRunning)parts.push('辅助驾驶远光');
   if(s.fogRunning)parts.push('后雾灯 '+(s.fogEdge??0)+'/'+((s.fogSec??6)*10));
@@ -1294,14 +1296,14 @@ function renderDoorHazard(s){
   const desc=$("doorHzHoldDesc");
   if(desc)desc.textContent=!s?'等待固件响应':s.holdForever?'持续闪烁，手动停止或正常通信时 10 分钟后自动关闭':Number(s.holdSec||0)>0?String(s.holdSec)+' 秒后自动关闭，无需关门':'关门后关闭';
   const open=$("doorHzOpen");if(open)open.textContent=!s?'—':(s.doorFresh?(s.anyOpen?'车门开启':'车门已关闭'):'车门状态未知')+' · '+(s.lightFresh?(s.hazardOn?'双闪开启':'双闪关闭'):'双闪状态未知');
-  const own=$("doorHzOwn");if(own)own.textContent=!s?'—':(s.owned?'已接管':'未接管')+' · 目标 '+(s.expectOn?'开':'关')+' · 尝试 '+(s.tries||0);
+  const own=$("doorHzOwn");if(own)own.textContent=!s?'—':(s.handoffRequired?'控制结果不确定，请人工确认双闪':s.owned?'已接管':'未接管')+' · 目标 '+(s.expectOn?'开':'关')+' · 尝试 '+(s.tries||0);
   const tpl=$("doorHzTpl");if(tpl)tpl.textContent=!s?'—':(s.tplSeen?'模板 '+(s.tplAgeMs||0)+' ms':'无模板')+' · 0x3F5 '+(s.rx3F5||0)+' 帧';
   const tx=$("doorHzTx");if(tx)tx.textContent=!s?'—':[s.txOk||0,s.txFail||0,s.retries||0,s.skips||0].join(' / ');
   const cnt=$("doorHzCnt");if(cnt)cnt.textContent=!s?'—':[(s.triggers||0),(s.userBlocks||0)].join(' / ');
   const holdState=$("doorHzHoldState");if(holdState){const label=!s?'—':s.holdForever?'持续闪烁':Number(s.holdSec||0)>0?String(s.holdSec)+' 秒后关闭':'关门后关闭';const remain=Math.ceil(Number(s?.holdRemainMs||0)/1000);holdState.textContent=label+(s?.owned?(remain>0?' · '+remain+' 秒剩余':' · 时间已到'):'');}
   const row=$("ffDoorHzState");if(row)row.textContent=!s?'等待固件响应':!ready?'当前车型不支持':s.enabled?'已开启 · 车门 0x'+doorHazardDoors.toString(16).toUpperCase()+(s.hazardOn?' · 双闪开启':''):'已关闭';
   const badge=$("expDoorHzState");if(badge)badge.textContent=!ready?'不可用':s.enabled?'开':'关';
-  const status=$("doorHazardStatus");if(status)status.textContent=!s?(doorHazardBusy?'保存中…':'控制器不可用'):!ready?'当前车型不支持':s.enabled?(s.doorFresh&&s.lightFresh?'驾驶员操作优先':'等待有效车门和灯光状态'):'已关闭';
+  const status=$("doorHazardStatus");if(status)status.textContent=!s?(doorHazardBusy?'保存中…':'控制器不可用'):!ready?'当前车型不支持':s.handoffRequired?'控制结果不确定，请通过原车确认双闪':s.configOk===false?'配置存储异常，自动控制已停止':s.enabled?(s.doorFresh&&s.lightFresh?'驾驶员操作优先':'等待有效车门和灯光状态'):'已关闭';
 }
 async function fetchDoorHazard(){
   if(doorHazardBusy)return;

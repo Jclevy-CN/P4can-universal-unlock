@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - fsd-lite
+      - fsd-lite-hardening
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,6 +18,8 @@ jobs:
         run: |
           set -euo pipefail
           python3 tests/test_automatic_shift_host.py
+          g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I. tests/test_config_transaction.cpp -o "$RUNNER_TEMP/config-test"
+          "$RUNNER_TEMP/config-test"
           g++ -std=c++17 -Wall -Wextra -Werror -Wno-unused-function -Wno-misleading-indentation -fsanitize=address,undefined -I. tests/test_lighting_runtime.cpp -o "$RUNNER_TEMP/lighting-test"
           "$RUNNER_TEMP/lighting-test"
           python3 tests/test_fsd_lite.py
@@ -70,14 +73,14 @@ jobs:
           name="$(basename "$sketch").ino"
           test -s "$RUNNER_TEMP/p4-firmware/$name.bin"
           test -s "$RUNNER_TEMP/p4-firmware/$name.merged.bin"
-          cp "$RUNNER_TEMP/p4-firmware/$name.bin" "$RUNNER_TEMP/p4-artifacts/P4-CAN-FSD-Lite.3-REV3-BENCH-OTA.bin"
-          cp "$RUNNER_TEMP/p4-firmware/$name.merged.bin" "$RUNNER_TEMP/p4-artifacts/P4-CAN-FSD-Lite.3-REV3-BENCH-FULLFLASH.merged.bin"
+          cp "$RUNNER_TEMP/p4-firmware/$name.bin" "$RUNNER_TEMP/p4-artifacts/P4-CAN-FSD-Lite.4-REV3-BENCH-OTA.bin"
+          cp "$RUNNER_TEMP/p4-firmware/$name.merged.bin" "$RUNNER_TEMP/p4-artifacts/P4-CAN-FSD-Lite.4-REV3-BENCH-FULLFLASH.merged.bin"
           cd "$RUNNER_TEMP/p4-artifacts"
           printf '%s\n' "Source: $SOURCE_SHA" "Build workflow commit: $GITHUB_SHA" "Arduino ESP32: 3.3.12" "Board: $FQBN" "Bench testing only; no live vehicle validation." > build-info.txt
           sha256sum ./*.bin > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: P4-CAN-FSD-Lite.3-REV3-BENCH
+          name: P4-CAN-FSD-Lite.4-REV3-BENCH
           path: ${{ runner.temp }}/p4-artifacts/
           if-no-files-found: error
           retention-days: 7

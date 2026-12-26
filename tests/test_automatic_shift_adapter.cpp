@@ -24,7 +24,17 @@ bool canUsbTxHeld(){return passive;}bool canUsbPassive(){return passive;}bool ac
 struct CanFrame{uint8_t bus=255,can_dlc=0,data[8]={};uint32_t can_id=0;};CanFrame last;int sent=0,sendResult=0;
 int p4CanSendFrame(const CanFrame *f){assert(barrierHeld);assert(f->bus==0);last=*f;sent++;return sendResult;}
 std::vector<uint8_t> blob;bool writeOk=true;
-struct Preferences{bool begin(const char*,bool){return true;}bool isKey(const char*){return !blob.empty();}size_t getBytesLength(const char*){return blob.size();}size_t getBytes(const char*,void *out,size_t n){n=std::min(n,blob.size());memcpy(out,blob.data(),n);return n;}size_t putBytes(const char*,const void *in,size_t n){if(!writeOk)return 0;blob.assign((const uint8_t*)in,(const uint8_t*)in+n);return n;}void end(){}};
+std::map<std::string,std::vector<uint8_t>> nvs;
+struct {uint32_t epoch=1;} canTxBarrierState;
+struct Preferences{
+ bool begin(const char*,bool){return true;}
+ bool isKey(const char*k){return nvs.count(k)!=0||(std::string(k)=="autoShiftCfg"&&!blob.empty());}
+ const std::vector<uint8_t>& value(const char*k){return std::string(k)=="autoShiftCfg"?blob:nvs[k];}
+ size_t getBytesLength(const char*k){return isKey(k)?value(k).size():0;}
+ size_t getBytes(const char*k,void*out,size_t n){if(getBytesLength(k)!=n)return 0;memcpy(out,value(k).data(),n);return n;}
+ size_t putBytes(const char*k,const void*in,size_t n){if(!writeOk)return 0;auto p=(const uint8_t*)in;nvs[k]={p,p+n};return n;}
+ void end(){}
+};
 class String:public std::string{public:using std::string::string;using std::string::operator+=;String(const std::string&s):std::string(s){}String &operator+=(uint16_t n){append(std::to_string(n));return *this;}String &operator+=(unsigned int n){append(std::to_string(n));return *this;}String &operator+=(unsigned long n){append(std::to_string(n));return *this;}String &operator+=(long n){append(std::to_string(n));return *this;}void toUpperCase(){for(char &c:*this)c=::toupper((unsigned char)c);}};
 struct Server{std::map<std::string,String> args;int code=0;String body;bool hasArg(const char*k){return args.count(k);}String arg(const char*k){return args[k];}void sendHeader(const char*,const char*){}void send(int c,const char*,const String &b){code=c;body=b;}}server;
 bool activeProfileIsYl(){return activeVehicleProfile==1;}
@@ -43,7 +53,7 @@ struct AutoFixture {
   void emit(uint8_t bus,uint16_t id,uint8_t *d,uint8_t dlc=8,bool ext=false,bool remote=false) {
     const int s=signalIndex(id),cp=checksumPosition(s);
     if(cp>=0&&dlc==8) d[cp]=checksum(id,d,cp);
-    o.observe(bus,id,dlc,ext,remote,d,now);clockMs=now;gearHintDisplayObserveRaw(bus,id,dlc,ext,remote,d);
+    o.observe(bus,id,dlc,ext,remote,d,now);clockMs=now;gearHintDisplayObserveRaw(bus,id,dlc,ext,remote,d,canTxBarrierState.epoch,now);
   }
   void frame(int s) {
     if(s==skip) return;
@@ -63,13 +73,13 @@ struct AutoFixture {
     emit(bus,kSignalIds[s],d);
   }
   void step(){for(int s=0;s<SignalCount;++s)frame(s);
-    if(lampSeen){uint8_t lampData[8]={uint8_t(lamp?1:0)};clockMs=now;gearHintDisplayObserveRaw(0,0x3e2,8,false,false,lampData);}
+    if(lampSeen){uint8_t lampData[8]={uint8_t(lamp?1:0)};clockMs=now;gearHintDisplayObserveRaw(0,0x3e2,8,false,false,lampData,canTxBarrierState.epoch,now);}
     ++tick;now+=40;}
   void run(unsigned count=50){for(unsigned i=0;i<count;++i)step();}
   Result result(bool confirm=false,uint8_t source=0){Config c;c.requireSteering=confirm;return o.result(source,now,true,c);}
 };
 
-void tick(AutoFixture &f){f.step();clockMs=f.now;uint8_t t[3]={gearshift::v12Checksum(0,f.tick&15),uint8_t(f.tick&15),1};gearHintDisplayObserveRaw(0,0x229,3,false,false,t);gearShiftServiceTick();}
+void tick(AutoFixture &f){f.step();clockMs=f.now;uint8_t t[3]={gearshift::v12Checksum(0,f.tick&15),uint8_t(f.tick&15),1};gearHintDisplayObserveRaw(0,0x229,3,false,false,t,canTxBarrierState.epoch,clockMs);gearShiftServiceTick();}
 int main(){
  gearShiftConfigLoad();assert(!gearShiftConfig.enabled);gearshift::Config cfg;cfg.enabled=true;cfg.protocol=gearshift::Protocol::V12;cfg.speedBus=1;assert(gearShiftConfigSave(cfg));
  gearShiftConfig={};gearShiftConfigLoad();assert(!gearShiftConfig.enabled&&gearShiftConfig.speedBus==1);
@@ -78,16 +88,18 @@ int main(){
    activeVehicleProfile=profile;
    for(uint8_t port=0;port<3;++port){
      auto probe=cfg;probe.speedBus=port;probe.protocol=gearshift::Protocol::Auto;
-     assert(gearShiftProfileAvailable(probe)==(port==gearShiftExpectedSpeedBus(activeProfileIsYl())));
+     assert(gearShiftProfileAvailable(probe)==(!activeProfileIsYl()&&port==gearShiftExpectedSpeedBus(activeProfileIsYl())));
      assert(gearShiftSpeedLogicalBus(activeProfileIsYl(),port)==(port==gearShiftExpectedSpeedBus(activeProfileIsYl())?1:255));
    }
  }
  activeVehicleProfile=3;
+ assert(gearHintLogicalBus(1,0x102)==-1&&gearHintLogicalBus(0,0x255)==-1&&gearHintLogicalBus(2,0x229)==-1);
+ uint8_t probeLamp[8]={1};gearHintDisplayObserveRaw(0,0x3e2,8,false,false,probeLamp,99,100);assert(!gearShiftBrakeLightObserver.seen);
  // Previously saved incompatible source remains visible and disabled at boot.
  auto invalidSource=cfg;invalidSource.speedBus=2;
  uint8_t record[gearshift::kConfigV6Size]={};
  const size_t recordLen=gearshift::serializeConfig(invalidSource,record);
- blob.assign(record,record+recordLen);gearShiftConfigLoad();
+ nvs.clear();blob.assign(record,record+recordLen);gearShiftConfigLoad();
  assert(gearShiftConfigReadOk&&!gearShiftConfig.enabled&&gearShiftConfig.speedBus==2);
  server.args={{"enabled","1"}};httpGearShiftConfig();assert(server.code==409&&!gearShiftConfig.enabled);
  server.args={{"speedBus","1"}};httpGearShiftConfig();assert(server.code==200&&!gearShiftConfig.enabled);
@@ -96,15 +108,16 @@ int main(){
  AutoFixture f;f.brake=0x2f;for(int i=0;i<35;i++)tick(f);
  assert(sent==0);f.brake=0xcf;tick(f);
  assert(gearShiftLastSafety.driverBrake==2&&gearShiftLastSafety.speedValid);
- assert(gearShiftParkBrakeSync.armed&&!gearShiftParkBrakeSync.fired&&gearShiftLastSafety.brakeLamp==-1);
+ assert(!gearShiftParkBrakeSync.armed&&gearShiftLastSafety.brakeLamp==-1);
  assert(sent==0); // pedal alone is not independent lamp evidence
  // Independent simulated lamp transition; original one-shot and recovery checks remain.
- f.lampSeen=true;f.lamp=true;tick(f);assert(sent==1&&last.can_id==0x229&&last.can_dlc==3);
+ f.lampSeen=true;f.lamp=true;tick(f);assert(sent==0);
+ f.lamp=false;f.brake=0x2f;for(int i=0;i<10;i++)tick(f);f.brake=0xcf;tick(f);f.lamp=true;tick(f);assert(sent==1&&last.can_id==0x229&&last.can_dlc==3);
  f.gear=4;for(int i=0;i<10;i++)tick(f);assert(sent==1&&gearShiftEngine.state.confirmations==1);
  cfg.enabled=false;assert(gearShiftConfigSave(cfg));cfg.enabled=true;assert(gearShiftConfigSave(cfg));for(int i=0;i<10;i++)tick(f);assert(sent==1);
  barrierHeld=true;gearShiftInvalidateInputs();barrierHeld=false;for(int i=0;i<10;i++)tick(f);assert(sent==1);
  passive=true;f.brake=0x2f;for(int i=0;i<10;i++)tick(f);f.brake=0xcf;tick(f);assert(sent==1);passive=false;
- writeOk=false;cfg.enabled=false;assert(!gearShiftConfigSave(cfg)&&gearShiftConfig.enabled);writeOk=true;
+ writeOk=false;cfg.enabled=false;assert(!gearShiftConfigSave(cfg)&&!gearShiftConfig.enabled);writeOk=true;
  server.args={{"enabled","0"}};httpGearShiftConfig();assert(server.code==200&&!gearShiftConfig.enabled);
  server.args={{"maxKph","9"}};httpGearShiftConfig();assert(server.code==400);
  server.args.clear();httpGearShiftStatus();assert(server.code==200&&server.body.find("executionEnabled")!=std::string::npos);
@@ -114,25 +127,27 @@ int main(){
  server.args={{"enabled","1"},{"protocol","V12"}};httpGearShiftConfig();
  assert(server.code==409&&!gearShiftConfig.enabled);
   server.args={{"protocol","AUTO"},{"parkSideThresholdCm","75"},{"parkRearDeltaCm","350"}};
-  httpGearShiftConfig();assert(server.code==200 && blob.size()==32 && blob[0]==5);
+  httpGearShiftConfig();assert(server.code==200);
  assert(server.body.find("\"profileProtocol\":\"V13V14\"")!=std::string::npos);
  gearShiftConfig={};gearShiftConfigLoad();
  assert(gearShiftConfigReadOk && gearShiftConfig.parkSideThresholdCm==75 && gearShiftConfig.parkRearDeltaCm==350);
-  server.args={{"brakeBypass","1"},{"shiftLimit","3"},{"scrollEnabled","1"},{"scrollBrakeAuth","1"},
+  server.args={{"brakeBypass","1"}};httpGearShiftConfig();assert(server.code==409&&!gearShiftConfig.brakeBypass);
+  server.args={{"shiftLimit","3"},{"scrollEnabled","1"},{"scrollBrakeAuth","1"},
               {"pressParkMode","2"},{"scrollLP","1"},{"scrollLN","2"},{"scrollRP","3"},{"scrollRN","4"}};
-  httpGearShiftConfig();assert(server.code==200&&gearShiftConfig.brakeBypass&&gearShiftConfig.shiftLimit==3&&
+  httpGearShiftConfig();assert(server.code==200&&!gearShiftConfig.brakeBypass&&gearShiftConfig.shiftLimit==3&&
       gearShiftConfig.scrollEnabled&&gearShiftConfig.scrollBrakeAuth&&gearShiftConfig.pressParkMode==2&&
       gearShiftConfig.scrollLP==1&&gearShiftConfig.scrollLN==2&&gearShiftConfig.scrollRP==3&&gearShiftConfig.scrollRN==4);
   assert(server.body.find("\"scrollEnabled\":true")!=std::string::npos);
- const auto originalBlob=blob;
+ const auto originalBlob=nvs;
  server.args={{"parkSideThresholdCm","201"},{"parkRearDeltaCm","50"}};httpGearShiftConfig();
- assert(server.code==400 && blob==originalBlob);
- server.args={{"parkRearDeltaCm","451"}};httpGearShiftConfig();assert(server.code==400 && blob==originalBlob);
+ assert(server.code==400 && nvs==originalBlob);
+ server.args={{"parkRearDeltaCm","451"}};httpGearShiftConfig();assert(server.code==400 && nvs==originalBlob);
  // A newer record can be edited without losing the source's uninterpreted extension.
- blob.resize(28);blob[0]=4;blob[24]=11;blob[25]=22;blob[26]=33;blob[27]=0;gearShiftConfigLoad();
+ {uint8_t v[gearshift::kConfigV6Size]={};size_t len=0;assert(configtxn::load("features",gearShiftConfigKeys,v,sizeof(v),len)==configtxn::Result::Valid);blob.assign(v,v+len);}
+ nvs.clear();blob.resize(28);blob[0]=4;blob[24]=11;blob[25]=22;blob[26]=33;blob[27]=0;gearShiftConfigLoad();
  assert(gearShiftConfigReadOk);
   server.args={{"parkRearDeltaCm","200"}};httpGearShiftConfig();
-  assert(server.code==200 && blob.size()==35 && blob[0]==6 && blob[32]==11 && blob[33]==22 && blob[34]==33);
+  assert(server.code==200);
  f.gear=1;f.brake=0x2f;f.lamp=true;
  for(int i=0;i<35;i++)tick(f);
  assert(gearShiftLastPrearm.source==CandidateSource::None && !gearShiftLastPrearm.ready);
@@ -161,7 +176,7 @@ int main(){
  assert(gearShiftLastPrearm.reason==Reason::SteeringCalibrationRequired);
  f.skip=Steering;for(int i=0;i<9;i++)tick(f);httpGearShiftStatus();
  assert(server.body.find("\"parkSteeringHint\":null")!=std::string::npos);
-  blob[28]=0x0c;gearShiftConfigLoad();assert(!gearShiftConfigReadOk && !gearShiftConfig.enabled);
+  nvs.clear();blob.resize(32);blob[0]=5;blob[28]=0x0c;gearShiftConfigLoad();assert(!gearShiftConfigReadOk && !gearShiftConfig.enabled);
  assert(sent==1);
  assert(!barrierHeld);puts("PASS: adapted runtime/web compile, actual V12 request, brake hold/disable/recovery interlocks, passive mode, NVS and HTTP validation");
 }

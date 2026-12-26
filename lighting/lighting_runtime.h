@@ -1,4 +1,5 @@
 #pragma once
+#include "../config_transaction.h"
 #include "lighting_reference_pure.h"
 #include "lighting_ambient_pure.h"
 #include "../auto_blinker_pure.h"
@@ -104,86 +105,98 @@ static bool lightingApSnapshot(uint32_t now) {
   // No reference harness exception: missing DAS data always closes the gate.
   return valid && ms!=0u && lightingApGateActivePure(ap,valid,state,ms,now);
 }
-static void lightingSettingsLoad(){
-  Preferences p;uint32_t raw=0;
-  if(p.begin("features",true)){raw=p.getUInt("lightingLite",p.getUInt("lighting",0)&~0x18u);p.end();}
-  if((raw&~0x11fu)==0u&&(raw&0x100u)&&((raw>>1)&3u)<=2u){lightingPermission=(raw&1u)!=0;lightingBrakeMode=(raw>>1)&3u;lightingHighStrobePermission=(raw&8u)!=0;lightingRearFogPermission=(raw&16u)!=0;}
-  // 时长：独立 key，缺省 6 s；越界回退到 6 s，不动作者位域。
-  uint32_t secs=0;
-  if(p.begin("features",true)){secs=p.getUInt("lightingSec",0);p.end();}
-  if(secs!=0u){
-    const uint8_t h=secs&0xffu,f=(secs>>8)&0xffu;
-    // 远光：0=手动停止（无限闪），2-15 秒；雾灯仅 2-15 秒。
-    lightingHighSec=((h==LIGHTING_SEC_MANUAL)||(h>=LIGHTING_SEC_MIN&&h<=LIGHTING_SEC_MAX))?h:6u;
-    lightingFogSec =(f>=LIGHTING_SEC_MIN&&f<=LIGHTING_SEC_MAX)?f:6u;
-  }
-  // 远光触发方式：独立 key，缺省 0（三连 + 时长）。
-  // 现为三档：0=三连 1=按住 2=二合一。手势对有杆 / 无杆车一致，
-  // 车型只决定输入源（拨杆 or 方向盘远光按钮）。
-  // 旧版是四档：2=左滚轮四连击（已移除）、3=二合一。升级时按下面的映射迁移，
-  // 否则老用户会读到「2」以为还是四连击，实际变成二合一。
-  uint32_t highTrig=0u;
-  if(p.begin("features",true)){highTrig=p.getUInt("highTrig",0u);p.end();}
-  if(highTrig==3u)highTrig=2u;        // 旧「二合一」3 -> 新 2
-  else if(highTrig>2u)highTrig=0u;    // 旧「四连击」2 已移除，落回三连
-  lightingHighTrigger=(highTrig<=LIGHTING_HIGH_TRIG_MAX)?(uint8_t)highTrig:LIGHTING_HIGH_TRIG_TRIPLE;
-  // 后雾灯触发方式：独立 key，缺省 1（左滚轮双击）。
-  uint32_t trig=1u;
-  if(p.begin("features",true)){trig=p.getUInt("fogTrig",1u);p.end();}
-  lightingFogTrigger=(trig<=1u)?(uint8_t)trig:1u;
-  // 远光爆闪频率（半周期 ms）：独立 key，缺省 70；越界回退默认。
-  uint32_t half=0u;
-  if(p.begin("features",true)){half=p.getUInt("highHalf",0u);p.end();}
-  lightingHighHalfMs=(half>=LIGHTING_HIGH_HALF_MIN_MS&&half<=LIGHTING_HIGH_HALF_MAX_MS)?half:LIGHTING_HIGH_HALF_DEFAULT_MS;
-  if(p.begin("features",true)){
-    const uint8_t share=p.getUChar("highShare",50u);
-    lightingHighShare=(share>=20u&&share<=80u)?share:50u;
-    p.end();
-  }
-  // 氛围闪：独立 key，缺省关 / 红色 / 单色呼吸。
-  // mode 的唯一真源是 ambAlt；ambBlink bit4 只在 ambAlt 尚未写入时兼容旧版。
-  bool altValid=false;
-  uint32_t amb=0u;
-  if(p.begin("features",true)){amb=p.getUInt("ambBlinkLite",0u);p.end();}
-  if((amb&~0x11fu)==0u&&(amb&0x100u)){
-    lightingAmbientEnabled=(amb&1u)!=0u;
-    const uint8_t preset=(amb>>1)&7u;
-    lightingAmbientPreset=lightingAmbientPresetValidPure(preset)?preset:5u;
-  }
-  // 呼吸三参数：独立 key ambTune，缺省 255 / 0 / 100，不动 ambBlink 位域。
-  uint32_t tune=0u;
-  if(p.begin("features",true)){tune=p.getUInt("ambTune",0u);p.end();}
-  if((tune&0x1000000u)!=0u){
-    const uint8_t hi=(uint8_t)(tune&0xffu),lo=(uint8_t)((tune>>8)&0xffu),rate=(uint8_t)((tune>>16)&0xffu);
-    if(hi>lo&&lo<=128u&&rate>=LIGHTING_AMBIENT_RATE_MIN&&rate<=LIGHTING_AMBIENT_RATE_MAX){
-      lightingAmbientHi=hi;lightingAmbientLo=lo;lightingAmbientRate=rate;
-    }
-  }
-  // 交替模式与颜色2：独立 key ambAlt，缺省 0/0（呼吸 / 车机当前色）。
-  uint32_t alt=0u;
-  if(p.begin("features",true)){alt=p.getUInt("ambAlt",0u);p.end();}
-  if((alt&0x100u)!=0u){
-    altValid=true;
-    lightingAmbientMode=(alt&1u)?1u:0u;
-    const uint8_t c2=(uint8_t)((alt>>1)&7u);
-    lightingAmbientColor2=c2<=LIGHTING_AMBIENT_PRESET_COUNT?c2:0u;
-  }
-  if(!altValid)lightingAmbientMode=(amb&0x10u)?1u:0u;
-  lightingState.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);
-}
-// 只写氛围闪开关/预设。模式(mode)的唯一真源是 ambAlt，绝不写进 ambBlink——
-// 以前两个 key 都写，ambAlt 覆盖 ambBlink，任一次写失败就会让模式回退，
-// 表现为「设了双色交替却没反应」。
-// 快捷指令用：临时换色，到期自动恢复原设置（不写 NVS，避免频繁擦写）
+// Canonical byte-only schema; older individual keys are read-only migration inputs.
+struct LightingConfig {
+  uint8_t version=1, permission=0, brakeMode=0, high=0, fog=0,
+      highSec=6, fogSec=6, highTrig=0, fogTrig=1, half=70, share=50,
+      ambient=0, preset=5, mode=0, hi=255, lo=0, rate=100, color2=0;
+};
+static_assert(sizeof(LightingConfig)==18,"lighting record format");
+static constexpr configtxn::Keys lightingConfigKeys{"ltCfgA","ltCfgB","ltCfgCommit"};
+static bool lightingConfigOk=true;
 static uint8_t lightingAmbTmpPrevPreset=5u;
 static bool lightingAmbTmpPrevEnabled=false;
 static uint8_t lightingAmbTmpActive=0u;
 static uint32_t lightingAmbTmpUntil=0u;
-
+static bool lightingConfigValid(const LightingConfig &c){
+  return c.version==1&&c.permission<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
+    (c.highSec==0||(c.highSec>=LIGHTING_SEC_MIN&&c.highSec<=LIGHTING_SEC_MAX))&&
+    c.fogSec>=LIGHTING_SEC_MIN&&c.fogSec<=LIGHTING_SEC_MAX&&c.highTrig<=LIGHTING_HIGH_TRIG_MAX&&
+    c.fogTrig<=1&&c.half>=LIGHTING_HIGH_HALF_MIN_MS&&c.half<=LIGHTING_HIGH_HALF_MAX_MS&&
+    c.share>=20&&c.share<=80&&c.ambient<=1&&lightingAmbientPresetValidPure(c.preset)&&
+    c.mode<=1&&c.lo<=128&&c.hi>c.lo&&c.rate>=LIGHTING_AMBIENT_RATE_MIN&&
+    c.rate<=LIGHTING_AMBIENT_RATE_MAX&&c.color2<=LIGHTING_AMBIENT_PRESET_COUNT;
+}
+static LightingConfig lightingConfigSnapshot(){
+  portENTER_CRITICAL(&lightingSettingsMux);
+  LightingConfig c;
+  c.permission=lightingPermission;c.brakeMode=lightingBrakeMode;c.high=lightingHighStrobePermission;
+  c.fog=lightingRearFogPermission;c.highSec=lightingHighSec;c.fogSec=lightingFogSec;
+  c.highTrig=lightingHighTrigger;c.fogTrig=lightingFogTrigger;c.half=lightingHighHalfMs;c.share=lightingHighShare;
+  c.ambient=lightingAmbTmpActive?lightingAmbTmpPrevEnabled:lightingAmbientEnabled;
+  c.preset=lightingAmbTmpActive?lightingAmbTmpPrevPreset:lightingAmbientPreset;
+  c.mode=lightingAmbientMode;c.hi=lightingAmbientHi;c.lo=lightingAmbientLo;c.rate=lightingAmbientRate;c.color2=lightingAmbientColor2;
+  portEXIT_CRITICAL(&lightingSettingsMux);return c;
+}
+// Caller owns settings lock (or is at startup).
+static void lightingConfigApplyLocked(const LightingConfig &c){
+  lightingPermission=c.permission;lightingBrakeMode=c.brakeMode;lightingHighStrobePermission=c.high;
+  lightingRearFogPermission=c.fog;lightingHighSec=c.highSec;lightingFogSec=c.fogSec;
+  lightingHighTrigger=c.highTrig;lightingFogTrigger=c.fogTrig;lightingHighHalfMs=c.half;lightingHighShare=c.share;
+  lightingAmbientEnabled=c.ambient;lightingAmbientPreset=c.preset;lightingAmbientMode=c.mode;
+  lightingAmbientHi=c.hi;lightingAmbientLo=c.lo;lightingAmbientRate=c.rate;lightingAmbientColor2=c.color2;
+  lightingAmbTmpActive=0;lightingAmbTmpUntil=0;
+  lightingState=LightingRuntime{};lightingState.strobe.manualStop=(c.highSec==0);
+}
+static void lightingSettingsLoad(){
+  LightingConfig c;size_t n=0;
+  const auto state=configtxn::load("features",lightingConfigKeys,reinterpret_cast<uint8_t*>(&c),sizeof(c),n);
+  lightingConfigOk=state==configtxn::Result::Valid&&n==sizeof(c)&&lightingConfigValid(c);
+  if(state==configtxn::Result::Missing){
+    c={};
+    ConfigReadPreferences p;
+    lightingConfigOk=p.begin("features",true);
+    if(lightingConfigOk){
+      uint32_t raw=p.getUInt("lightingLite",p.getUInt("lighting",0)&~0x18u);
+      if(raw && ((raw&~0x11fu)!=0u||!(raw&0x100u)||((raw>>1)&3u)>2))lightingConfigOk=false;
+      if(raw){c.permission=raw&1u;c.brakeMode=(raw>>1)&3u;c.high=(raw>>3)&1u;c.fog=(raw>>4)&1u;}
+      uint32_t sec=p.getUInt("lightingSec",0);if(sec){c.highSec=sec&255u;c.fogSec=(sec>>8)&255u;}
+      const uint32_t trigger=p.getUInt("highTrig",0);
+      // Legacy value 2 has two incompatible meanings across releases.
+      // Preserve unambiguous values only; ambiguous enabled high beam is disarmed.
+      if(trigger==2u){c.highTrig=0;c.high=0;}else if(trigger==3u)c.highTrig=2;else if(trigger<=1u)c.highTrig=trigger;else lightingConfigOk=false;
+      uint32_t fg=p.getUInt("fogTrig",1),half=p.getUInt("highHalf",70);
+      if(fg>1u||half>250u)lightingConfigOk=false;else{c.fogTrig=fg;c.half=half;}
+      c.share=p.getUChar("highShare",50);
+      uint32_t amb=p.getUInt("ambBlinkLite",0);
+      if(amb){if(!(amb&0x100u)||(amb&~0x11fu))lightingConfigOk=false;c.ambient=amb&1u;c.preset=(amb>>1)&7u;c.mode=(amb>>4)&1u;}
+      uint32_t tune=p.getUInt("ambTune",0);
+      if(tune){if(!(tune&0x1000000u))lightingConfigOk=false;c.hi=tune&255u;c.lo=(tune>>8)&255u;c.rate=(tune>>16)&255u;}
+      uint32_t alt=p.getUInt("ambAlt",0);
+      if(alt){if(!(alt&0x100u))lightingConfigOk=false;c.mode=alt&1u;c.color2=(alt>>1)&7u;}
+      lightingConfigOk=lightingConfigOk&&configReadHealthy(p)&&lightingConfigValid(c);
+    }
+  }
+  if(!lightingConfigOk)c={};
+  portENTER_CRITICAL(&lightingSettingsMux);
+  lightingConfigApplyLocked(c);portEXIT_CRITICAL(&lightingSettingsMux);
+}
+static bool lightingConfigSave(const LightingConfig &candidate){
+  if(!lightingConfigValid(candidate)||!canTxBarrierMutex||
+     xSemaphoreTake(canTxBarrierMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
+  const bool ok=configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&candidate),sizeof(candidate));
+  portENTER_CRITICAL(&lightingSettingsMux);
+  lightingConfigOk=ok;
+  lightingConfigApplyLocked(ok?candidate:LightingConfig{});
+  // Never resume the previous lighting action after any configuration commit.
+  portEXIT_CRITICAL(&lightingSettingsMux);
+  xSemaphoreGive(canTxBarrierMutex);return ok;
+}
 static bool lightingAmbientTemporary(uint8_t preset,uint16_t seconds){
   if(!lightingAmbientPresetValidPure(preset))return false;
   const uint32_t now=(uint32_t)millis();
   portENTER_CRITICAL(&lightingSettingsMux);
+  if(!lightingConfigOk){portEXIT_CRITICAL(&lightingSettingsMux);return false;}
   if(!lightingAmbTmpActive){
     lightingAmbTmpPrevPreset=lightingAmbientPreset;
     lightingAmbTmpPrevEnabled=lightingAmbientEnabled;
@@ -212,132 +225,15 @@ static void lightingAmbientTemporaryTick(uint32_t now){
   if(int32_t(now-lightingAmbTmpUntil)>=0)lightingAmbientTemporaryRestore();
 }
 
-static bool lightingAmbientSave(bool enabled,uint8_t preset,uint8_t mode){
-  (void)mode;
-  if(!lightingAmbientPresetValidPure(preset))return false;
-  if(!canTxBarrierMutex||xSemaphoreTake(canTxBarrierMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
-  Preferences p;bool saved=false;
-  const uint32_t value=0x100u|(enabled?1u:0u)|((uint32_t)preset<<1);
-  if(p.begin("features",false)){
-    saved=p.putUInt("ambBlinkLite",value)==sizeof(uint32_t)&&p.getUInt("ambBlinkLite",0u)==value;
-    p.end();
-  }
-  if(saved){
-    portENTER_CRITICAL(&lightingSettingsMux);
-    lightingAmbientEnabled=enabled;lightingAmbientPreset=preset;
-    if(!enabled){lightingState.ambPhase2.timing=false;lightingState.ambPhase3.timing=false;
-                 lightingState.ambCarPending=false;}
-    portEXIT_CRITICAL(&lightingSettingsMux);
-  }
-  xSemaphoreGive(canTxBarrierMutex);return saved;
-}
-// 只写呼吸三参数（最亮/熄灭亮度 + 频率百分比），独立 key ambTune。
-static bool lightingAmbientTuneSave(uint8_t hi,uint8_t lo,uint8_t rate){
-  if(lo>128u||rate<LIGHTING_AMBIENT_RATE_MIN||rate>LIGHTING_AMBIENT_RATE_MAX||hi<=lo)return false;
-  if(!canTxBarrierMutex||xSemaphoreTake(canTxBarrierMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
-  Preferences p;bool saved=false;
-  const uint32_t value=0x1000000u|(uint32_t)hi|((uint32_t)lo<<8)|((uint32_t)rate<<16);
-  if(p.begin("features",false)){
-    saved=p.putUInt("ambTune",value)==sizeof(uint32_t)&&p.getUInt("ambTune",0u)==value;
-    p.end();
-  }
-  if(saved){
-    portENTER_CRITICAL(&lightingSettingsMux);
-    lightingAmbientHi=hi;lightingAmbientLo=lo;lightingAmbientRate=rate;
-    portEXIT_CRITICAL(&lightingSettingsMux);
-  }
-  xSemaphoreGive(canTxBarrierMutex);return saved;
-}
-// 只写交替模式与颜色2（0=车机当前色 1-7=预设），独立 key ambAlt。
-static bool lightingAmbientAltSave(uint8_t mode,uint8_t color2){
-  if(mode>1u||color2>LIGHTING_AMBIENT_PRESET_COUNT)return false;
-  if(!canTxBarrierMutex||xSemaphoreTake(canTxBarrierMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
-  Preferences p;bool saved=false;
-  const uint32_t value=0x100u|(mode?1u:0u)|((uint32_t)color2<<1);
-  if(p.begin("features",false)){
-    saved=p.putUInt("ambAlt",value)==sizeof(uint32_t)&&p.getUInt("ambAlt",0u)==value;
-    p.end();
-  }
-  if(saved){
-    portENTER_CRITICAL(&lightingSettingsMux);
-    lightingAmbientMode=mode;lightingAmbientColor2=color2;
-    // 模式/颜色2 变化后强制下一帧带 announce=1，执行器才会锁存新颜色。
-    lightingState.ambLastValid=false;lightingState.ambPrevValid=false;
-    lightingState.ambCarPending=false;
-    portEXIT_CRITICAL(&lightingSettingsMux);
-  }
-  xSemaphoreGive(canTxBarrierMutex);return saved;
-}
-// 只写远光触发方式（0=三连 1=按住 2=二合一），不动作者位域与时长。
-// 三档对车型一致，不再按有杆 / 无杆改写档位。
-static bool lightingHighTriggerSave(uint8_t trig){
-  if(trig>LIGHTING_HIGH_TRIG_MAX)return false;
-  if(!canTxBarrierMutex||xSemaphoreTake(canTxBarrierMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
-  Preferences p;bool saved=false;
-  if(p.begin("features",false)){
-    saved=p.putUInt("highTrig",trig)==sizeof(uint32_t)&&p.getUInt("highTrig",0u)==trig;
-    p.end();
-  }
-  if(saved){portENTER_CRITICAL(&lightingSettingsMux);lightingStrobeStopHigh(lightingState.strobe);lightingHighTrigger=trig;lightingStrobeConfigure(lightingState.strobe,lightingHighStrobePermission,lightingRearFogPermission);portEXIT_CRITICAL(&lightingSettingsMux);}
-  xSemaphoreGive(canTxBarrierMutex);return saved;
-}
-// 只写后雾灯触发方式（0=旧手势，1=左滚轮双击），不动作者位域与时长。
-static bool lightingFogTriggerSave(uint8_t trig){
-  if(trig>1u)return false;
-  if(!canTxBarrierMutex||xSemaphoreTake(canTxBarrierMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
-  Preferences p;bool saved=false;
-  if(p.begin("features",false)){
-    saved=p.putUInt("fogTrig",trig)==sizeof(uint32_t)&&p.getUInt("fogTrig",1u)==trig;
-    p.end();
-  }
-  if(saved){portENTER_CRITICAL(&lightingSettingsMux);lightingFogTrigger=trig;lightingStrobeConfigure(lightingState.strobe,lightingHighStrobePermission,lightingRearFogPermission);portEXIT_CRITICAL(&lightingSettingsMux);}
-  xSemaphoreGive(canTxBarrierMutex);return saved;
-}
-// 只写远光爆闪频率（半周期 ms，40-250），不动作者位域与时长。
-// 频率是运行中直接读取的，改完下一次判定即生效，不需要重启爆闪。
-static bool lightingHighHalfSave(uint32_t half){
-  if(half<LIGHTING_HIGH_HALF_MIN_MS||half>LIGHTING_HIGH_HALF_MAX_MS)return false;
-  if(!canTxBarrierMutex||xSemaphoreTake(canTxBarrierMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
-  Preferences p;bool saved=false;
-  if(p.begin("features",false)){
-    saved=p.putUInt("highHalf",half)==sizeof(uint32_t)&&p.getUInt("highHalf",0u)==half;
-    p.end();
-  }
-  if(saved){portENTER_CRITICAL(&lightingSettingsMux);lightingHighHalfMs=half;portEXIT_CRITICAL(&lightingSettingsMux);}
-  xSemaphoreGive(canTxBarrierMutex);return saved;
-}
-static bool lightingHighShareSave(uint8_t share){
-  if(share<20u||share>80u)return false;
-  if(!canTxBarrierMutex||xSemaphoreTake(canTxBarrierMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
-  Preferences p;bool saved=false;
-  if(p.begin("features",false)){
-    saved=p.putUChar("highShare",share)==sizeof(uint8_t)&&p.getUChar("highShare",0u)==share;
-    p.end();
-  }
-  if(saved){portENTER_CRITICAL(&lightingSettingsMux);lightingHighShare=share;portEXIT_CRITICAL(&lightingSettingsMux);}
-  xSemaphoreGive(canTxBarrierMutex);return saved;
-}
-// 只写时长，不动作者的开关位域。成功返回 true。
-static bool lightingSecsSave(uint8_t highSec,uint8_t fogSec){
-  const bool highOk=(highSec==LIGHTING_SEC_MANUAL)||(highSec>=LIGHTING_SEC_MIN&&highSec<=LIGHTING_SEC_MAX);
-  if(!highOk||fogSec<LIGHTING_SEC_MIN||fogSec>LIGHTING_SEC_MAX)return false;
-  if(!canTxBarrierMutex||xSemaphoreTake(canTxBarrierMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
-  Preferences p;bool saved=false;
-  if(p.begin("features",false)){
-    const uint32_t v=(uint32_t)highSec|((uint32_t)fogSec<<8);
-    saved=p.putUInt("lightingSec",v)==sizeof(uint32_t)&&p.getUInt("lightingSec",0)==v;
-    p.end();
-  }
-  if(saved){portENTER_CRITICAL(&lightingSettingsMux);lightingHighSec=highSec;lightingFogSec=fogSec;lightingState.strobe.manualStop=(highSec==LIGHTING_SEC_MANUAL);portEXIT_CRITICAL(&lightingSettingsMux);}
-  xSemaphoreGive(canTxBarrierMutex);return saved;
-}
-static bool lightingSettingsSave(bool permission,uint8_t brakeMode,bool highStrobe=false,bool rearFog=false){
-  if(brakeMode>2u||!canTxBarrierMutex||xSemaphoreTake(canTxBarrierMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
-  Preferences p;bool saved=false;
-  if(p.begin("features",false)){const uint32_t value=0x100u|(permission?1u:0u)|(uint32_t(brakeMode)<<1)|(highStrobe?8u:0u)|(rearFog?16u:0u);saved=p.putUInt("lightingLite",value)==sizeof(uint32_t)&&p.getUInt("lightingLite",0)==value;p.end();}
-  if(saved){portENTER_CRITICAL(&lightingSettingsMux);if(permission!=lightingPermission||!permission){lightingState.run={};lightingState.train={};}if(brakeMode!=lightingBrakeMode)lightingDynHighResetPure(lightingState.dynamic);lightingStrobeConfigure(lightingState.strobe,highStrobe,rearFog);lightingHighStrobePermission=highStrobe;lightingRearFogPermission=rearFog;lightingPermission=permission;lightingBrakeMode=brakeMode;portEXIT_CRITICAL(&lightingSettingsMux);}
-  xSemaphoreGive(canTxBarrierMutex);return saved;
-}
+static bool lightingAmbientSave(bool enabled,uint8_t preset,uint8_t mode){auto c=lightingConfigSnapshot();c.ambient=enabled;c.preset=preset;c.mode=mode;return lightingConfigSave(c);}
+static bool lightingAmbientTuneSave(uint8_t hi,uint8_t lo,uint8_t rate){auto c=lightingConfigSnapshot();c.hi=hi;c.lo=lo;c.rate=rate;return lightingConfigSave(c);}
+static bool lightingAmbientAltSave(uint8_t mode,uint8_t color2){auto c=lightingConfigSnapshot();c.mode=mode;c.color2=color2;return lightingConfigSave(c);}
+static bool lightingHighTriggerSave(uint8_t trig){auto c=lightingConfigSnapshot();c.highTrig=trig;return lightingConfigSave(c);}
+static bool lightingFogTriggerSave(uint8_t trig){auto c=lightingConfigSnapshot();c.fogTrig=trig;return lightingConfigSave(c);}
+static bool lightingHighHalfSave(uint32_t half){if(half>255u)return false;auto c=lightingConfigSnapshot();c.half=half;return lightingConfigSave(c);}
+static bool lightingHighShareSave(uint8_t share){auto c=lightingConfigSnapshot();c.share=share;return lightingConfigSave(c);}
+static bool lightingSecsSave(uint8_t highSec,uint8_t fogSec){auto c=lightingConfigSnapshot();c.highSec=highSec;c.fogSec=fogSec;return lightingConfigSave(c);}
+static bool lightingSettingsSave(bool permission,uint8_t brakeMode,bool highStrobe=false,bool rearFog=false){auto c=lightingConfigSnapshot();c.permission=permission;c.brakeMode=brakeMode;c.high=highStrobe;c.fog=rearFog;return lightingConfigSave(c);}
 static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *data,uint32_t epoch,uint32_t ms){
   if(!data||dlc>8u||id>0x7ffu||epoch==0u)return;
   const bool ap=lightingApSnapshot(ms);
@@ -435,6 +331,7 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
 // 退出时只还一帧最近的车机原色，之后完全交还车机。
 static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &out,bool alert){
   const bool templateFresh=s.ambCarValid&&uint32_t(now-s.ambCarMs)<=LIGHTING_AMBIENT_TEMPLATE_MAX_AGE_MS;
+  if(!templateFresh){s.ambOverride=false;s.ambRestoreValid=false;s.ambCarPending=false;s.ambPhase2.timing=false;s.ambPhase3.timing=false;return false;}
   bool active=false;
   if(lightingAmbientEnabled&&(s.ambOverride||templateFresh)){
     active=lightingAmbientPhaseActivePure(s.ambPhase2,now)||lightingAmbientPhaseActivePure(s.ambPhase3,now);
@@ -569,9 +466,10 @@ static void lightingService(){
   portENTER_CRITICAL(&lightingSettingsMux);
   auto &s=lightingState;
   if(s.epoch!=epoch){s=LightingRuntime{};s.epoch=epoch;s.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);}
-  if(!transport){s.run={};s.train={};s.dynamic={};s.dynSent=false;s.strobe=LightingStrobeRuntime{};s.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);s.ambPhase2.timing=false;s.ambPhase3.timing=false;}
+  if(!transport||!lightingConfigOk){s=LightingRuntime{};s.epoch=epoch;s.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);}
   else {
     ambSend=lightingAmbientStepLocked(s,now,ambOut,ffAlert);
+    if (!s.stalk.valid || uint32_t(now-s.stalk.ms)>200u) { s.run={}; s.train={}; }
     lightingAp1RunStepPure(s.run,lightingPermission&&ap&&activeTurnSignalVariant==TURN_SIGNAL_STALK,false,true,now);
     const bool beam=lightingPermission&&ap&&s.run.running&&!lightingStrobeOwns249(s.strobe);
     LightingBrakeSignalPure a={},b={};

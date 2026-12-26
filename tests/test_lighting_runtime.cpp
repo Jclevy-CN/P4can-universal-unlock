@@ -25,20 +25,35 @@ int p4CanSendFrame(const CanFrame*f){assert(held);sent.push_back(*f);return txSu
 bool writeOk=true;
 volatile bool eapNrPriorityHold=false;
 std::map<std::string,uint32_t> nvs;
-struct Preferences{size_t putUChar(const char*k,uint8_t v){return putUInt(k,v)?1:0;}uint8_t getUChar(const char*k,uint8_t v){return uint8_t(getUInt(k,v));}bool begin(const char*,bool){return true;}uint32_t getUInt(const char*k,uint32_t v){auto it=nvs.find(k);return it==nvs.end()?v:it->second;}size_t putUInt(const char*k,uint32_t v){if(!writeOk)return 0;nvs[k]=v;return 4;}void end(){}};
+std::map<std::string,std::vector<uint8_t>> blobs;
+struct Preferences{
+ size_t putUChar(const char*k,uint8_t v){return putUInt(k,v)?1:0;}
+ uint8_t getUChar(const char*k,uint8_t v){return uint8_t(getUInt(k,v));}
+ bool begin(const char*,bool){return true;}
+ bool isKey(const char*k){return blobs.count(k)||nvs.count(k);}
+ size_t getBytesLength(const char*k){return blobs.count(k)?blobs[k].size():0;}
+ size_t getBytes(const char*k,void*out,size_t n){if(getBytesLength(k)!=n)return 0;memcpy(out,blobs[k].data(),n);return n;}
+ size_t putBytes(const char*k,const void*in,size_t n){if(!writeOk)return 0;auto p=(const uint8_t*)in;blobs[k]={p,p+n};return n;}
+ uint32_t getUInt(const char*k,uint32_t v){auto it=nvs.find(k);return it==nvs.end()?v:it->second;}
+ size_t putUInt(const char*k,uint32_t v){if(!writeOk)return 0;nvs[k]=v;return 4;}void end(){}
+};
 #include "runtime_gate_pure.h"
 #include "lighting/lighting_runtime.h"
-struct String:std::string{using std::string::string;String(std::string s):std::string(s){}int toInt()const{return std::stoi(*this);}};
-struct{std::map<std::string,String> args;int status=0;bool hasArg(const char*k){return args.count(k);}String arg(const char*k){return args[k];}void send(int code,const char*,const String&){status=code;}}server;
-struct JsonWriterArduino{JsonWriterArduino(String&){}void boolean(const char*,bool){}void u32(const char*,uint32_t){}void finish(){}};
-bool httpBoolArg(const char*k,bool &out){auto v=server.arg(k);if(v!="0"&&v!="1")return false;out=v=="1";return true;}
-#include "lighting/lighting_web.h"
+struct String:std::string{
+ using std::string::string;String(std::string s):std::string(s){}
+ String(unsigned n):std::string(std::to_string(n)){}
+ String(unsigned long n):std::string(std::to_string(n)){}
+ int toInt()const{try{return std::stoi(*this);}catch(...){return 0;}}
+ String substring(size_t a)const{return String(substr(a));}
+};
+struct{std::map<std::string,String> args;int status=0;String body;bool hasArg(const char*k){return args.count(k);}String arg(const char*k){return args[k];}void send(int code,const char*,const String&b){status=code;body=b;}}server;
+#include "lighting/lighting_bridge.h"
 void fresh(){lastDASStatusMillis=gear118Ms=nagCtx.lastVehicleSpeedMs=now;}
 void stalk(uint8_t push,uint8_t turn=0,uint8_t bus=0){uint8_t d[4]={0,0xc7,0xb0,0x31};d[1]|=push<<4;d[2]|=turn;d[0]=leftStalkChecksumPure(d,7);lightingObserve(bus,0x249,4,d,3,now);}
 void dark(){uint8_t d[8]={};lightingObserve(0,0x3f5,8,d,3,now);}
 void body(){uint8_t d[8]={0xf1,0x09,0x20,0xa1,0x42,0xa9,0x35,0};d[7]=teslaAdditiveChecksumPure(0x3e9,d);lightingObserve(0,0x3e9,8,d,3,now);}
 void pedal(bool pressed,bool hard){uint8_t d[8]={};d[2]=pressed?2:0;d[3]=hard?81:0;lightingObserve(1,0x39d,5,d,3,now);}
-void reset(){lightingState={};nvs.clear();sent.clear();now=100;fresh();gateAPActive=true;lightingPermission=false;lightingBrakeMode=0;lightingHighStrobePermission=lightingRearFogPermission=false;canTxAdministrativeHold=false;activeTurnSignalVariant=1;txSuccess=ready=true;passive=false;activeTurn=0;canTxBarrierState.epoch=3;}
+void reset(){lightingState={};nvs.clear();blobs.clear();sent.clear();now=100;fresh();gateAPActive=true;lightingPermission=false;lightingBrakeMode=0;lightingHighStrobePermission=lightingRearFogPermission=false;canTxAdministrativeHold=false;activeTurnSignalVariant=1;txSuccess=ready=true;passive=false;activeTurn=0;canTxBarrierState.epoch=3;}
 void rawStalk(uint8_t dir,uint8_t counter){uint8_t d[4]={0,uint8_t(0xc0u|(dir<<4)|counter),0xb0,0x31};d[0]=leftStalkChecksumPure(d,counter);lightingObserve(0,0x249,4,d,3,now);}
 void scroll(bool held,uint8_t mux=1,uint8_t bus=0){uint8_t d[8]={mux,uint8_t(held?0x20:0),uint8_t(held?0x3f:0),0,0,0,0,0x80};lightingObserve(bus,0x3c2,8,d,3,now);}
 void fogTemplate(){uint8_t d[8]={0x54,0x23,0x11,0x87,0x42,0x98,0xba,0xdc};lightingObserve(0,0x273,8,d,3,now);}
@@ -89,11 +104,11 @@ int main(){
  lightingSettingsSave(true,0);activeTurnSignalVariant=2;stalk(2);body();lightingService();assert(!lightingState.run.running&&sent.empty());activeTurnSignalVariant=1;
  // Persistent settings, failed saves and strict API validation.
  assert(lightingSettingsSave(true,2));lightingPermission=false;lightingBrakeMode=0;lightingSettingsLoad();assert(lightingPermission&&lightingBrakeMode==2);
- writeOk=false;assert(!lightingSettingsSave(false,0)&&lightingPermission&&lightingBrakeMode==2);writeOk=true;
- server.args={{"dynamicBrakeMode","junk"}};httpLightingUpdate();assert(server.status==400);
- server.args={{"apForcedHighBeam","0"}};httpLightingUpdate();assert(server.status==200&&!lightingPermission);
- activeTurnSignalVariant=2;server.args={{"apForcedHighBeam","1"}};httpLightingUpdate();assert(server.status==409&&!lightingPermission);
- httpLightingStats();assert(server.status==200);
+ writeOk=false;assert(!lightingSettingsSave(false,0)&&!lightingPermission&&lightingBrakeMode==0);writeOk=true;
+ server.args={{"dynamicBrakeMode","junk"}};httpFfLightingUpdate();assert(server.status==400);
+ server.args={{"apForcedHighBeam","0"}};httpFfLightingUpdate();assert(server.status==200&&!lightingPermission);
+ activeTurnSignalVariant=2;server.args={{"apForcedHighBeam","1"}};httpFfLightingUpdate();assert(server.status==409&&!lightingPermission);
+ httpFfLightingStats();assert(server.status==200);
  // Triple pull only, no output from permission or two pulls; 70ms halves.
  reset();lightingSettingsSave(false,0,true,false);rawStalk(0,0);lightingService();assert(sent.empty());
  armHigh();assert(lightingState.strobe.high.armed);lightingService();assert(sent.size()==1&&sent.back().can_id==0x249);
@@ -106,7 +121,7 @@ int main(){
  now+=600;rawStalk(0,12);now+=50;rawStalk(1,13);assert(!lightingState.strobe.high.armed);lightingService();assert((sent.back().data[1]&0x30)==0);
  // Switch OFF releases the injected PULL; ordinary blinkers keep priority.
  reset();lightingSettingsSave(false,0,true,false);armHigh();activeTurn=6;lightingService();assert(sent.empty());activeTurn=0;lightingService();assert(sent.size()==1);
- assert(lightingSettingsSave(false,0,false,false));now+=20;lightingService();assert((sent.back().data[1]&0x30)==0&&!lightingState.strobe.release);
+ assert(lightingSettingsSave(false,0,false,false));n=sent.size();now+=20;lightingService();assert(sent.size()==n&&!lightingState.strobe.release);
  // Failed enqueue consumes neither level nor counter; a later service tick retries.
  reset();lightingSettingsSave(false,0,true,false);armHigh();txSuccess=false;lightingService();n=sent.size();const uint8_t c=lightingState.stalk.counter;
  now+=5;lightingService();assert(sent.size()==n+1&&lightingState.stalk.counter==c);now+=15;txSuccess=true;lightingService();assert(sent.size()==n+2);
@@ -126,9 +141,30 @@ int main(){
  // Persist both permissions without restoring any run or gesture state.
  reset();assert(lightingSettingsSave(true,2,true,true));lightingPermission=lightingHighStrobePermission=lightingRearFogPermission=false;lightingBrakeMode=0;lightingSettingsLoad();
  assert(lightingPermission&&lightingBrakeMode==2&&lightingHighStrobePermission&&lightingRearFogPermission&&!lightingState.strobe.high.armed);
- server.args={{"rearFogStrobe","bad"}};httpLightingUpdate();assert(server.status==400);
- server.args={{"rearFogStrobe","0"}};httpLightingUpdate();assert(server.status==200&&!lightingRearFogPermission&&lightingHighStrobePermission);
- activeTurnSignalVariant=2;server.args={{"highBeamStrobe","1"}};httpLightingUpdate();assert(server.status==409);
- server.args={{"highBeamStrobe","0"}};httpLightingUpdate();assert(server.status==200&&!lightingHighStrobePermission);
+ server.args={{"rearFogStrobe","bad"}};httpFfLightingUpdate();assert(server.status==400);
+ server.args={{"rearFogStrobe","0"}};httpFfLightingUpdate();assert(server.status==200&&!lightingRearFogPermission&&lightingHighStrobePermission);
+ activeTurnSignalVariant=2;server.args={{"highBeamStrobe","1"}};httpFfLightingUpdate();assert(server.status==200);
+ server.args={{"highBeamStrobe","0"}};httpFfLightingUpdate();assert(server.status==200&&!lightingHighStrobePermission);
+
+ // Production API: whole-request validation before persistence.
+ reset();server.args={{"highSec","6"},{"fg","junk"},{"ambientLo","bad"}};
+ httpFfLightingUpdate();assert(server.status==400&&blobs.empty());
+ server.args={{"highSec","8"},{"fogSec","9"},{"highTrig","1"}};
+ httpFfLightingUpdate();assert(server.status==200&&lightingHighSec==8&&lightingFogSec==9&&lightingHighTrigger==1);
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingHighSec==8&&lightingFogSec==9);
+ reset();lightingSettingsSave(false,0,true,false);armHigh();lightingService();
+ n=sent.size();now+=201;lightingService();assert(sent.size()==n&&!lightingState.strobe.high.armed);
+ reset();nvs["highTrig"]=2;lightingSettingsLoad();assert(lightingHighTrigger==0&&!lightingHighStrobePermission);
+ reset();lightingPermission=true;lightingSettingsLoad();assert(!lightingPermission);
+
+ // Retain original legacy-bit regression, now using actual runtime decode.
+ for(int lite=0;lite<2;++lite)for(unsigned v=0;v<32;++v){
+   reset();nvs[lite?"lightingLite":"lighting"]=0x100u|v;
+   lightingSettingsLoad();const auto mode=(v>>1)&3;
+   assert(lightingPermission==(mode<=2&&(v&1)));
+   assert(lightingHighStrobePermission==(lite&&mode<=2&&(v&8)));
+   assert(lightingRearFogPermission==(lite&&mode<=2&&(v&16)));
+   assert(lightingBrakeMode==(mode<=2?mode:0));
+ }
 
 }

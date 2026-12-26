@@ -80,3 +80,10 @@ Upstream reports testing primarily on a 2021 radar-equipped Model Y (V12).
 This port has not been compiled as full firmware, flashed or tested on a vehicle.
 Model 3 and Juniper execution remain unverified; host results do not prove ECU
 acceptance or correct vehicle movement.
+
+### Lite.4 safety restrictions
+YL active SmartShift is unavailable until the complete physical signal map is
+independently verified. Legacy brake-bypass configuration is not supported for
+active requests. All active requests require valid physical brake evidence;
+an uncertain request is never replayed. Existing diagnostic fields are retained
+for compatibility, not permission to bypass the gate.

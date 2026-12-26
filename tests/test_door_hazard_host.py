@@ -75,7 +75,7 @@ void closed(){
 }
 int main(){
  doorHazardConfigLoad();assert(!doorHzCfg.enabled);
- nvs["cfg_v1"]={1,15};doorHazardConfigLoad();assert(!doorHzCfg.enabled&&doorHzCfg.doors==15);assert(nvs["cfg_v2"]==std::vector<uint8_t>({0,15,0,0}));
+ nvs["cfg_v1"]={1,15};doorHazardConfigLoad();assert(!doorHzCfg.enabled&&doorHzCfg.doors==15);assert(!nvs.count("cfg_v2"));
  nvs["cfg_v2"]={1,15,0,0};doorHazardConfigLoad();assert(doorHzCfg.enabled);
  nvs["cfg_v2"]={1,0,0,0};doorHazardConfigLoad();assert(!doorHzCfg.enabled);
  nvs["cfg_v2"]={1,15,0,0};readOk=false;doorHazardConfigLoad();assert(!doorHzCfg.enabled);readOk=true;
@@ -95,7 +95,11 @@ int main(){
  closed();clk+=1001;doorHazardTick(clk);assert(!doorHzRt.baselineClosed);
  // Recovery, a missed RX and manual inputs invalidate any pending control.
  closed();doorHzRt.autoOwned=doorHzRt.wantToggle=true;park=true;doorHazardTick(clk);
- assert(!doorHzRt.autoOwned&&!doorHzRt.wantToggle&&sends==0);park=false;
+ assert(!doorHzRt.autoOwned&&!doorHzRt.wantToggle&&doorHzRt.handoffRequired&&sends==0);park=false;
+ observe(doorhazard::ID_LIGHTING,0x10);doorHazardTick(clk);
+ assert(doorHzRt.handoffRequired&&sends==0);
+ httpDoorHazardStats();assert(server.body.find("\"handoffRequired\":true")!=std::string::npos);
+ observe(doorhazard::ID_LIGHTING,0);assert(!doorHzRt.handoffRequired);
  closed();locked=true;observe(doorhazard::ID_DOOR_L,0x21);locked=false;
  doorHazardTick(clk);assert(!doorHzRt.baselineClosed&&sends==0);
  closed();doorHzRt.autoOwned=doorHzRt.waitingFeedback=true;observe(doorhazard::ID_SWITCH_L,8);

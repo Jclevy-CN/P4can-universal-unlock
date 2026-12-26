@@ -378,13 +378,23 @@ static uint8_t lightingStrobePrepare(LightingStrobeRuntime &s,LightingTemplate &
   if(s.btnHeld&&s.highHeld&&s.high.armed&&uint32_t(now-s.btnRiseMs)>=LIGHTING_BTN_HOLD_YIELD_MS){
     lightingStrobeStopHigh(s);
   }
-  // 档位与手动档都不再因 stalk 帧 200 ms 过期提前停：拨杆回中后车不再发 0x249，
-  // 自发帧又被 echo 过滤，若仍按 200 ms 新鲜度判定就会 2 秒停。
-  // 停止统一交给：三连自动档=durationGuard 到点；三连手动档=真实拨杆手势；按住档=松手。
+  // Stale input must not continue a previously armed lighting action.
+  // Reuse the existing 200ms stalk-template limit; no synthetic release on
+  // a missing template. A fresh, deliberate input is needed after expiry.
   const bool owns=lightingStrobeOwns249(s);
   const bool usesStalk=lightingHighUsesStalk(s);
   const bool usesButton=lightingHighUsesButton(s);
-  const bool stalkFresh=stalk.valid;
+  const bool stalkFresh=stalk.valid && uint32_t(now-stalk.ms)<=200u;
+  if (owns && ((usesStalk && !stalkFresh) ||
+      (usesButton && (!s.vcleft.valid || uint32_t(now-s.vcleft.ms)>2000u)))) {
+    const bool manual=s.manualStop;
+    s = LightingStrobeRuntime{};s.manualStop=manual;
+    stalk.valid=false;
+    return 0u;
+  }
+  if ((s.fogEdges || s.fogRelease) && (!s.fog.valid || uint32_t(now-s.fog.ms)>1500u)) {
+    s.fogEdges=0; s.fogRelease=false; s.fogOn=false; s.fogKnown=false;
+  }
   // 电平相位每 tick 都推进（只要 armed），不依赖这一拍能不能发送：
   // 转向灯忙 / 模板帧缺失 / 锁被抢时，节拍照常走，恢复后不会出现补拍式跳变。
   const bool levelNow=s.high.armed?lightingStrobeHighLevel(s.high,now):false;
