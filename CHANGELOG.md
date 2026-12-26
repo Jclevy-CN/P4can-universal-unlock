@@ -426,3 +426,9 @@ Build-only correction: accept only Arduino's exact leading #line 1 directive for
 - Bound SmartShift scrolling to the viewport between fixed header and navigation.
 - Correct obsolete startup configuration text; no vehicle-control logic changes.
 - Add Chromium geometry regression across narrow, regular and wide viewports.
+
+## v3.39.0-fsd-lite.4.3 (bench candidate)
+- Preserve the existing AP, two-column metric, three-column CAN and navigation layout; display speed, gear, physical brake, stock torque, steering angle and uptime.
+- Project validated read-only vehicle observations; unsupported or stale values remain unknown. Do not change control decisions or send CAN for the dashboard.
+- Derive per-bus RX rate from device sample times and counters; preserve controller and cumulative RX/TX-admission/error details.
+- Add host freshness and mobile HOME layout regressions.

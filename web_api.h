@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include "text_format_arduino.h"
 #include "dashboard_language.h"
+#include "home_vehicle_status_pure.h"
 #include "driver/temperature_sensor.h"
 #include <math.h>
 
@@ -5683,6 +5684,58 @@ static void httpBlinkATxMode() {
 // they never change CAN state, injection decisions, BLE behavior, or recovery state.
 // HOME uses one request at the selected 250/500/1000 ms rate and conditionally
 // includes slow/on-demand groups so HTTP requests never overlap just to refresh UI.
+// HOME-only telemetry. Reuse the validated chassis observer without querying
+// or changing SmartShift's execution state. Unsupported routes remain unknown.
+static bool homeBusReadyForStatus(uint8_t bus, uint32_t now) {
+  const uint32_t last=__atomic_load_n(&p4CanLastRxMs[bus],__ATOMIC_RELAXED);
+  return !canSubsystemBusy && !vehicleProfileSetupMode && !vehicleProfileNvsError &&
+      p4CanOnline[bus] && p4CanState[bus]==TWAI_STATE_RUNNING &&
+      last && uint32_t(now-last)<=CAN_TRAFFIC_UI_FRESH_MS;
+}
+static void homeVehicleWriteStatus(JsonWriterArduino &jw) {
+  const uint32_t epoch=canTxEpochSnapshot();
+  gearhintv12live::Inputs in;
+  NagContext nag;
+  uint32_t observedNow;
+  portENTER_CRITICAL(&gearHintDisplayMux);
+  in=gearHintV12LiveObserver.inputs(1,millis(),false);
+  portEXIT_CRITICAL(&gearHintDisplayMux);
+  portENTER_CRITICAL(&nagCtxMux); nag=nagCtx; portEXIT_CRITICAL(&nagCtxMux);
+  observedNow=millis();
+  const bool chassisReady=gearShiftProfileSupported() && homeBusReadyForStatus(P4_CHASSIS,observedNow);
+  HomeVehicleStatusPure v=homeVehicleFromInputsPure(in,observedNow,chassisReady);
+  const bool partyReady=homeBusReadyForStatus(P4_PARTY,observedNow);
+  // A proven Party speed source is also available on YL. Never infer its
+  // brake or steering layout from standard-car identifiers.
+  if(!v.speedValid && activeProfileNagTorqueSupported() && partyReady &&
+      nag.vehicleSpeedValid && nag.lastVehicleSpeedMs &&
+      uint32_t(observedNow-nag.lastVehicleSpeedMs)<=NAG_SPEED_FRESH_MS) {
+    v.speedValid=true; const int32_t rawSpeed=nagPartySpeedKphX100Pure(nag.vehicleSpeedRaw); v.speedCentiKph=rawSpeed<0?-rawSpeed:rawSpeed;
+  }
+  if(!v.gearValid && activeProfileIsYl() && partyReady) {
+    uint8_t raw=TESLA_GEAR_INVALID;
+    portENTER_CRITICAL(&stateMux);
+    v.gearValid=r79FreshGearRawLocked(millis(),raw);
+    portEXIT_CRITICAL(&stateMux);
+    v.gear=raw;
+  }
+  uint8_t method; uint16_t target;
+  portENTER_CRITICAL(&nagCfgMux);method=nagCfg.method;target=nagCfg.targetId;portEXIT_CRITICAL(&nagCfgMux);
+  bool torqueValid=partyReady && activeProfileNagTorqueSupported() &&
+      method==NAG_METHOD_TORQUE_PURE && target==0x370 && nag.homeTorqueObservedMs &&
+      uint32_t(observedNow-nag.homeTorqueObservedMs)<=NAG_SPEED_FRESH_MS;
+  // Never publish a mixed snapshot across a recovery/profile epoch.
+  if(!epoch || canTxEpochSnapshot()!=epoch || canSubsystemBusy) {v={};torqueValid=false;}
+  jw.beginObject("vehicle");
+  if(v.gearValid) jw.string("gear",r79GearName(uint8_t(v.gear))); else jw.raw("gear","null");
+  if(v.brakeValid) jw.boolean("brakePressed",v.brake==2); else jw.raw("brakePressed","null");
+  if(v.speedValid) jw.fixed("speedKph",v.speedCentiKph,2); else jw.raw("speedKph","null");
+  if(v.steeringValid) jw.fixed("steeringDeg",v.steeringDeciDeg,1); else jw.raw("steeringDeg","null");
+  if(torqueValid) jw.fixed("torqueNm",nag.homeTorqueCenti,2); else jw.raw("torqueNm","null");
+  jw.endObject();
+}
+
+
 static String homeFastSnapshotToJson() {
   const uint32_t now = (uint32_t)millis();
 
@@ -5754,6 +5807,7 @@ static String homeFastSnapshotToJson() {
   JsonWriterArduino jw(j);
   // Monotonic time since device boot, independent of vehicle CAN traffic.
   jw.u32("uptimeS", (uint32_t)(esp_timer_get_time() / 1000000LL));
+  homeVehicleWriteStatus(jw);
   jw.beginObject("nag");
   jw.fixed("torque", (int32_t)nagRealTorqueCenti, 2u);
   jw.u32("handsOnState", nagHomeCtx.handsOnState);
@@ -5782,6 +5836,7 @@ static String homeFastSnapshotToJson() {
   jw.string("canStateName", twaiHomeOk ? twaiStateName(twaiHome.state) : "UNAVAILABLE");
   jw.endObject();
   jw.beginObject("cantraffic");
+  jw.u32("sampleMs", (uint32_t)(esp_timer_get_time() / 1000LL));
   p4CanWriteStatus(jw);
   jw.boolean("nativeATrafficSeen", traffic.nativeASeen);
   jw.boolean("nativeATrafficOnline", traffic.nativeAOnline);

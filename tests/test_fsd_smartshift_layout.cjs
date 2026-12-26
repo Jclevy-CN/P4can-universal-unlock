@@ -16,6 +16,15 @@ assert(extras.startsWith('function ensureSmartShiftExtras()')&&extras.endsWith('
    await page.route('**/*',route=>route.abort());
    await page.setContent(markup,{waitUntil:'domcontentloaded'});
    await page.addScriptTag({content:'const $=id=>document.getElementById(id);'+extras+';ensureSmartShiftExtras();'});
+   const homeLayout=await page.evaluate(()=>{
+    const grid=document.getElementById('homeMetrics'),cells=[...grid.querySelectorAll('.metric')];
+    const rect=e=>e.getBoundingClientRect();
+    for(let n=1;n<=3;n++){document.getElementById('can'+n+'Badge').textContent='12345 帧/s';document.getElementById('can'+n+'Traffic').textContent='通信正常';}
+    document.getElementById('homeUptime').textContent='50天 00:00:01';
+    return {count:cells.length,columns:getComputedStyle(grid).gridTemplateColumns.split(' ').length,within:cells.every(e=>rect(e).left>=rect(grid).left-0.5&&rect(e).right<=rect(grid).right+0.5&&e.scrollWidth<=e.clientWidth+1),can:[...document.querySelectorAll('#homeCanCard .homeBus')].every(e=>e.scrollWidth<=e.clientWidth+1)};
+   });
+   assert.deepEqual(homeLayout,{count:6,columns:2,within:true,can:true},width+'px HOME metrics/CAN columns');
+
    await page.evaluate(()=>{
     document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.dataset.page==='settings'));
     document.getElementById('panelSmartShift').classList.add('show');

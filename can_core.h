@@ -941,6 +941,8 @@ struct NagContext {
   int16_t  steeringAngleDeciDeg;
   unsigned long lastApStateMs;
   unsigned long lastSteeringMs;
+  int16_t homeTorqueCenti;
+  uint32_t homeTorqueObservedMs;
   unsigned long state2EnterMs;
   unsigned long state3EnterMs;
   uint16_t walkSeed;
@@ -1972,6 +1974,14 @@ static void nagProcessNativeAFrame(const struct CanFrame& rxf) {
   }
 
   const uint32_t nowMs = (uint32_t)millis();
+  // Read-only stock torque telemetry; never refresh from known self-echoes
+  // or a custom target which might carry a different signal.
+  if (!isOurs && id == 0x370 && dlc == 8) {
+    portENTER_CRITICAL(&nagCtxMux);
+    nagCtx.homeTorqueCenti = (int16_t)tRaw - 2050;
+    nagCtx.homeTorqueObservedMs = nowMs;
+    portEXIT_CRITICAL(&nagCtxMux);
+  }
   bool bootDelayPassed = (nowMs - canInitTime) >= NAG_INJECTION_DELAY_MS;
   bool canSeen = p4CanRxCount[P4_PARTY] > 1000;  // Warm up on actual Party traffic.
   bool apValid, apActiveForNag;

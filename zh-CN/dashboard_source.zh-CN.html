@@ -153,12 +153,12 @@ body.p4-2027 .apStateDot{width:8px;height:8px;border-radius:50%;background:var(-
 body.p4-2027 .mode,body.p4-2027 .page[data-page="home"] .mode{margin:13px 0 11px;font-size:clamp(54px,18vw,72px);line-height:.9;font-weight:300;letter-spacing:-.06em;white-space:nowrap;color:var(--accent)!important;transition:color .6s}
 body.p4-2027 .modeSub{overflow:hidden;color:var(--field-ink);font-size:15px;line-height:1.4;white-space:nowrap;text-overflow:ellipsis;opacity:.85}
 body.p4-2027 .metrics,body.p4-2027 #homeMetrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:12px;margin-top:29px;padding:0;background:transparent;border:0;border-radius:0;overflow:visible;box-shadow:none}
-body.p4-2027 #homeMetrics{grid-template-columns:repeat(4,minmax(0,1fr))!important}
+body.p4-2027 #homeMetrics{grid-template-columns:repeat(2,minmax(0,1fr))!important}
 @media(max-width:600px){body.p4-2027 #homeMetrics{grid-template-columns:repeat(2,minmax(0,1fr))!important}}
 body.p4-2027 .metric,body.p4-2027 #homeMetrics .metric{min-width:0;padding:12px 2px 0;background:transparent;border-top:1px solid currentColor;text-align:center}
 body.p4-2027 .metric .k{margin-top:5px;font-size:11px;font-weight:400;line-height:1.2;color:var(--field-ink);opacity:.72;text-transform:none}
 body.p4-2027 .metric .v,body.p4-2027 #homeMetrics .metric .v{margin-top:0;font-size:24px;font-weight:500;letter-spacing:-.03em;font-variant-numeric:tabular-nums;color:var(--field-ink)!important}
-body.p4-2027 #homeBlinkMetric .v.blinkStateMedium{font-size:16px!important;letter-spacing:-.03em!important}
+body.p4-2027 #homeMetrics .metric .v{overflow-wrap:anywhere}
 body.p4-2027 #homeMetrics #homeUptime{font-size:clamp(16px,5vw,22px);overflow-wrap:anywhere}
 body.p4-2027 .quickStrip{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr))!important;gap:8px;margin:0;padding:0;background:transparent;border:0;border-radius:0;overflow:visible}
 body.p4-2027 .quickMini{min-width:0;height:112px;padding:15px 8px 12px;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;text-align:center;background:var(--card);border:0!important;border-radius:24px;color:var(--field-ink);transition:background .35s,color .35s}
@@ -468,7 +468,7 @@ body.p4-2027 .homeCanColumns .homeBus{padding:14px 8px;min-width:0;text-align:ce
 .homeCanColumns .homeBus+.homeBus{border-left:1px solid var(--line)}
 body.p4-2027 .homeCanColumns .homeBusName{font-size:12px}
 body.p4-2027 .homeCanColumns .homeBusVal{font-size:clamp(13px,4vw,20px);margin-top:8px;white-space:nowrap}
-body.p4-2027 .homeCanColumns .badge{display:block;width:100%;max-width:none;font-size:10px;line-height:1.2;margin:8px 0 0;text-align:center;white-space:nowrap}
+body.p4-2027 .homeCanColumns .badge{display:block;width:100%;max-width:none;font-size:clamp(10px,3.3vw,14px);line-height:1.2;margin:8px 0 0;text-align:center;white-space:normal}
 body.p4-2027 .homeCanColumns .badge:after{display:none}
 #homeCanDetails{border-top:1px solid var(--line)}
 #homeCanDetails summary{padding:10px 15px;color:var(--muted)}
@@ -696,14 +696,15 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <header class="globaltop"><div class="logo">P4-CAN</div><span id="headerChipTemp" title="ESP32-P4" style="margin-inline-start:auto;margin-inline-end:10px;font-variant-numeric:tabular-nums;white-space:nowrap">— °C</span><div class="live" data-conn="">正在连接…</div></header>
 <main class="page active" data-page="home">
 <section class="hero"><div class="modeRow"><span class="apStateDot"></span><span id="apModeLabel">自动辅助驾驶未开启</span></div><div class="mode" id="apMode">Standby</div><div class="modeSub" id="apModeSub">等待自动辅助驾驶启动。</div><div class="metrics" id="homeMetrics">
-<div class="metric"><div class="v" id="torque">—</div><div class="k" id="homeNagSignalLabel">原厂扭矩（Nm）</div></div>
-<div class="metric"><div class="v" id="homeS3xy">0 / 0</div><div class="k">蓝牙按键</div></div>
-<div class="metric" id="homeBlinkMetric"><div class="v" id="blinkerState">—</div><div class="k">转向灯</div></div>
+<div class="metric"><div class="v" id="homeSpeed">—</div><div class="k">实时车速（km/h）</div></div>
+<div class="metric"><div class="v" id="homeGear">—</div><div class="k">当前挡位</div></div>
+<div class="metric"><div class="v" id="homeBrake">—</div><div class="k">刹车踏板</div></div>
+<div class="metric"><div class="v" id="torque">—</div><div class="k">原厂扭矩（Nm）</div></div>
+<div class="metric"><div class="v" id="homeSteering">—</div><div class="k">方向盘角度</div></div>
 <div class="metric"><div class="v" id="homeUptime">—</div><div class="k">设备运行时间</div></div>
-<div class="metric visuallyHidden" id="homeNagMetric"><div class="v" id="nagState">—</div><div class="k">NAG</div></div>
 </div></section>
 <div class="homeInjectionGrid">
-<section class="card homeCanCard" id="homeCanCard"><div class="homeCanColumns"><div class="homeBus"><div class="homeBusName" data-role="BODY" id="homeCan1Name">CAN 1<span class="homeBusRole">车身</span></div><div class="badge" id="can1Badge">—</div><div class="homeBusVal" id="can1Traffic">状态未知</div></div><div class="homeBus"><div class="homeBusName" data-role="CHASSIS" id="homeCan2Name">CAN 2<span class="homeBusRole">底盘</span></div><div class="badge" id="can2Badge">—</div><div class="homeBusVal" id="can2Traffic">状态未知</div></div><div class="homeBus"><div class="homeBusName" data-role="PARTY" id="homeCan3Name">CAN 3<span class="homeBusRole">PARTY</span></div><div class="badge" id="can3Badge">—</div><div class="homeBusVal" id="can3Traffic">状态未知</div></div></div><details id="homeCanDetails"><summary>详情<span class="chev">›</span></summary><div class="body"><div class="r"><span class="rk2">CAN 1 · <span data-can-role="1">车身</span></span><span id="can1Age">尚无报文</span></div><div class="r"><span class="rk2">CAN 2 · <span data-can-role="2">底盘</span></span><span id="can2Age">尚无报文</span></div><div class="r"><span class="rk2">CAN 3 · <span data-can-role="3">PARTY</span></span><span id="can3Age">尚无报文</span></div></div><div class="softNote">“已连接”表示仪表盘连接正常；“运行中”表示 CAN 控制器已启动；“实时”表示近期收到过报文。TX OK 仅统计驱动队列接受的报文，不代表报文已在线路上传输完成或已被 ECU 接受。</div></details></section>
+<section class="card homeCanCard" id="homeCanCard"><div class="homeCanColumns"><div class="homeBus"><div class="homeBusName" data-role="BODY" id="homeCan1Name">CAN 1<span class="homeBusRole">车身</span></div><div class="badge" id="can1Badge">—</div><div class="homeBusVal" id="can1Traffic">状态未知</div></div><div class="homeBus"><div class="homeBusName" data-role="CHASSIS" id="homeCan2Name">CAN 2<span class="homeBusRole">底盘</span></div><div class="badge" id="can2Badge">—</div><div class="homeBusVal" id="can2Traffic">状态未知</div></div><div class="homeBus"><div class="homeBusName" data-role="PARTY" id="homeCan3Name">CAN 3<span class="homeBusRole">PARTY</span></div><div class="badge" id="can3Badge">—</div><div class="homeBusVal" id="can3Traffic">状态未知</div></div></div><details id="homeCanDetails"><summary>详情<span class="chev">›</span></summary><div class="body"><div class="r"><span class="rk2">CAN 1 · <span data-can-role="1">车身</span></span><span id="can1Age">报文状态未知</span></div><div class="r"><span>CAN 1 · 累计统计</span><span id="can1Counts">—</span></div><div class="r"><span class="rk2">CAN 2 · <span data-can-role="2">底盘</span></span><span id="can2Age">报文状态未知</span></div><div class="r"><span>CAN 2 · 累计统计</span><span id="can2Counts">—</span></div><div class="r"><span class="rk2">CAN 3 · <span data-can-role="3">PARTY</span></span><span id="can3Age">报文状态未知</span></div><div class="r"><span>CAN 3 · 累计统计</span><span id="can3Counts">—</span></div></div><div class="softNote">“已连接”表示仪表盘连接正常；“运行中”表示 CAN 控制器已启动；接收速率根据相邻设备采样计算，首次采样、通信异常或计数重置显示 —。TX 接纳仅统计驱动队列接受的报文，不代表报文已在线路上传输完成或已被 ECU 接受。</div></details></section>
 </div>
 </main>
 <main class="page" data-page="devices">
@@ -1098,7 +1099,6 @@ function tuHidePanel(p,dir){if(!p.classList.contains('show'))return;if(p.id==='p
 function tuHideAllPanels(dir){document.querySelectorAll('.panel.show').forEach(p=>tuHidePanel(p,dir))}
 function showPage(name){if(name==='devices'&&!s3xyEnabled)name='settings';currentPage=name;if(name==='settings')settingsLiteValid=false;tuHideAllPanels('back');window.scrollTo({top:0,left:0,behavior:'auto'});document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===name));document.querySelectorAll('.navbtn').forEach(b=>b.classList.toggle('active',b.dataset.page===name));window.scrollTo(0,0);setTimeout(()=>{if(typeof forcePoll==='function')forcePoll()},0)}
 document.querySelectorAll('.navbtn').forEach(b=>b.onclick=()=>showPage(b.dataset.page));
-$('homeS3xy').closest('.metric').style.cursor='pointer';$('homeS3xy').closest('.metric').onclick=()=>showPage('devices');
 function tuPollAfterMotion(el){let done=false;const finish=()=>{if(done)return;done=true;if(el?.id==='panelDiag'&&activeDiagBody()){pollTick(false);return}if(typeof forcePoll==='function')forcePoll()};if(!el){setTimeout(finish,0);return}el.addEventListener('animationend',finish,{once:true});setTimeout(finish,340)}
 function openPanel(id,backTo='',dir='fwd'){const diagAlias=diagSectionForPanel(id);if(diagAlias)id='panelDiag';if((id.startsWith('panelDevice')||id==='panelPair')&&!s3xyEnabled){showPage('settings');return;}tuHideAllPanels(dir);const p=$(id);if(!p)return;if(backTo)p.dataset.runtimeBack=backTo;else delete p.dataset.runtimeBack;p.classList.remove('closing');p.dataset.nav=dir;p.classList.add('show');p.scrollTop=0;if(id==='panelBatteryPreheat')$('thermalFold').open=true;if(id==='panelNag')loadNag();if(id==='panelWireless'&&typeof fetchWifi==='function')fetchWifi(true);if(diagAlias)setDiagSection(diagAlias);tuPollAfterMotion(p)}
 function closePanels(dir='back'){const shown=document.querySelector('.panel.show');tuHideAllPanels(dir);tuPollAfterMotion(shown)}
@@ -1121,7 +1121,7 @@ async function refreshHeaderTemperature(){
  }catch(e){showHeaderTemperature(null)}finally{headerTempBusy=false}
 }
 setInterval(refreshHeaderTemperature,5000);
-function setConn(good){if(!good){showHeaderTemperature(null);renderHomeUptime(null);renderHomeCanStatus(null);}document.querySelectorAll('[data-conn]').forEach(e=>{if(otaUiPhase==='uploading'){e.textContent='Updating…';e.className='live busy';return}if(otaUiPhase==='rebooting'){e.textContent='Rebooting…';e.className='live busy';return}if(otaUiPhase==='reconnecting'){e.textContent='正在重新连接…';e.className='live busy';return}if(downloadInProgress){e.textContent=downloadProgress===null?'Downloading…':`Downloading… ${downloadProgress}%`;e.className='live busy';return}e.textContent=good?'已连接':'已断开';e.className='live'+(good?' ok':'')})}
+function setConn(good){if(!good){showHeaderTemperature(null);renderHomeUptime(null);renderHomeCanStatus(null);renderHomeVehicle(null);renderApPresentation(null,false);}document.querySelectorAll('[data-conn]').forEach(e=>{if(otaUiPhase==='uploading'){e.textContent='Updating…';e.className='live busy';return}if(otaUiPhase==='rebooting'){e.textContent='Rebooting…';e.className='live busy';return}if(otaUiPhase==='reconnecting'){e.textContent='正在重新连接…';e.className='live busy';return}if(downloadInProgress){e.textContent=downloadProgress===null?'Downloading…':`Downloading… ${downloadProgress}%`;e.className='live busy';return}e.textContent=good?'已连接':'已断开';e.className='live'+(good?' ok':'')})}
 function ok(){lastOk=Date.now();setConn(true)}setInterval(()=>{if(otaUiPhase!=='idle'){setConn(true);return}if(downloadInProgress){setConn(true);return}if(Date.now()-lastOk>4200)setConn(false);else expireHomeUptime()},700);
 async function downloadFile(url,name,label){return managedDownload(url,name,false)}
 function setDownloadProgress(value){downloadProgress=value===null?null:Math.max(0,Math.min(100,Math.round(Number(value)||0)));setConn(true)}
@@ -1174,7 +1174,7 @@ async function managedDownload(url,name,research){
 }
 function fmtUptime(s){s=Number(s)||0;const h=Math.floor(s/3600),m=Math.floor((s%3600)/60),ss=s%60;return h?`${h}h ${m}m ${ss}s`:m?`${m}m ${ss}s`:`${ss}s`}
 function modeInfo(ds,valid){if(!valid&&Number(ds)!==255)return['AP UNKNOWN','warn compact'];switch(Number(ds)){case 0:case 1:case 2:return['OFF',''];case 3:return['AUTOSTEER','good apEngaged'];case 4:return['AUTOSTEER · RESTRICTED','warn compact'];case 5:return['NOA','good apEngaged'];case 6:return['FSD','good'];case 8:return['ABORTING','warn'];case 9:return['ABORTED','warn'];case 14:return['FAULT','bad'];case 15:return['SNA','warn'];case 255:return['AP UNKNOWN','warn compact'];default:return['STATE '+ds,'warn']}}
-function apPresentation(ds,valid){const n=Number(ds);if(valid&&n===3)return{state:'AUTOSTEER',title:'转向',label:'自动辅助驾驶 · Autosteer',sub:'自动转向灯会等待 NOA。'};if(valid&&n===4)return{state:'AUTOSTEER',title:'转向',label:'自动辅助驾驶 · Autosteer（受限）',sub:'自动转向灯会等待 NOA。'};if(valid&&n===5)return{state:'NOA',title:'导航',label:'自动辅助驾驶 · NOA 导航',sub:'NOA 导航已启用。'};if(valid&&n===6)return{state:'FSD',title:'FSD',label:'自动辅助驾驶 · Full Self-Driving',sub:'Full Self-Driving 已启用。'};if(valid&&[0,1,2].includes(n))return{state:'STANDBY',title:'待机',label:'自动辅助驾驶未开启',sub:'等待自动辅助驾驶启动。'};return{state:'STANDBY',title:'AP 状态未知',label:'自动辅助驾驶 · 状态未知',sub:'等待自动辅助驾驶启动。'}}
+function apPresentation(ds,valid){const n=Number(ds);if(valid&&n===3)return{state:'AUTOSTEER',title:'转向',label:'自动辅助驾驶 · Autosteer',sub:'自动辅助驾驶转向已启用。'};if(valid&&n===4)return{state:'AUTOSTEER',title:'转向',label:'自动辅助驾驶 · Autosteer（受限）',sub:'自动辅助驾驶转向已启用。'};if(valid&&n===5)return{state:'NOA',title:'导航',label:'自动辅助驾驶 · NOA 导航',sub:'NOA 导航已启用。'};if(valid&&n===6)return{state:'FSD',title:'FSD',label:'自动辅助驾驶 · Full Self-Driving',sub:'Full Self-Driving 已启用。'};if(valid&&[0,1,2].includes(n))return{state:'STANDBY',title:'待机',label:'自动辅助驾驶未开启',sub:'等待自动辅助驾驶启动。'};return{state:'STANDBY',title:'AP 状态未知',label:'自动辅助驾驶 · 状态未知',sub:'等待自动辅助驾驶启动。'}}
 function renderApPresentation(ds,valid){const p=apPresentation(ds,valid);document.body.dataset.ap=p.state;$('apMode').textContent=p.title;$('apMode').className='mode';$('apModeLabel').textContent=p.label;$('apModeSub').textContent=p.sub;return p}
 const TURN={0:'IDLE',2:'RIGHT',4:'UP_2',6:'LEFT',7:'LEFT legacy',8:'DOWN_2'};const ALC={0:'DISABLED',1:'NO LANES',2:'SONICS INVALID',3:'TP FOLLOW',4:'EXITING HIGHWAY',5:'VEHICLE SPEED',6:'AVAILABLE LEFT',7:'AVAILABLE RIGHT',8:'AVAILABLE BOTH',9:'IN PROGRESS LEFT',10:'IN PROGRESS RIGHT',11:'WAIT SIDE LEFT',12:'WAIT SIDE RIGHT',13:'WAIT FWD LEFT',14:'WAIT FWD RIGHT',15:'ABORT OBST LEFT',16:'ABORT OBST RIGHT',17:'POOR VIEW',18:'LC HEALTH BAD',19:'BLINKER OFF',20:'ABORT OTHER',21:'SOLID LANE',22:'TTC LEFT',23:'TTC+USS LEFT',24:'TTC RIGHT',25:'TTC+USS RIGHT',26:'LANE TYPE LEFT',27:'LANE TYPE RIGHT',28:'WAIT HANDS ON',29:'TIMEOUT',30:'MISSION INVALID',31:'SNA'};
 async function fetchAbout(){
@@ -1418,28 +1418,8 @@ function renderNagCfg(){
   $('nagHo').value=nagCfg.hoRatePct;$('nagBurst').value=nagCfg.burstMs;$('nagPause').value=nagCfg.pauseMs;$('nagTarget').value='0x'+Number(nagCfg.targetId).toString(16).toUpperCase();$('nagApId').value='0x'+Number(nagCfg.apStateId).toString(16).toUpperCase();$('nagSteerId').value='0x'+Number(nagCfg.steeringId).toString(16).toUpperCase();renderTorque();
 }
 function nm(b2,b3){return((((b2&15)<<8)|(b3&255))*.01-20.5)}function renderTorque(){const w=$('torqueRows'),fixedH=Number(nagCfg?.mode)===7||Number(nagCfg?.method)===1;w.innerHTML='';(nagCfg?.torque||[]).forEach((t,i)=>{const r=document.createElement('div');r.className='torqueRow';r.innerHTML=`<span>${i}</span><input ${fixedH?'disabled':''} data-i="${i}" data-k="b2" value="0x${Number(t.b2).toString(16).padStart(2,'0').toUpperCase()}"><input ${fixedH?'disabled':''} data-i="${i}" data-k="b3" value="0x${Number(t.b3).toString(16).padStart(2,'0').toUpperCase()}"><span id="tnm${i}">${nm(t.b2,t.b3).toFixed(2)} Nm</span>`;w.appendChild(r)});w.querySelectorAll('input').forEach(x=>x.oninput=e=>{const i=+e.target.dataset.i,k=e.target.dataset.k,v=parseInt(e.target.value,0);if(Number.isFinite(v)&&nagCfg?.torque?.[i]){nagCfg.torque[i][k]=v&255;$('tnm'+i).textContent=nm(nagCfg.torque[i].b2,nagCfg.torque[i].b3).toFixed(2)+' Nm'}})}
-async function fetchNag(prefetched=null){try{const s=lastNag=prefetched||await jget('/api/nag/stats');$('torque').textContent=(s.torque>=0?'+':'')+Number(s.torque).toFixed(2)+' Nm';const enabled=!!nagCfg?.enabled,m=Number(nagCfg?.mode),isH=m===7,stoppedPaused=enabled&&!!s.stoppedGate,stopCarrier=stoppedPaused&&!!s.stopCarrierActive,active=!!s.apActive,apBypass=enabled&&!active&&Number(nagCfg?.method)===0&&!!nagCfg?.ignoreApState;$('nagState').textContent=!enabled?'OFF':stopCarrier?'CARRIER':stoppedPaused?'PAUSED':active?'ACTIVE':apBypass?'BYPASS':'STANDBY';$('nagState').className='v '+(stoppedPaused||apBypass?'warn':active?'good':'');$('nagPanelState').textContent=!enabled?'已关闭':stopCarrier?'已暂停 · 原厂载波':stoppedPaused?(isH?'已暂停 · '+(s.humanMotion||'车速门控'):'已暂停 · 0 km/h'):apBypass?'绕过 AP 门控 · 其他门控仍有效':active?(isH?'已启用 · '+(s.humanPhase||'待机'):'运行中'):'待机';$('nagDiagAp').textContent=(s.dasStateValid?'VALID':'INVALID')+' · '+(s.dasState??'—')+' · age '+fmtMs(s.dasAgeMs);$('nagDiagGap').textContent=(Number(s.lastTxAgeMs)>=999999?'—':fmtMs(s.lastTxAgeMs))+' / '+fmtMs(s.maxTxGapMs||0);$('nagDiagSessionTx').textContent=s.sessionTxOk||0;$('nagDiagLastSkip').textContent=(s.lastSkip||'NONE')+' · '+(Number(s.lastSkipAgeMs)>=999999?'—':fmtMs(s.lastSkipAgeMs));$('nagDiagSpeed').textContent=(s.vehicleSpeedValid?(Number(s.vehicleSpeedKph).toFixed(2)+' km/h'):'INVALID')+' · '+(s.vehicleSpeedFresh?'FRESH':'STALE')+' · '+(s.stopCarrierActive?'PAUSED / CARRIER':s.stoppedGate?'BLOCKED':'ALLOW');$('nagDiagHumanPhase').textContent=isH?(s.humanPhase+' · '+s.humanMotion):'—';const hdir=Number(s.humanDirection)>0?'RIGHT(+)':Number(s.humanDirection)<0?'LEFT(-)':'—';$('nagDiagHumanEvent').textContent=isH?((s.humanEventType||'NONE')+' · #'+(s.humanEventCount||0)+' · '+hdir):'—';$('nagDiagHumanOutput').textContent=isH?(s.stopCarrierActive?('STOCK · STOP CARRIER · TX '+Number(s.stopCarrierTxOk||0)):((Number(s.humanOutputNm)>=0?'+':'')+Number(s.humanOutputNm||0).toFixed(2)+' Nm · '+(s.humanCarrier?'CARRIER':'EVENT')+' · '+fmtMs(s.humanSessionAgeMs||0))):'—';$('nagDiagStopped').textContent=(s.skipStopped||0)+' / '+(s.skipSpeedStale||0);$('nagDiagStateSkips').textContent=(s.skipApInvalid||0)+' / '+(s.skipApInactive||0)+' / '+(s.skipHandsOn||0);$('nagDiagBarrier').textContent=(s.blockFreshMask||0)+' / '+(s.blockEpoch||0)+' / '+(s.blockMutex||0);$('nagDiagTransport').textContent=(s.blockNativeANotReady||0)+' / '+(s.sendError||0);$('nagDiagLastBlock').textContent=(s.lastTxBlock||'NONE')+' · '+(Number(s.lastTxBlockAgeMs)>=999999?'—':fmtMs(s.lastTxBlockAgeMs));const st=['READY','RUNNING','BUS OFF','ERROR'][s.canAState]||String(s.canAState);}catch(e){}}
+async function fetchNag(prefetched=null){try{const s=lastNag=prefetched||await jget('/api/nag/stats');const enabled=!!nagCfg?.enabled,m=Number(nagCfg?.mode),isH=m===7,stoppedPaused=enabled&&!!s.stoppedGate,stopCarrier=stoppedPaused&&!!s.stopCarrierActive,active=!!s.apActive,apBypass=enabled&&!active&&Number(nagCfg?.method)===0&&!!nagCfg?.ignoreApState;$('nagPanelState').textContent=!enabled?'已关闭':stopCarrier?'已暂停 · 原厂载波':stoppedPaused?(isH?'已暂停 · '+(s.humanMotion||'车速门控'):'已暂停 · 0 km/h'):apBypass?'绕过 AP 门控 · 其他门控仍有效':active?(isH?'已启用 · '+(s.humanPhase||'待机'):'运行中'):'待机';$('nagDiagAp').textContent=(s.dasStateValid?'VALID':'INVALID')+' · '+(s.dasState??'—')+' · age '+fmtMs(s.dasAgeMs);$('nagDiagGap').textContent=(Number(s.lastTxAgeMs)>=999999?'—':fmtMs(s.lastTxAgeMs))+' / '+fmtMs(s.maxTxGapMs||0);$('nagDiagSessionTx').textContent=s.sessionTxOk||0;$('nagDiagLastSkip').textContent=(s.lastSkip||'NONE')+' · '+(Number(s.lastSkipAgeMs)>=999999?'—':fmtMs(s.lastSkipAgeMs));$('nagDiagSpeed').textContent=(s.vehicleSpeedValid?(Number(s.vehicleSpeedKph).toFixed(2)+' km/h'):'INVALID')+' · '+(s.vehicleSpeedFresh?'FRESH':'STALE')+' · '+(s.stopCarrierActive?'PAUSED / CARRIER':s.stoppedGate?'BLOCKED':'ALLOW');$('nagDiagHumanPhase').textContent=isH?(s.humanPhase+' · '+s.humanMotion):'—';const hdir=Number(s.humanDirection)>0?'RIGHT(+)':Number(s.humanDirection)<0?'LEFT(-)':'—';$('nagDiagHumanEvent').textContent=isH?((s.humanEventType||'NONE')+' · #'+(s.humanEventCount||0)+' · '+hdir):'—';$('nagDiagHumanOutput').textContent=isH?(s.stopCarrierActive?('STOCK · STOP CARRIER · TX '+Number(s.stopCarrierTxOk||0)):((Number(s.humanOutputNm)>=0?'+':'')+Number(s.humanOutputNm||0).toFixed(2)+' Nm · '+(s.humanCarrier?'CARRIER':'EVENT')+' · '+fmtMs(s.humanSessionAgeMs||0))):'—';$('nagDiagStopped').textContent=(s.skipStopped||0)+' / '+(s.skipSpeedStale||0);$('nagDiagStateSkips').textContent=(s.skipApInvalid||0)+' / '+(s.skipApInactive||0)+' / '+(s.skipHandsOn||0);$('nagDiagBarrier').textContent=(s.blockFreshMask||0)+' / '+(s.blockEpoch||0)+' / '+(s.blockMutex||0);$('nagDiagTransport').textContent=(s.blockNativeANotReady||0)+' / '+(s.sendError||0);$('nagDiagLastBlock').textContent=(s.lastTxBlock||'NONE')+' · '+(Number(s.lastTxBlockAgeMs)>=999999?'—':fmtMs(s.lastTxBlockAgeMs));const st=['READY','RUNNING','BUS OFF','ERROR'][s.canAState]||String(s.canAState);}catch(e){}}
 const fetchNagTorqueBase=fetchNag;fetchNag=async function(prefetched=null){await fetchNagTorqueBase(prefetched);const s=lastNag||{},tsl9=Number(nagCfg?.method)===1;if($('nagDiagTsl9'))$('nagDiagTsl9').textContent=(s.tsl9Rx||0)+' / '+(s.tsl9Modified||0)+' / '+(s.tsl9TxOk||0)+' / '+(s.tsl9TxFail||0);if(tsl9){$('nagDiagHumanPhase').textContent='—';$('nagDiagHumanEvent').textContent='—';$('nagDiagHumanOutput').textContent='—';$('nagPanelState').textContent=!nagCfg?.enabled?'已关闭':s.apActive?'TSL9 已启用 · '+nagTsl9RouteInfo().id:'TSL9 待机'}};
-function blinkerNoaSessionName(s){
-  const names=['INACTIVE','STABILIZATION','READY','EXIT_WAIT'];
-  if(names.includes(s?.noaSessionStateName))return s.noaSessionStateName;
-  return Number.isInteger(s?.noaSessionState)?names[s.noaSessionState]||'UNKNOWN':'UNKNOWN';
-}
-function renderHomeBlinkerState(s){
-  const e=$('blinkerState');if(!e)return;
-  const n=blinkerNoaSessionName(s);let label='—',tone='';
-  if(s?.enabled===false)label='关闭';
-  else if(s?.enabled===true){
-    if(s.cancelPaused){label='已暂停';tone='warn'}
-    else if(n==='STABILIZATION'){
-      const remainingMs=s.noaStabilizationRemainingMs;
-      label=Number.isFinite(remainingMs)&&remainingMs>=0?Math.max(1,Math.ceil(remainingMs/1000))+'s':'稳定等待';tone='warn';
-    }else if(n==='READY'){label='就绪';tone='good'}
-    else if(n==='EXIT_WAIT'){label='退出等待';tone='warn'}
-    else if(n==='INACTIVE')label='空闲';
-  }
-  e.textContent=label;e.className='v '+tone+(['退出等待','稳定等待'].includes(label)?' blinkStateMedium':'');
-}
 // CAN_GPIO_SETTINGS_BEGIN
 const canGpioInUse=[6,14,15,16,17,18,19,24,25,54];
 const canGpioAllowed=Array.from({length:55},(_,pin)=>pin).filter(pin=>!canGpioInUse.includes(pin));
@@ -1710,7 +1690,7 @@ let s3DeviceSig='',selectedDeviceId=null,actionGesture=null,pairStage='intro',pa
 function currentDevice(){return(lastS3?.devices||[]).find(d=>String(d.id)===String(selectedDeviceId))||null}
 function buildDeviceCards(devs){const list=$('deviceList');list.innerHTML=devs.map(d=>`<section class="device simple" data-id="${d.id}"><div class="devsummary"><div><div class="devname" data-f="name"></div><div class="devmeta" data-f="address"></div></div><div class="devStatusWrap"><div class="status off" data-f="status">OFFLINE</div><div class="devSignal"><span class="rssiBars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="devSignalValue" data-f="rssi">—</span></div></div></div><div class="actionSummary"><div class="actionSummaryRow"><span>SINGLE</span><span data-f="single"></span></div><div class="actionSummaryRow"><span>DOUBLE</span><span data-f="double"></span></div><div class="actionSummaryRow"><span>LONG</span><span data-f="long"></span></div></div><div class="devfoot"><span class="devSecure" data-f="secure">Secure · 自动连接</span><span class="devEvents" data-f="events">0 events</span></div></section>`).join('');list.querySelectorAll('.device.simple').forEach(c=>c.onclick=()=>openDevice(c.dataset.id))}
 function updateDeviceCard(card,d,btOn){const [label,cls]=friendlyDeviceState(d,btOn),rssi=Number(d.rssi),bars=!d.connected?0:rssi>-55?4:rssi>-65?3:2;card.querySelector('[data-f="name"]').textContent=d.name||`蓝牙按键 ${d.id}`;card.querySelector('[data-f="address"]').textContent=d.address||'—';const st=card.querySelector('[data-f="status"]');st.textContent=String(d.state||label).toUpperCase();st.className='status '+(cls==='good'?'':cls);card.querySelectorAll('.rssiBars i').forEach((bar,index)=>bar.classList.toggle('lit',index<bars));card.querySelector('[data-f="rssi"]').textContent=d.connected&&Number.isFinite(rssi)?rssi+' dBm':'—';card.querySelector('[data-f="single"]').textContent=actionLabel(d.singleAction);card.querySelector('[data-f="double"]').textContent=actionLabel(d.doubleAction);card.querySelector('[data-f="long"]').textContent=actionLabel(d.longAction);card.querySelector('[data-f="secure"]').textContent=(d.secure?'Secure':'不安全')+' · '+(d.autoConnect?'自动连接':'手动连接');card.querySelector('[data-f="events"]').textContent=(d.notifyCount||0)+' events'}
-function renderDevices(s){const devs=s.devices||[],btOn=!!s.bluetoothEnabled,connected=Number(s.connectedCount)||0,cap=s.maxDevices||3,diagOn=!!s.diagnosticsEnabled;const diagRow=$('deviceDiagnosticsRow'),diagBleLabel=$('diagBleLabel'),diagBleCard=$('diagBleCard'),diagDisplay=diagOn?'':'none';if(diagRow)diagRow.style.display=diagDisplay;if(diagBleLabel)diagBleLabel.style.display=diagDisplay;if(diagBleCard)diagBleCard.style.display=diagDisplay;$('pairedCount').textContent=devs.length;$('registryCap').textContent=devs.length+' / '+cap;$('addDevice').disabled=!btOn||devs.length>=cap;$('homeS3xy').textContent=btOn?(connected+' / '+devs.length):'BT OFF';$('homeS3xy').className='v '+(btOn&&connected===devs.length&&devs.length?'good':(!btOn?'':'warn'));const line=$('deviceOverviewLine');if(!btOn){line.textContent='蓝牙已关闭';line.className='overviewLine';$('deviceOverviewHint').textContent='请在“设置 → 无线连接”中开启蓝牙，以使用 S3XY 按键。'}else if(!devs.length){line.textContent='准备添加蓝牙按键';line.className='overviewLine';$('deviceOverviewHint').textContent='当前没有已配对的蓝牙按键。'}else if(connected===devs.length){line.textContent='所有设备均已连接';line.className='overviewLine good';$('deviceOverviewHint').textContent=s.autoEnabled?'自动重连已启用。':'全局自动连接已关闭。'}else if(connected>0){line.textContent=`${connected} of ${devs.length} connected`;line.className='overviewLine warn';$('deviceOverviewHint').textContent='至少有一个按键需要检查。'}else{line.textContent='没有设备连接';line.className='overviewLine warn';$('deviceOverviewHint').textContent=s.autoEnabled?'P4-CAN 会继续尝试连接符合条件的按键。':'全局自动连接已关闭。'}
+function renderDevices(s){const devs=s.devices||[],btOn=!!s.bluetoothEnabled,connected=Number(s.connectedCount)||0,cap=s.maxDevices||3,diagOn=!!s.diagnosticsEnabled;const diagRow=$('deviceDiagnosticsRow'),diagBleLabel=$('diagBleLabel'),diagBleCard=$('diagBleCard'),diagDisplay=diagOn?'':'none';if(diagRow)diagRow.style.display=diagDisplay;if(diagBleLabel)diagBleLabel.style.display=diagDisplay;if(diagBleCard)diagBleCard.style.display=diagDisplay;$('pairedCount').textContent=devs.length;$('registryCap').textContent=devs.length+' / '+cap;$('addDevice').disabled=!btOn||devs.length>=cap;const line=$('deviceOverviewLine');if(!btOn){line.textContent='蓝牙已关闭';line.className='overviewLine';$('deviceOverviewHint').textContent='请在“设置 → 无线连接”中开启蓝牙，以使用 S3XY 按键。'}else if(!devs.length){line.textContent='准备添加蓝牙按键';line.className='overviewLine';$('deviceOverviewHint').textContent='当前没有已配对的蓝牙按键。'}else if(connected===devs.length){line.textContent='所有设备均已连接';line.className='overviewLine good';$('deviceOverviewHint').textContent=s.autoEnabled?'自动重连已启用。':'全局自动连接已关闭。'}else if(connected>0){line.textContent=`${connected} of ${devs.length} connected`;line.className='overviewLine warn';$('deviceOverviewHint').textContent='至少有一个按键需要检查。'}else{line.textContent='没有设备连接';line.className='overviewLine warn';$('deviceOverviewHint').textContent=s.autoEnabled?'P4-CAN 会继续尝试连接符合条件的按键。':'全局自动连接已关闭。'}
  $('s3MasterToggle').checked=btOn;$('s3MasterState').textContent=btOn?(s.bleInitialized?'ON':'ON · IDLE'):'OFF';$('s3MasterState').className='wirelessStatus '+(btOn?'good':'');$('s3AutoToggle').checked=!!s.autoEnabled;$('s3AutoToggle').disabled=!btOn;$('wirelessDeviceCount').textContent=devs.length+' / '+cap;$('wirelessDesc').textContent=(btOn?'蓝牙已开启':'蓝牙已关闭')+' · 自动连接 '+(s.autoEnabled?'ON':'OFF');if($('s3BtDiag')){$('s3BtDiag').textContent=btOn?'ON':'OFF';$('s3BtDiag').className=btOn?'good':''}if($('s3BtInit')){$('s3BtInit').textContent=s.bleInitialized?'YES':'NO';$('s3BtInit').className=s.bleInitialized?'good':''}if($('s3BtStack'))$('s3BtStack').textContent=s.bleStack||'—';if($('s3ArduinoCore'))$('s3ArduinoCore').textContent=s.arduinoCore||'—';if($('s3BtBonds'))$('s3BtBonds').textContent=(s.bootLocalBondCount??'—')+' / '+(s.localBondCount??0);if($('s3BondRepairArmed')){$('s3BondRepairArmed').textContent=s.bondRepairArmed?'YES':'NO';$('s3BondRepairArmed').className=s.bondRepairArmed?'warn':''}if($('s3BondRepairCounts'))$('s3BondRepairCounts').textContent=(s.bondRepairAttempts??0)+' / '+(s.bondRepairReady??0);if($('s3BondPersistMissing')){$('s3BondPersistMissing').textContent=s.bondPersistStillMissing??0;$('s3BondPersistMissing').className=(s.bondPersistStillMissing??0)>0?'bad':''}if($('s3IdentityProbe'))$('s3IdentityProbe').textContent=(s.identityProbeAttempts??0)+' / '+(s.identityProbeMatches??0);if($('s3IdentityRebind'))$('s3IdentityRebind').textContent=(s.identityRebinds??0)+' / '+(s.identityProbeMismatches??0);if($('s3AutoExact'))$('s3AutoExact').textContent=(s.autoExactHits??0)+' / '+(s.autoExactMisses??0);if($('s3AutoLinkFail'))$('s3AutoLinkFail').textContent=s.autoLinkFailures??0;if($('s3AutoTrace'))$('s3AutoTrace').textContent=s.autoTrace||'—';
  const list=$('deviceList');if(!devs.length){const sig='EMPTY:'+btOn;if(s3DeviceSig!==sig){list.innerHTML='<div class="empty">'+(btOn?'尚未配对 S3XY 按键。<br>Tap + 添加按键 to get started.':'蓝牙已关闭.<br>Saved button settings remain preserved.')+'</div>';s3DeviceSig=sig}return}const sig=s3Sig(devs);if(sig!==s3DeviceSig){buildDeviceCards(devs);s3DeviceSig=sig}devs.forEach(d=>{const card=list.querySelector(`.device[data-id="${d.id}"]`);if(card)updateDeviceCard(card,d,btOn)})}
 function openDevice(id){selectedDeviceId=String(id);renderSelectedDevice();openPanel('panelDevice')}
@@ -1797,15 +1777,25 @@ function expireHomeUptime(){
 }
 // Report controller state independently of recent RX traffic. Missing data
 // must never look like a healthy bus or a confirmed lack of frames.
+const homeCanSamples=[null,null,null];
+function homeCount(n){return Number.isInteger(n)&&n>=0&&n<=0xffffffff}
+function homeCanRate(index,t,live){
+  const key='can'+(index+1),count=t?.[key+'RxCount'],ms=t?.sampleMs;
+  const previous=homeCanSamples[index];
+  if(!live||!homeCount(count)||!homeCount(ms)){homeCanSamples[index]=null;return '—'}
+  homeCanSamples[index]={count,ms};
+  if(!previous||ms<=previous.ms||count<previous.count)return '—';
+  const dt=ms-previous.ms;
+  return dt>=100&&dt<=5000?Math.round((count-previous.count)*1000/dt)+' 帧/s':'—';
+}
 function renderHomeCanStatus(t){
   for(let n=1;n<=3;n++){
-    const key='can'+n, state=t?.[key+'State'],ready=t?.[key+'Ready'],
+    const key='can'+n,state=t?.[key+'State'],ready=t?.[key+'Ready'],
       seen=t?.[key+'TrafficSeen'],online=t?.[key+'TrafficOnline'],age=t?.[key+'TrafficAgeMs'];
     const badge=$(key+'Badge'),v=$(key+'Traffic'),a=$(key+'Age');
     const role=$('homeCan'+n+'Name')?.dataset.role||'';
     const controller=['已停止','运行中','BUS OFF','恢复中'];
-    badge.textContent=Number.isInteger(state)?controller[state]||'—':'—';
-    badge.className='badge '+(state===2?'bad':state===1&&ready===true?'good':'warn');
+    const controllerLabel=Number.isInteger(state)?controller[state]||'—':'—';
     let label='状态未知',tone='nodata';
     if(state===2){label='总线故障';tone='bad'}
     else if(state===3)label='恢复中';
@@ -1816,28 +1806,31 @@ function renderHomeCanStatus(t){
       else if(seen===true&&online===false)label='通信超时';
       else if(seen===false&&online===false)label='等待中';
     }
+    badge.textContent=homeCanRate(n-1,t,tone==='good');
+    badge.className='badge';
     v.textContent=label;v.className='homeBusVal '+tone;
-    a.textContent=seen===false?'尚无报文':seen===true&&Number.isSafeInteger(age)&&age>=0?
-      (role?role+' · ':'')+badge.textContent+'\n'+fmtMs(age)+' 自上次报文起':'报文状态未知';
+    a.textContent=(role?role+' · ':'')+controllerLabel+' · '+(seen===false?'尚无报文':seen===true&&Number.isSafeInteger(age)&&age>=0?fmtMs(age)+' 自上次报文起':'报文状态未知');
+    const count=(field)=>homeCount(t?.[key+field])?String(t[key+field]):'—';
+    $(key+'Counts').textContent='RX '+count('RxCount')+' · TX 接纳 '+count('TxAccepted')+' · 拒绝 '+count('TxRejected')+' · BUS OFF '+count('BusOffCount');
   }
+}
+function renderHomeVehicle(v){
+  const number=(x,d,signed=false)=>Number.isFinite(x)?(signed&&x>0?'+':'')+x.toFixed(d):'—';
+  $('homeSpeed').textContent=Number.isFinite(v?.speedKph)&&v.speedKph>=0?number(v.speedKph,1):'—';
+  $('homeGear').textContent=['P','R','N','D'].includes(v?.gear)?v.gear:'—';
+  $('homeBrake').textContent=v?.brakePressed===true?'踩下':v?.brakePressed===false?'松开':'—';
+  $('torque').textContent=number(v?.torqueNm,2,true);
+  $('homeSteering').textContent=Number.isFinite(v?.steeringDeg)?number(v.steeringDeg,1,true)+'°':'—';
 }
 function renderHomeFast(s){
   acceptHomeUptime(s?.uptimeS);
   renderHomeCanStatus(s?.cantraffic);
-  const n=s?.nag||{},b=s?.blink||{};
-  // HOME-only fast telemetry. Never mutates hidden Settings/LAB/feature-panel DOM.
-  const tsl9=Number(nagCfg?.method)===1,signal=$('torque'),signalLabel=$('homeNagSignalLabel');if(tsl9){signal.textContent=String(n.handsOnState??'—');signalLabel.textContent='方向盘接管状态'}else{signal.textContent=(Number(n.torque)>=0?'+':'−')+Math.abs(Number(n.torque||0)).toFixed(2);signalLabel.textContent='原厂扭矩（Nm）'}
-  const nagEnabled=!!nagCfg?.enabled,stoppedPaused=nagEnabled&&!!n.stoppedGate,stopCarrier=stoppedPaused&&!!n.stopCarrierActive,nagActive=!!n.apActive,apBypass=nagEnabled&&!nagActive&&Number(nagCfg?.method)===0&&!!nagCfg?.ignoreApState;
-  $('nagState').textContent=!nagEnabled?'OFF':stopCarrier?'CARRIER':stoppedPaused?'PAUSED':nagActive?'ACTIVE':apBypass?'BYPASS':'STANDBY';$('nagState').className='v '+(stoppedPaused||apBypass?'warn':nagActive?'good':'');
+  renderHomeVehicle(s?.vehicle);
+  const b=s?.blink||{};
   renderApPresentation(b.displayState??b.dasState,b.displayStateValid??b.dasStateValid);
-  renderHomeBlinkerState(b);
 }
 function renderHomeSlow(s){
-  const temp=s?.chipTemperatureC;showHeaderTemperature(temp);
-  const b=s?.blink||{},sum=s?.summon||{},sx=s?.s3xy||{},r=s?.r79||{},lab=s?.lab3f8||{};
-  // HOME-only slow/config telemetry. Hidden Settings/panel controls are refreshed on entry.
-
-  const btOn=!!sx.bluetoothEnabled,paired=Number(sx.pairedCount)||0,connected=Number(sx.connectedCount)||0;$('homeS3xy').textContent=btOn?(connected+' / '+paired):'BT OFF';$('homeS3xy').className='v '+(btOn&&connected===paired&&paired?'good':(!btOn?'':'warn'));
+  showHeaderTemperature(s?.chipTemperatureC);
 }
 function renderSettingsLite(s){
   const sys=s?.system||{},b=s?.blink||{},sum=s?.summon||{},sx=s?.s3xy||{},lab=s?.lab3f8||{};
@@ -1852,7 +1845,7 @@ async function fetchHomeSnapshot(forceSlow=false){
     const includeSlow=forceSlow||Date.now()-homeSlowLast>=2000;
     let url='/api/snapshot?groups=home-fast';if(includeSlow)url+='&slow=1';
     const s=await jget(url);renderHomeFast(s?.fast||{});if(s?.slow){renderHomeSlow(s.slow);homeSlowLast=Date.now()}
-  }catch(e){expireHomeUptime()}finally{pageSnapshotBusy=false}
+  }catch(e){expireHomeUptime();renderHomeCanStatus(null);renderHomeVehicle(null);renderApPresentation(null,false)}finally{pageSnapshotBusy=false}
 }
 async function fetchSettingsSnapshot(){const s=await fetchPageSnapshot('settings-lite');if(s){renderSettingsLite(s);settingsLiteValid=true}}
 async function fetchHeartbeat(){const s=await fetchPageSnapshot('heartbeat');acceptHomeUptime(s?.uptimeS)}
@@ -2314,7 +2307,7 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
     profileStatus=s;window.__p4ProfileId=Number(s.profile);window.__p4TopologyId=Number(s.topology);window.__p4PedalMapSupported=!!s.pedalMapSupported;window.__p4AdvancedEapSupported=!!s.advancedEapSupported;window.__p4TurnSignalSupported=Number(s.turn)!==0;window.__p4ApLaneChangeSupported=Number(s.turn)===1;window.__p4PreheatSupported=!!s.preheatSupported;window.__p4NagSupported=!!s.nagSupported;window.__p4NagTorqueSupported=!!s.nagTorqueSupported;window.__p4NagTsl9Supported=!!s.nagTsl9Supported;window.__p4CanBName=s.canB||'';const p=PROFILES[Number(s.profile)],t=TOPOLOGIES[Number(s.topology)];if(!p||!t)return;
     q('activeProfileModel').textContent=p.name;q('activeProfileBadge').textContent=p.badge;renderPhysicalCanLabels(s.profile);
     const nagSupported=!!s.nagSupported,advSupported=!!s.advancedEapSupported;
-    q('homeNagMetric')?.classList.toggle('hiddenByProfile',!nagSupported);q('nagSettingsRow')?.classList.toggle('hiddenByProfile',!nagSupported);q('nagModeHSettingsRow')?.classList.toggle('hiddenByProfile',!nagSupported);
+    q('nagSettingsRow')?.classList.toggle('hiddenByProfile',!nagSupported);q('nagModeHSettingsRow')?.classList.toggle('hiddenByProfile',!nagSupported);
     q('driverWindowLabRow')?.classList.toggle('hiddenByProfile',Number(s.profile)!==1);
     if(q('nagToggle2'))q('nagToggle2').disabled=!nagSupported;if(q('nagPauseZeroToggle'))q('nagPauseZeroToggle').disabled=!nagSupported;if(q('nagPauseLaneChangeToggle'))q('nagPauseLaneChangeToggle').disabled=!s.nagTorqueSupported||Number(nagCfg?.method)===1;
   }

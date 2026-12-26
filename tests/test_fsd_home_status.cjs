@@ -7,6 +7,10 @@ const web=fs.readFileSync(path.join(root,'web_api.h'),'utf8');
 const home=html.match(/<main class="page active" data-page="home">([\s\S]*?)<\/main>/)[1];
 assert(!/<input\b|<select\b|<textarea\b/.test(home),'HOME must not expose vehicle configuration inputs');
 assert(home.includes('id="homeUptime"')&&home.includes('设备运行时间'));
+assert.equal((home.match(/<div class="metric">/g)||[]).length,6);
+assert(!/homeS3xy|blinkerState|homeNagMetric/.test(html));
+assert(fastContract());
+function fastContract(){return web.includes('homeVehicleWriteStatus(jw);')&&web.includes('jw.u32("sampleMs", (uint32_t)(esp_timer_get_time() / 1000LL));')}
 assert(!/\b(?:nagToggle|nagQuickTile|nagModeSub|homeQuickStrip)\b/.test(html),'no dangling quick-control IDs');
 assert(html.includes('id="nagToggle2"')&&html.includes("$('nagToggle2').onchange=e=>toggleNag(e.target.checked)"));
 const fast=web.slice(web.indexOf('static String homeFastSnapshotToJson()'),web.indexOf('static String homeSlowSnapshotToJson()'));
@@ -24,7 +28,6 @@ const ctx={
 const main=[...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].find(m=>m[1].includes('function formatHomeUptime'))[1];
 vm.createContext(ctx);
 for(const [a,b] of [
-  ['function blinkerNoaSessionName','// CAN_GPIO_SETTINGS_BEGIN'],
   ['let homeUptimeLastMs=null;','function renderHomeSlow'],
   ['function formatHomeUptime','let homeUptimeLastMs=null;'],
   ['let headerTempBusy=false;','setInterval(refreshHeaderTemperature'],
@@ -55,26 +58,41 @@ const uptime=()=>elements.get('homeUptime').textContent;
  assert.equal(traffic(1),'状态未知');
  ctx.renderHomeFast({cantraffic:{...bus(1,1,true,true,true),...bus(2,1,true,false,false),...bus(3,1,true,true,false,1600)}});
  assert.deepEqual([1,2,3].map(traffic),['通信正常','等待中','通信超时']);
- assert.deepEqual([1,2,3].map(badge),['运行中','运行中','运行中']);
+ assert.deepEqual([1,2,3].map(badge),['—','—','—']);
  ctx.renderHomeFast({cantraffic:{...bus(1,2,false,true,true),...bus(2,3,false,true,true),...bus(3,0,false,true,true)}});
  assert.deepEqual([1,2,3].map(traffic),['总线故障','恢复中','已停止']);
  ctx.renderHomeFast({cantraffic:{...bus(1,1,false,true,true),...bus(2,1,true,false,true),...bus(3,1,true,'true','true')}});
  assert.deepEqual([1,2,3].map(traffic),['未就绪','状态未知','状态未知']);
- for(const [blink,expected] of [
-  [{},'—'],[{enabled:false},'关闭'],[{enabled:true,noaSessionState:0},'空闲'],
-  [{enabled:true,noaSessionStateName:'STABILIZATION',noaStabilizationRemainingMs:2200},'3s'],
-  [{enabled:true,noaSessionStateName:'READY'},'就绪'],[{enabled:true,noaSessionState:3},'退出等待'],
-  [{enabled:true,cancelPaused:true},'已暂停'],[{enabled:true},'—']
- ]){
-  ctx.renderHomeFast({blink,cantraffic:live});
-  assert.equal(elements.get('blinkerState').textContent,expected);
-  assert.deepEqual([1,2,3].map(traffic),['通信正常','通信正常','通信正常']);
- }
- ctx.response={fast:{uptimeS:3661,blink:{enabled:true,noaSessionStateName:'READY'},cantraffic:live}};
+ const value=id=>elements.get(id).textContent;
+ const ids=['homeSpeed','homeGear','homeBrake','torque','homeSteering'];
+ const values=()=>ids.map(value);
+ ctx.renderHomeFast({});
+ assert.deepEqual(values(),['—','—','—','—','—']);
+ ctx.renderHomeFast({vehicle:{speedKph:0,gear:'P',brakePressed:false,torqueNm:-0.19,steeringDeg:2.5}});
+ assert.deepEqual(values(),['0.0','P','松开','-0.19','+2.5°']);
+ ctx.renderHomeFast({vehicle:{speedKph:25.8,gear:'D',brakePressed:true,torqueNm:1.5,steeringDeg:0}});
+ assert.deepEqual(values(),['25.8','D','踩下','+1.50','0.0°']);
+ ctx.renderHomeFast({vehicle:{speedKph:'0',gear:'UNKNOWN',brakePressed:0,torqueNm:null,steeringDeg:NaN}});
+ assert.deepEqual(values(),['—','—','—','—','—']);
+ const sample=(ms,counts)=>({...live,sampleMs:ms,...Object.fromEntries(counts.map((c,i)=>['can'+(i+1)+'RxCount',c]))});
+ ctx.renderHomeFast({cantraffic:sample(1000,[100,200,300])});
+ assert.deepEqual([1,2,3].map(badge),['—','—','—']);
+ ctx.renderHomeFast({cantraffic:sample(1500,[256,484,662])});
+ assert.deepEqual([1,2,3].map(badge),['312 帧/s','568 帧/s','724 帧/s']);
+ ctx.renderHomeFast({cantraffic:sample(2000,[1,484,700])});
+ assert.deepEqual([1,2,3].map(badge),['—','0 帧/s','76 帧/s']);
+ ctx.renderHomeFast({cantraffic:sample(10,[2,3,4])}); // device reboot
+ assert.deepEqual([1,2,3].map(badge),['—','—','—']);
+ ctx.renderHomeFast({cantraffic:{...sample(1000,[20,30,40]),can1State:2}});
+ assert.equal(badge(1),'—');
+ assert.equal(traffic(1),'总线故障');
+ ctx.renderHomeFast({cantraffic:sample(2000,[40,60,80])});
+ assert.equal(badge(1),'—'); // no rate across fault
+ ctx.response={fast:{uptimeS:3661,vehicle:{gear:'P'},cantraffic:live}};
  await ctx.fetchHomeSnapshot(true);
  assert.equal(uptime(),'01:01:01');
  assert.deepEqual([1,2,3].map(traffic),['通信正常','通信正常','通信正常']);
- assert.equal(elements.get('blinkerState').textContent,'就绪');
+ assert.equal(value('homeGear'),'P');
  assert.deepEqual(ctx.requests,['/api/snapshot?groups=home-fast&slow=1']);
  ctx.response={fast:{uptimeS:2}}; // Actual device reboot.
  await ctx.fetchHomeSnapshot();
@@ -90,9 +108,10 @@ const uptime=()=>elements.get('homeUptime').textContent;
  assert.equal(uptime(),'00:02:03');
  vm.runInContext('homeUptimeLastMs=Date.now()-12001;expireHomeUptime()',ctx);
  assert.equal(uptime(),'—');
- ctx.renderHomeFast({uptimeS:5,cantraffic:live});
+ ctx.renderHomeFast({uptimeS:5,vehicle:{gear:'D'},cantraffic:live});
  ctx.setConn(false);
  assert.equal(uptime(),'—');
  assert.deepEqual([1,2,3].map(traffic),['状态未知','状态未知','状态未知']);
- console.log('PASS: HOME status-only, settings control preserved, device uptime, no CAN, invalid telemetry, reboot, disconnect and no additional API requests; actual blinker and three CAN status renderers');
+ assert.deepEqual(values(),['—','—','—','—','—']);
+ console.log('PASS: HOME status-only, settings control preserved, device uptime, no CAN, invalid telemetry, reboot, disconnect and no additional API requests; six read-only metrics and three CAN status/rate renderers');
 })().catch(e=>{console.error(e);process.exitCode=1});

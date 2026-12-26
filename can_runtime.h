@@ -186,6 +186,7 @@ static void invalidateNagPartySpeedState() {
   nagCtx.vehicleSpeedRaw = 0;
   nagCtx.vehicleSpeedValid = false;
   nagCtx.lastVehicleSpeedMs = 0;
+  nagCtx.homeTorqueObservedMs = 0;
   portEXIT_CRITICAL(&nagCtxMux);
 }
 

@@ -30,6 +30,7 @@ const dom = new JSDOM(read('zh-CN/dashboard_source.zh-CN.html'), {
           stalkSupported: true, canEnter: true, s3xy: true, fwVersion: 'test',
           torque: [], devices: [], fast: {
             blink: {enabled:true,noaSessionStateName:'READY',dasStateValid:true,dasState:0},
+            vehicle: {speedKph:0,gear:'P',brakePressed:false,torqueNm:-0.19,steeringDeg:2.5},
             cantraffic: Object.fromEntries([1,2,3].flatMap(n=>[
               ['can'+n+'State',1],['can'+n+'Ready',true],['can'+n+'TrafficSeen',true],
               ['can'+n+'TrafficOnline',true],['can'+n+'TrafficAgeMs',20]
@@ -47,10 +48,14 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   await wait(250);
   await w.fetchHomeSnapshot(true);
   for (let n=1;n<=3;n++) {
-    assert.equal(w.document.getElementById('can'+n+'Badge').textContent,'运行中');
+    assert.equal(w.document.getElementById('can'+n+'Badge').textContent,'—');
     assert.equal(w.document.getElementById('can'+n+'Traffic').textContent,'通信正常');
   }
-  assert.equal(w.document.getElementById('blinkerState').textContent,'就绪');
+  assert.equal(w.document.getElementById('homeSpeed').textContent,'0.0');
+  assert.equal(w.document.getElementById('homeGear').textContent,'P');
+  assert.equal(w.document.getElementById('homeBrake').textContent,'松开');
+  assert.equal(w.document.getElementById('torque').textContent,'-0.19');
+  assert.equal(w.document.getElementById('homeSteering').textContent,'+2.5°');
   w.showPage('settings');
   const ids = [...w.document.querySelectorAll('[data-page=settings] [data-panel]')].map(n => n.dataset.panel);
   assert.equal(ids.length, 13);
