@@ -80,14 +80,14 @@ jobs:
           name="$(basename "$sketch").ino"
           test -s "$RUNNER_TEMP/p4-firmware/$name.bin"
           test -s "$RUNNER_TEMP/p4-firmware/$name.merged.bin"
-          cp "$RUNNER_TEMP/p4-firmware/$name.bin" "$RUNNER_TEMP/p4-artifacts/P4-CAN-FSD-Lite.4.5-REV3-BENCH-OTA.bin"
-          cp "$RUNNER_TEMP/p4-firmware/$name.merged.bin" "$RUNNER_TEMP/p4-artifacts/P4-CAN-FSD-Lite.4.5-REV3-BENCH-FULLFLASH.merged.bin"
+          cp "$RUNNER_TEMP/p4-firmware/$name.bin" "$RUNNER_TEMP/p4-artifacts/P4-CAN-FSD-Lite.4.6-REV3-BENCH-OTA.bin"
+          cp "$RUNNER_TEMP/p4-firmware/$name.merged.bin" "$RUNNER_TEMP/p4-artifacts/P4-CAN-FSD-Lite.4.6-REV3-BENCH-FULLFLASH.merged.bin"
           cd "$RUNNER_TEMP/p4-artifacts"
           printf '%s\n' "Source: $SOURCE_SHA" "Build workflow commit: $GITHUB_SHA" "Arduino ESP32: 3.3.12" "Board: $FQBN" "Bench testing only; no live vehicle validation." > build-info.txt
           sha256sum ./*.bin > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: P4-CAN-FSD-Lite.4.5-REV3-BENCH
+          name: P4-CAN-FSD-Lite.4.6-REV3-BENCH
           path: ${{ runner.temp }}/p4-artifacts/
           if-no-files-found: error
           retention-days: 7

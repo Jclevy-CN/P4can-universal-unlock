@@ -449,3 +449,14 @@ Build-only correction: accept only Arduino's exact leading #line 1 directive for
   firmware read-only. Require a compatible genuine OEM baseline.
 - Expose detected and enqueued zone masks separately; neither proves physical
   lamp operation. Leave legacy turn and AP output semantics unchanged.
+
+
+## v3.39.0-fsd-lite.4.6 (bench candidate)
+- Share presentation generation between turn, blind and AP; add six-region
+  candidate engine for isolated bench output and passive OEM observation.
+- Individual OEM baselines, per-region priority, absolute DBC brightness,
+  original-command relinquish, bounded restoration and pre-enqueue freshness.
+- Keep one scoped color group per genuine OEM frame; no new free-running
+  output and no change to normal turn/AP semantics or automatic fog gating.
+- Add overlap, partial template, independent restoration, stale ownership and
+  concurrent OEM observation tests. Physical validation still required.

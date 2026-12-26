@@ -317,29 +317,80 @@ int main(){
    assert(lightingAmbientZonesPure(f.data)==zones&&!(zones&0x0c));
    assert((f.data[5]&7)==6&&(f.data[6]&0xfe)==0xa0);
    assert(f.data[1]==(restore?17:255)&&f.data[2]==(restore?34:0)&&f.data[3]==(restore?51:0));
-   assert(f.data[4]==(restore?80:48));
+   assert(f.data[4]==(restore?80:60));
    assert(lightingState.ambBlindAppliedZones==owned);
  };
  scopedTick(1,0);scopedTick(1,0);assert(sent.empty());
  scopedTick(1,0);scopedExpect(0x11,false,0x11);
  scopedTick(1,2);scopedExpect(0x33,false,0x33);
- // Right remains active; restore left only. Failed enqueue does not release.
- txSuccess=false;scopedTick(0,2);scopedExpect(0x11,true,0x33);
- txSuccess=true;scopedTick(0,2);scopedExpect(0x11,true,0x22);
+ // The full OEM write already addresses the cleared side. Do not waste a
+ // follow window restoring it: reassert the still-warned right side immediately.
  scopedTick(0,2);scopedExpect(0x22,false,0x22);
- scopedTick(3,0);scopedExpect(0x22,true,0);
- // On OEM off, partial target template or SNA brightness, do not claim ownership.
- n=sent.size();scopedTick(1,0,0x11);assert(sent.size()==n);
+ // A partial OEM frame addresses only the left. Right has an independent
+ // baseline; a failed explicit release must not clear queued ownership.
+ txSuccess=false;scopedTick(0,0,0x11);scopedExpect(0x22,true,0x22);
+ txSuccess=true;scopedTick(0,0,0x11);scopedExpect(0x22,true,0);
+ // OEM OFF and SNA brightness fail closed. Partial OEM frames can build a
+ // complete individual side baseline across multiple frames.
+ n=sent.size();scopedTick(1,0,0x3f,80,0x08);assert(sent.size()==n);
  scopedTick(1,0,0x3f,127);assert(sent.size()==n);
- scopedTick(1,0,0x3f,80,0x08);assert(sent.size()==n);
- scopedTick(1,0);scopedExpect(0x11,false,0x11);
- // Restore upon disabling config, including retaining the exact applied mask.
+ scopedTick(1,0,0x01);assert(sent.size()==n);
+ scopedTick(1,0,0x10);scopedExpect(0x11,false,0x11);
+ // Absolute brightness is not reduced by a low valid OEM brightness.
+ scopedTick(1,0,0x11,5);scopedExpect(0x11,false,0x11);
+ // With disabled config, OEM refresh relinquishes a zone or restore is
+ // scoped to its actual cached original color if OEM refreshes another zone.
  auto disabled=integrated;disabled.blind=0;assert(lightingConfigSave(disabled));
- now+=295;ambientScopedCar();now+=5;lightingService();scopedExpect(0x11,true,0);
- // A malformed/expired warning triggers only the previous owned side release.
+ now+=295;ambientScopedCar(0x22);now+=5;lightingService();
+ if(lightingBenchOutput){assert(lightingAmbientZonesPure(sent.back().data)==0x11&&sent.back().data[4]==5&&!lightingState.ambBlindAppliedZones);}
+ else assert(sent.empty());
+ // OEM stops streaming: no free-run, ownership expires in bounded time.
  reset();assert(lightingConfigSave(integrated));k=0;
  scopedTick(0,1);scopedTick(0,1);scopedTick(0,1);scopedExpect(0x22,false,0x22);
- now+=600;ambientScopedCar();now+=5;lightingService();scopedExpect(0x22,true,0);
+ n=sent.size();now+=1600;lightingService();assert(sent.size()==n&&!lightingState.ambBlindAppliedZones);
+ // Independent scoped effect arbitration and exact per-zone baseline colors.
+ LightingAmbientZoneEngine zones{};
+ uint8_t leftBase[7]={0x0a,17,34,51,35,6,0xa0},rightBase[7]={0x0a,80,90,100,70,6,0xa0};
+ lightingAmbientSetZonesPure(leftBase,0x11);lightingAmbientSetZonesPure(rightBase,0x22);
+ lightingZoneObserve(zones,leftBase,100);lightingZoneObserve(zones,rightBase,200);
+ LightingAmbientIntent layers[3]={{LightingAmbientOwner::Blind,0x11,255,0,0,60,false},
+    {LightingAmbientOwner::Turn,0x33,0,255,0,70,false},{LightingAmbientOwner::ApEnter,0x33,0,0,255,40,false}};
+ auto plan=lightingZonePlan(zones,layers,205);assert(plan.zones==0x11&&plan.owner==LightingAmbientOwner::Blind&&plan.frame[4]==60);
+ assert(lightingZoneAccept(zones,plan));
+ plan=lightingZonePlan(zones,layers,210);assert(plan.zones==0x22&&plan.owner==LightingAmbientOwner::Turn);
+ assert(lightingZoneAccept(zones,plan));
+ // No warning or turn: lower-priority AP can take over only available zones.
+ layers[0]={};layers[1]={};plan=lightingZonePlan(zones,layers,220);assert(plan.zones==0x33&&plan.owner==LightingAmbientOwner::ApEnter);
+ assert(lightingZoneAccept(zones,plan));
+ // Restore separate OEM colors; don't guess global original colors.
+ layers[2]={};plan=lightingZonePlan(zones,layers,230);
+ auto checkRestore=[&](const LightingAmbientZonePlan &p){
+   assert(p.owner==LightingAmbientOwner::None);
+   assert((p.zones==0x11&&p.frame[1]==17&&p.frame[4]==35)||(p.zones==0x22&&p.frame[1]==80&&p.frame[4]==70));
+ };
+ checkRestore(plan);uint8_t firstRestore=plan.zones;assert(lightingZoneAccept(zones,plan));
+ plan=lightingZonePlan(zones,layers,240);checkRestore(plan);assert(plan.zones!=firstRestore);
+ // Race: newer OEM observation must invalidate this prepared plan.
+ lightingZoneObserve(zones,plan.zones==0x11?leftBase:rightBase,241);assert(!lightingZoneAccept(zones,plan));
+ assert(!lightingZoneOwnerMask(zones,LightingAmbientOwner::ApEnter));
+ // Shared runtime: a scoped AP transition, then left blind warning, with
+ // a turn effect allowed only on non-warning zones when a partial OEM
+ // update does not overwrite the already enqueued warning.
+ if(lightingBenchOutput){
+   reset();auto all=integrated;all.ambient=1;all.apEnter=1;assert(lightingConfigSave(all));k=0;
+   apSample(1);scopedTick(0,0);scopedTick(0,0);
+   apSample(3);lightingService();scopedTick(0,0);
+   assert(lightingState.ambScopedActive&&lightingZoneOwnerMask(lightingState.ambZones,LightingAmbientOwner::ApEnter)==0x3f);
+   scopedTick(1,0);assert(lightingState.ambBlindAppliedZones==0x11);
+   // lower-priority effect gets only other zones; original left warning not refreshed.
+   now+=50;uint8_t turnData[7]={0x10};lightingObserve(P4_BODY,0x3e2,7,turnData,canTxBarrierState.epoch,now);
+   scopedTick(1,0,0x22);
+   assert(lightingState.ambBlindAppliedZones==0x11);
+   assert(lightingZoneOwnerMask(lightingState.ambZones,LightingAmbientOwner::Turn)!=0);
+   assert(!(lightingAmbientZonesPure(sent.back().data)&0x11));
+   n=sent.size();now+=20;ambientScopedCar();now+=5;lightingService();
+   assert(sent.size()==n&&!lightingState.ambBlindAppliedZones);
+ }
  // Detection stays independent of brake/accelerator. 60 -> 50 km/h over
  // 500 ms is above 5 m/s^2. Only one trigger, even if the service is called repeatedly.
  reset();assert(lightingConfigSave(integrated));gear118Raw=4;apSample(1);

@@ -99,17 +99,28 @@ and require counter continuity and fresh samples. Values 1 and 2 indicate
 warning, 3 unavailable. The actual Model Y HW4 interface mapping and checksum
 are not validated on hardware. The candidate ModelY 2026.26.6.5
 UI_ambientLightingCtrls layout from [talas9/tesla-can-signal-db](https://github.com/talas9/tesla-can-signal-db/blob/main/docs/modely/2026.26.6.5/veh/ui/ui_ambientlightingctrls.md) supplies six
-target bits. Isolated bench warning targets are front door + instrument panel
-on the corresponding side; rear doors are never selected. Restoration is
-scoped to successfully enqueued targets removed from the current warning.
-A removed side is restored before the next warning frame, one frame per fresh
-OEM frame. Require a genuine compatible OEM baseline selecting all four front
-zones, valid brightness and enabled RGB; never guess a per-zone original
-color. If OEM traffic, transport or template is unavailable, yield rather than
-inject unsafely. Physical restoration and actual per-zone acceptance remain
-unverified. Unknown day/night uses the lower configured brightness.
-Diagnostics distinguish detected warning zones, last successfully enqueued
-warning zones (not physical feedback), and compatible OEM template availability.
+target bits. Isolated bench mode uses a shared six-zone engine for turn,
+blind and AP intents. Blind targets are front door + instrument panel on the
+corresponding side; never rear doors. Each region has its own genuine OEM
+baseline with a 1500ms expiration. Both regions on a warned side must have
+valid baselines before a warning request is generated. Invalid/disabled
+templates and rapid OEM streaming relinquish ownership.
+
+A new genuine OEM frame addressing an owned region supersedes its software
+ownership; this does not prove physical restoration. Don't spend a separate
+follow window on an already addressed region. For other released regions,
+restore their cached individual color/brightness only with a fresh baseline.
+Priority is per-region blind > turn > AP. One RGB/brightness group per genuine
+OEM frame; if OEM refreshes all regions each time, the highest-priority
+warning may delay lower effects. Equal-priority incompatible groups rotate
+fairly. Never free-run the scoped engine or replay expired events. DBC
+brightness is an absolute 0..100 percentage for scoped output; unknown
+day/night uses the lower configured value. Normal firmware retains legacy
+turn and AP output semantics and only observes scoped baselines/diagnostics.
+No hardware validation of candidate target routing, physical color restoration,
+or timing has been performed. No change to saved configuration schema.
+Diagnostics distinguish warning zones, compatible baseline zones, enqueued
+ownership by effect, relinquished and expired regions (not lamp feedback).
 
 Rapid-deceleration diagnostics use the candidate PARTY speed signal (0x257)
 and consecutive, time-bounded samples, with plausibility checks, cooldown

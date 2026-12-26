@@ -113,7 +113,16 @@ static String ffLightingConfigJson() {
   const bool blindFresh=diagEpoch&&lightingBlindFreshPure(blindParty,ambNow);
   const uint8_t blindWarningZones=lightingAmbientBlindZonesPure(blindFresh,blindParty.left,blindParty.right);
   const uint8_t blindEnqueuedZones=lightingState.ambBlindAppliedZones;
-  const bool blindScopedTemplate=ambCar&&lightingAmbientScopedTemplatePure(lightingState.ambCar);
+  const uint8_t zoneReady=lightingZoneReadyMask(lightingState.ambZones,ambNow);
+  const bool blindScopedTemplate=ambCar&&(blindWarningZones?
+    (zoneReady&blindWarningZones)==blindWarningZones:
+    (zoneReady&LIGHTING_AMBIENT_ZONE_LEFT)==LIGHTING_AMBIENT_ZONE_LEFT||
+    (zoneReady&LIGHTING_AMBIENT_ZONE_RIGHT)==LIGHTING_AMBIENT_ZONE_RIGHT);
+  const uint8_t turnEnqueued=lightingZoneOwnerMask(lightingState.ambZones,LightingAmbientOwner::Turn);
+  const uint8_t apEnqueued=lightingZoneOwnerMask(lightingState.ambZones,LightingAmbientOwner::ApEnter)|
+    lightingZoneOwnerMask(lightingState.ambZones,LightingAmbientOwner::ApExit);
+  const bool scopedEngine=lightingState.ambScopedActive;
+  const uint32_t zoneRelinquished=lightingState.ambZones.relinquished,zoneExpired=lightingState.ambZones.expired;
   const bool decelFresh=diagEpoch&&lightingDecelFresh(lightingAutomation.decel,ambNow);
   const bool decelRateValid=decelFresh&&lightingAutomation.decel.hasRate;
   const int32_t decelRate=lightingAutomation.decel.decelX10;
@@ -213,6 +222,12 @@ static String ffLightingConfigJson() {
   j += ",\"blindWarningZones\":"; j += String((unsigned)blindWarningZones);
   j += ",\"blindEnqueuedZones\":"; j += String((unsigned)blindEnqueuedZones);
   j += ",\"blindScopedTemplate\":"; j += blindScopedTemplate ? "true" : "false";
+  j += ",\"ambientZoneEngine\":"; j += scopedEngine ? "true" : "false";
+  j += ",\"ambientZoneReady\":"; j += String((unsigned)zoneReady);
+  j += ",\"ambientZoneTurnEnqueued\":"; j += String((unsigned)turnEnqueued);
+  j += ",\"ambientZoneApEnqueued\":"; j += String((unsigned)apEnqueued);
+  j += ",\"ambientZoneRelinquished\":"; j += String((unsigned long)zoneRelinquished);
+  j += ",\"ambientZoneExpired\":"; j += String((unsigned long)zoneExpired);
   j += ",\"blindPartyRx\":"; j += String((unsigned long)blindParty.frames);
   j += ",\"blindBodyRx\":"; j += String((unsigned long)blindBody.frames);
   j += ",\"blindChassisRx\":"; j += String((unsigned long)blindChassis.frames);
