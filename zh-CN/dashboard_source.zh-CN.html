@@ -727,7 +727,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <section class="card">
 <div class="listrow clickable" data-panel="panelNag" id="nagSettingsRow"><div><div class="listkey">减少方向盘接管提醒</div><div class="listdesc" id="setNagDesc">自动驾驶时减少方向盘接管提醒。</div></div><span class="chev">›</span></div>
 <div class="listrow" id="isaSuppressionRow"><div><div class="listkey">减少限速提示音</div><div class="listdesc" id="isaSuppressionDesc">抑制限速提示音，包括未启用自动驾驶时。</div><div class="listdesc" id="isaSuppressionSaveState" aria-live="polite"></div></div><label class="toggle"><input id="isaSuppressionToggle" type="checkbox" disabled/><span class="track"></span></label></div>
-<div class="listrow" id="driverMonitoringRow"><div><div class="listkey">车内摄像头监控</div><div class="listdesc" id="driverMonitoringDesc">自动驾驶时关闭车内摄像头监控。</div><div class="listdesc" id="driverMonitoringSaveState" aria-live="polite"></div></div><label class="toggle"><input id="driverMonitoringToggle" type="checkbox" disabled/><span class="track"></span></label></div>
+<div class="listrow" id="driverMonitoringRow"><div><div class="listkey">车内摄像头监控</div><div class="listdesc" id="driverMonitoringDesc">辅助驾驶状态有效并持续 10 秒后关闭车内摄像头监控。</div><div class="listdesc" id="driverMonitoringSaveState" aria-live="polite"></div></div><label class="toggle"><input id="driverMonitoringToggle" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="listrow clickable" data-panel="panelPedalMap" id="pedalMapSettingsRow"><div><div class="listkey">加速模式</div><div class="listdesc" id="pedalMapSettingsDesc">选择舒适、运动或高性能加速。</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" data-panel="panelLighting"><div><div class="listkey">灯光功能</div><div class="listdesc">远光控制、动态刹车灯、爆闪和氛围灯联动。</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" data-panel="panelDoorHazard" id="doorHazardSettingsRow"><div><div class="listkey">开门警示灯扩展</div><div class="listdesc">所选车门打开时自动开启双闪。</div><div class="listdesc" id="ffDoorHzState">等待固件响应</div></div><div class="rowRight"><span class="expBadge" id="expDoorHzState">关闭</span><span class="chev">›</span></div></div>
@@ -1600,7 +1600,7 @@ function toggleSettingsStatus(id,message){$(id).textContent=message==='设置已
 const driverMonitoringControl=createSettingsController({url:'/api/driver-monitoring/config',validate:enabledSettingsResponse,render:renderDriverMonitoringControl,status:message=>toggleSettingsStatus('driverMonitoringSaveState',message)});
 function renderDriverMonitoringControl(s){
   const toggle=$('driverMonitoringToggle');toggle.checked=s?.enabled===true;toggle.disabled=driverMonitoringControl.saving||driverMonitoringControl.uncertain||s?.supported!==true;
-  $('driverMonitoringDesc').textContent="自动驾驶时关闭车内摄像头监控。";
+  $('driverMonitoringDesc').textContent="辅助驾驶状态有效并持续 10 秒后关闭车内摄像头监控。";
 }
 async function fetchDriverMonitoringControl(){await driverMonitoringControl.refresh()}
 async function updateDriverMonitoringControl(){

@@ -3,6 +3,7 @@
 #include "can_error_diag_macros.h"
 
 static bool r79DmsApplyFinal(uint8_t *data);
+static bool r79DmsControlActive();
 
 // VEHICLE FEATURE LOGIC / R79 / SUMMON / ALC / VH RECORDER
 // Kept in the same translation unit to preserve proven runtime behavior.
@@ -244,12 +245,19 @@ static bool isaSuppressionControlActive() {
   return isaSuppressionControlSnapshot() && activeProfileIsaSuppressionSupported();
 }
 
-static bool r79DmsControlActive() {
-  bool apValid, apActive;
-  nagApGateSnapshot(apValid, apActive);
-  return driverMonitoringDisablePolicyActivePure(
-      driverMonitoringControlSnapshot(), activeProfileDmsNagSupported(),
+// driverMonitoringControlMux owns both the saved switch publication and the
+// non-persisted delay. Call while holding stateMux so AP reads/observations
+// cannot race a newer inactive state. Lock order is stateMux -> controlMux.
+static DriverMonitoringDisableDelayPure driverMonitoringDisableDelay = {};
+static bool driverMonitoringObserveAp(bool apValid, bool apActive) {
+  portENTER_CRITICAL(&driverMonitoringControlMux);
+  const bool eligible = driverMonitoringDisablePolicyActivePure(
+      driverMonitoringDisableEnabled, activeProfileDmsNagSupported(),
       apValid, apActive);
+  const bool active = driverMonitoringDisableDelayStepPure(
+      driverMonitoringDisableDelay, eligible, (uint32_t)millis());
+  portEXIT_CRITICAL(&driverMonitoringControlMux);
+  return active;
 }
 
 static inline bool r79DmsApplyFinal(uint8_t *data) {
@@ -354,6 +362,13 @@ static volatile bool gateNOAActive = false;   // raw DAS_autopilotState == ACTIV
 static volatile uint8_t dasAutopilotState4 = 0xFF; // low nibble of Party-CAN 0x399 byte0
 static volatile bool dasAutopilotStateValid = false; // latched until CAN A recovery / next valid 0x399
 static volatile uint32_t lastDASStatusMillis = 0;  // diagnostic age only; not a functional AP timeout
+static bool r79DmsControlActive() {
+  portENTER_CRITICAL(&stateMux);
+  const bool active = driverMonitoringObserveAp(
+      dasAutopilotStateValid, gateAPActive);
+  portEXIT_CRITICAL(&stateMux);
+  return active;
+}
 // Presentation-only cache. Hard CAN reinitialization may retain the last
 // confirmed AP label briefly while every functional AP gate remains invalid.
 static ApDisplayHoldPure apDisplayHold = {};
@@ -2996,6 +3011,9 @@ static void handle921(const uint8_t *data, uint8_t dlc) {
     gateNOAActive = noa;
     dasAutopilotState4 = dasState4;
     dasAutopilotStateValid = true;
+    // Observe every accepted AP transition, including a brief exit between
+    // 0x3FD frames or status polls; ten seconds cannot span separate sessions.
+    (void)driverMonitoringObserveAp(true, ap);
     apDisplayObserveValidPure(apDisplayHold, dasState4);
     dasAutoLaneChangeState = alcState;
     dasAutoLaneChangeStateValid = alcValid;
@@ -4635,6 +4653,8 @@ static bool driverMonitoringControlApply(bool enabled) {
     if (xSemaphoreTake(canTxBarrierMutex, portMAX_DELAY) != pdTRUE) return false;
     if (saved) {
         portENTER_CRITICAL(&driverMonitoringControlMux);
+        if (driverMonitoringDisableEnabled != enabled)
+            driverMonitoringDisableDelay = {};
         driverMonitoringDisableEnabled = enabled;
         portEXIT_CRITICAL(&driverMonitoringControlMux);
     }
@@ -4715,6 +4735,8 @@ static void featureCfgLoad() {
     }
     if (hasDriverMonitoringControl) {
       portENTER_CRITICAL(&driverMonitoringControlMux);
+      if (driverMonitoringDisableEnabled != persistedDriverMonitoringControl)
+        driverMonitoringDisableDelay = {};
       driverMonitoringDisableEnabled = persistedDriverMonitoringControl;
       portEXIT_CRITICAL(&driverMonitoringControlMux);
     } else {

@@ -15,6 +15,27 @@ static inline bool driverMonitoringDisablePolicyActivePure(
   return dmsEnabled && profileSupported && apStateValid && apActive;
 }
 
+static constexpr uint32_t DRIVER_MONITORING_DISABLE_DELAY_MS_PURE = 10000u;
+struct DriverMonitoringDisableDelayPure {
+  bool tracking = false;
+  bool ready = false;
+  uint32_t startedMs = 0u;
+};
+
+// RAM-only continuous eligibility. A false observation ends the interval;
+// AP-active states may change between 3/4/5/6 without restarting it.
+static inline bool driverMonitoringDisableDelayStepPure(
+    DriverMonitoringDisableDelayPure &s, bool eligible, uint32_t nowMs) {
+  if (!eligible) { s = {}; return false; }
+  if (!s.tracking) {
+    s.tracking = true;
+    s.startedMs = nowMs;
+  }
+  if (!s.ready && uint32_t(nowMs - s.startedMs) >=
+                      DRIVER_MONITORING_DISABLE_DELAY_MS_PURE) s.ready = true;
+  return s.ready;
+}
+
 static inline bool r79DmsApplyFinalOverlayPure(uint8_t data[8], bool active) {
   if (!data || !active || (data[0] & 0x07u) != 1u) return false;
   const bool changed = (data[5] & 0x08u) != 0u;  // bit43

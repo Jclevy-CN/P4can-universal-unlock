@@ -48,6 +48,7 @@ static void invalidateCanTxStateInternal(uint8_t invalidatedBusMask) {
     gateAPActive = false;
     gateNOAActive = false;
     dasAutopilotStateValid = false;
+    (void)driverMonitoringObserveAp(false, false);
     dasAutopilotState4 = 0xFF;
     dasAutoLaneChangeState = 0xFF;
     dasAutoLaneChangeStateValid = false;

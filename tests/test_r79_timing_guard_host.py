@@ -351,6 +351,8 @@ static uint8_t countryOverrideMode=0,countryOverrideMapMode=0;
 static unsigned countryOverrideCancelGeneration=1,lab3f8Generation=1,isaSuppressionGeneration=1;
 static bool labMenuEnabled=false,summonHeartbeatOverrideEnabled=false;
 static bool driverMonitoringDisableEnabled=false,isaSuppressionEnabled=false;
+#include "r79_dms_composition_pure.h"
+static DriverMonitoringDisableDelayPure driverMonitoringDisableDelay = {};
 bool countryOverrideModeValidPure(uint8_t x){return x<10;}bool mapRegionModeValidPure(uint8_t x){return x<10;}
 bool featureCfgPersistLab(bool){io();return nvsOk;}
 static unsigned cancellations=0;

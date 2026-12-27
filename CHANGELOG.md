@@ -1,3 +1,14 @@
+# FSD Lite 4.17 — continuous 10-second AP qualification for DMS disable
+
+- Require saved permission, a supported profile and a valid active AP state for
+  ten continuous seconds before the cabin-monitoring disable overlay is eligible.
+- Reset qualification on AP exit/invalidation, settings changes and recovery.
+  Preserve continuity across active states 3/4/5/6 and the existing latched AP
+  validity model; the delay is RAM-only and survives no reboot.
+- Observe AP transitions even between transmit checks; cover the exact delay
+  boundary, interruption, settings persistence, lock order and millis rollover.
+- Update the settings hint and REV3 artifact version to 4.17.
+
 # FSD Lite 4.16 — AP high beam correction using the 4.10 baseline
 
 - Restore the AP run latch, 500 ms edge guard, lamp report selection and bounded

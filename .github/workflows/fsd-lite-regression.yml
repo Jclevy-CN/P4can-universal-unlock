@@ -46,6 +46,7 @@ jobs:
           node tests/test_fsd_ambient_ui.cjs
           python3 tests/test_door_hazard_host.py
           python3 tests/test_p4_vehicle_context_host.py
+          python3 tests/test_driver_monitoring_delay_host.py
   dashboard-dom:
     runs-on: ubuntu-22.04
     timeout-minutes: 10
@@ -96,7 +97,7 @@ jobs:
             printf '\n-DP4_LIGHTING_CLOSED_COURSE=1\n' >> "$sketch/build_opt.h"
             variant="COURSE-TEST"
           fi
-          prefix="P4-CAN-FSD-Lite.4.16-REV3-$variant"
+          prefix="P4-CAN-FSD-Lite.4.17-REV3-$variant"
           echo "ARTIFACT_PREFIX=$prefix" >> "$GITHUB_ENV"
           arduino-cli compile --fqbn "$FQBN" --build-path "$RUNNER_TEMP/p4-build" --output-dir "$RUNNER_TEMP/p4-firmware" "$sketch" 2>&1 | tee "$RUNNER_TEMP/p4-artifacts/compile.log"
           name="$(basename "$sketch").ino"
