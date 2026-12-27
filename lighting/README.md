@@ -1,3 +1,36 @@
+# Current AP high beam behavior
+
+The sole behavior baseline is Lite 4.10 commit
+`0d4e99bf6e20d8464346314b2c68fb0b5496460f`. This section supersedes the
+historical AP handoff/course descriptions below. Brake, fog and ambient behavior
+remain on the current branch.
+
+Saved permission alone produces no beam output. A genuine PUSH or normalized
+steering-wheel button press toggles the same `LightingAp1RunPure` latch with its
+500 ms accepted-edge guard. AP loss, permission loss, input timeout, profile
+change, recovery and transport hold reset the run. The button adapter requires
+a released sample before a press; startup, held inputs and self echoes cannot
+create an edge. It has no beam-control state machine.
+
+Both inputs use the same 4.10 BODY 0x3E9 decision composer and lamp-report
+selection. There is no OEM latch/bilateral-ON prerequisite, native-dip permanent
+relinquishment or fixed session duration. Unrelated bits and AHLB override remain
+as received. Cancellation emits no forced OFF decision. Failed enqueue retains
+the baseline run and retry quota rather than changing the control policy.
+
+Stalk recovery retains the exact 4.10 four-PUSH train, 10 ms spacing, 300 ms retry
+interval, eight-attempt limit and own-echo suppression. A physical stalk replay
+requires the stalk profile and a fresh valid 0x249 template. Button-only profiles
+do not invent a stalk or button replay waveform: their adapter changes input
+only. Shared 0x3E9 behavior does not prove equal physical lamp acceptance.
+
+`tests/fixtures/lighting_4_10` pins the actual source for differential host tests.
+Legacy `apCourse*` API keys remain compatible diagnostics; they do not select a
+second strategy. Host tests do not establish vehicle acceptance; no target
+firmware or on-vehicle validation is claimed.
+
+---
+
 # Lighting Features integration
 
 AP Forced High Beam, High Beam Strobe, Rear Fog Strobe and Dynamic Brake Light are active. The pure reference

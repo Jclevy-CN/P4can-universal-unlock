@@ -1,3 +1,12 @@
+# FSD Lite 4.16 — AP high beam correction using the 4.10 baseline
+
+- Restore the AP run latch, 500 ms edge guard, lamp report selection and bounded
+  stalk recovery from `0d4e99bf6e20d8464346314b2c68fb0b5496460f` (Lite 4.10).
+- Normalize a fresh steering-wheel button press into the same run event.
+  Remove native-latch/bilateral-ON prerequisites and dip relinquishment.
+- Preserve 4.15 brake validation, switch arbitration, transport and final TX guards.
+- Pin 4.10 source fixtures and compare latch, report, retry and composer behavior.
+
 # FSD Lite 4.15 — 2026-12-27
 
 - Remove the inactive hard-press dynamic brake option, calibration placeholder,

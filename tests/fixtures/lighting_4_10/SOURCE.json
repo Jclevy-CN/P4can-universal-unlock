@@ -1,0 +1,10 @@
+{
+  "repository": "Jclevy-CN/P4can-universal-unlock",
+  "commit": "0d4e99bf6e20d8464346314b2c68fb0b5496460f",
+  "version": "v3.39.0-fsd-lite.4.10",
+  "encoding": "UTF-8, LF normalized, one terminal newline",
+  "files": {
+    "lighting_reference_pure.h": "1eeb81402133af6fc8a5a6250287c72bb9133f0e9f14d50be6caba4cf07d8898",
+    "lighting_runtime.h": "172ec223e911e63ca2fbdc40dcb554951d4385142a0e73197867ce0f6ae66bd2"
+  }
+}

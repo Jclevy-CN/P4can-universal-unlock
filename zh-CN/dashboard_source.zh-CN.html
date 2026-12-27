@@ -1283,7 +1283,7 @@ function renderLighting(s){
   const ap=$("lightingAp"), hs=$("lightingHighStrobe"), rf=$("lightingRearFog"), br=$("lightingBrake");
   if(ap){ap.checked=!!s?.apForcedHighBeam;ap.disabled=busy||!ready||(!s.apHighBeamSupported&&!ap.checked);}
   const apTitle=$('lightingApTitle');if(apTitle)apTitle.textContent='辅助驾驶远光灯';
-  const apHint=$('lightingApInputHint');if(apHint)apHint.textContent=s?.apHighBeamInput==='button'?'短按方向盘远光按键启动，再按取消；原车确认后写入，主动降光后仅观察。':s?.apHighBeamInput==='stalk'?'前推拨杆启动，再推取消；原车确认后写入，主动降光后仅观察。':'当前车型远光输入未确认。';
+  const apHint=$('lightingApInputHint');if(apHint)apHint.textContent=s?.apHighBeamInput==='button'?'短按方向盘远光按键启动，再按取消；沿用 4.10 拨杆车型的远光控制逻辑。':s?.apHighBeamInput==='stalk'?'前推拨杆启动，再推取消；沿用 4.10 远光决策和有界补发逻辑。':'当前车型远光输入未确认。';
   if(hs){hs.checked=!!s?.highBeamStrobe;hs.disabled=busy||!highReady;}
   if(rf){rf.checked=!!s?.rearFogStrobe;rf.disabled=busy||!ready;}
   if(br){br.value=Number(s?.dynamicBrakeMode)===1?"1":"0";br.disabled=busy||!ready;}
@@ -1333,7 +1333,7 @@ function renderLighting(s){
   const parts=[];
   if(s.configOk===false)parts.push('配置存储异常，自动控制已停止，请重新保存或重置');
   if(s.strobeRunning)parts.push('爆闪中（再次按下停止）');
-  if(s.apRunning)parts.push(s.apCourseTestActive?((s.apCourseOutputAllowed?'远光请求中':s.apCourseRelinquished?'原车降光 · 观察中':'等待原车确认 · 观察中')+' · '+String(s.apCourseRunSec??0)+'s'):s.apHighBeamInput==='button'?'原车远光常亮已确认':'辅助驾驶远光');
+  if(s.apRunning)parts.push((s.apCourseOutputAllowed?'辅助驾驶远光请求中':'辅助驾驶远光暂停')+' · '+String(s.apCourseRunSec??0)+'s');
   if(s.apHighBeamSupported&&s.apForcedHighBeam&&s.apActive&&!s.apCourseTestActive)parts.push('辅助驾驶远光待命');
   if(s.fogRunning)parts.push(s.fogAutoRunning?'后雾灯剩余 '+(s.fogRemaining??Math.ceil((s.fogEdge??0)/2))+' 次':'后雾灯 '+(s.fogEdge??0)+'/'+((s.fogSec??6)*10));
   const trigger=['三连按','长按','三连按或长按'][Number(s.highTrig??0)]||'三连按';

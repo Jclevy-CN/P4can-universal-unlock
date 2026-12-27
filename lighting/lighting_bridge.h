@@ -77,7 +77,6 @@ static String ffLightingConfigJson() {
   portEXIT_CRITICAL(&stateMux);
   const uint32_t statusNow=millis();
   const bool apGateNow=lightingApSnapshot(statusNow);
-  const bool courseApNow=lightingApCourseSnapshot(statusNow);
   portENTER_CRITICAL(&lightingSettingsMux);
   const bool configOk=lightingConfigOk;
   const bool ap = lightingPermission;
@@ -85,16 +84,16 @@ static String ffLightingConfigJson() {
   const bool fog = lightingRearFogPermission;
   const uint8_t brakeMode = lightingBrakeMode;
   const auto apInput=activeProfileHighBeamInput();
-  const bool courseRunning=configOk&&ap&&apGateNow&&courseApNow&&
-    apInput!=HIGH_BEAM_INPUT_NONE&&lightingState.apInputKind==uint8_t(apInput)&&lightingCourseInputsReady(lightingState,statusNow)&&
-    lightingApButtonCourseActive(lightingState.run,true,statusNow);
-  const bool courseOutputAllowed=courseRunning&&lightingApButtonCourseOutputAllowed(
-    lightingState.run,true,lightingCourseOemAllows(lightingState,statusNow),statusNow);
-  const bool nativeConfirmed=courseRunning&&lightingCourseOemAllows(lightingState,statusNow);
-  const bool courseRelinquished=courseRunning&&lightingState.run.relinquished;
-  const uint64_t courseElapsed=courseRunning?lightingState.run.elapsedMs/1000u:0u;
-  const uint32_t courseRunSec=courseElapsed>0xffffffffu?0xffffffffu:uint32_t(courseElapsed);
-  const bool running=courseRunning;
+  const bool running=configOk&&ap&&apGateNow&&apInput!=HIGH_BEAM_INPUT_NONE&&
+    lightingState.apInputKind==uint8_t(apInput)&&lightingApInputFresh(lightingState,statusNow)&&lightingState.run.running;
+  // Retain response keys for dashboard compatibility; these are diagnostics,
+  // never prerequisites for the shared 4.10 run or output.
+  const bool courseRunning=running;
+  const bool courseOutputAllowed=running&&!lightingStrobeOwns249(lightingState.strobe);
+  const bool nativeConfirmed=running&&lightingState.beamLitNow;
+  const bool courseRelinquished=false;
+  const uint32_t courseRunSec=running&&lightingState.run.lastEdgeMs!=0u?
+    uint32_t(statusNow-lightingState.run.lastEdgeMs)/1000u:0u;
   const auto brakeDecision=lightingState.brakeDecision;
   const bool strobeRunning = lightingState.strobe.high.armed;
   const bool fogRunning = lightingState.strobe.fogEdges != 0u;

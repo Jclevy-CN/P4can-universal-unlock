@@ -95,18 +95,36 @@ void scroll(bool held,uint8_t mux=1,uint8_t bus=0){uint8_t d[8]={mux,uint8_t(hel
 void fogTemplate(){uint8_t d[8]={0x54,0x23,0x11,0x87,0x42,0x98,0xba,0xdc};lightingObserve(0,0x273,8,d,3,now);}
 void armHigh(){rawStalk(0,0);for(uint8_t i=0;i<3;i++){now+=100;rawStalk(1,2*i+1);if(i<2){now+=100;rawStalk(0,2*i+2);}}}
 int main(){
- // Shared feedback-gated request; a genuine released-to-pressed edge is mandatory.
- reset();assert(lightingSettingsSave(true,0));body();beamFeedback();stalk(0);lightingService();assert(sent.empty());
+ // 4.10 stalk baseline: permission alone is silent; PUSH toggles the run.
+ reset();assert(lightingSettingsSave(true,0));body();stalk(0);lightingService();assert(sent.empty());
  stalk(2,0,1);lightingService();assert(!lightingState.run.running&&sent.empty());
  stalk(2);lightingService();assert(lightingState.run.running&&sent.size()==1&&sent.back().can_id==0x3e9);
+ assert((sent.back().data[1]&0x18)==0x10&&sent.back().data[3]==0xa1);
  assert(sent.back().data[7]==teslaAdditiveChecksumPure(0x3e9,sent.back().data));
- now+=100;fresh();body();beamFeedback(3,0);stalk(0);auto n=sent.size();lightingService();
- assert(lightingState.run.running&&lightingState.run.relinquished&&sent.size()==n);
- now+=100;fresh();body();beamFeedback();stalk(0);lightingService();assert(sent.size()==n);
- now+=100;fresh();body();beamFeedback();stalk(2);lightingService();assert(!lightingState.run.running&&sent.size()==n);
- now+=100;fresh();body();beamFeedback();stalk(0);lightingService();
- now+=100;fresh();body();beamFeedback();stalk(2);lightingService();assert(lightingState.run.running);
- now+=100;fresh();body();beamFeedback(2,0x80);n=sent.size();lightingService();assert(!lightingState.run.running&&sent.size()==n);
+ // A fresh dark report retains the decision and starts the original four-PUSH train.
+ now+=130;fresh();body();stalk(0);dark();lightingService();
+ assert(lightingState.run.running&&lightingState.train.attempts==1&&lightingState.train.left==3);
+ for(int i=0;i<3;i++){now+=10;fresh();body();stalk(0);lightingService();}
+ assert(lightingState.train.left==0);
+ unsigned pushes=0;for(const auto &f:sent)if(f.can_id==0x249){pushes++;assert(((f.data[1]>>4)&3u)==2u);assert(f.data[0]==leftStalkChecksumPure(f.data,f.data[1]&15u));}
+ assert(pushes==4);
+ // A newer DAS_AUTO report does not cancel the run or suppress the 3E9 stream.
+ now+=100;fresh();body();stalk(0);beamFeedback(3,0);lightingService();assert(lightingState.run.running&&sent.back().can_id==0x3e9);
+ // A second genuine PUSH after the 500 ms edge guard hands back without an OFF write.
+ now=1100;fresh();body();stalk(0);stalk(2);auto n=sent.size();lightingService();assert(!lightingState.run.running&&sent.size()==n);
+ // Failed replay enqueue retains the frame quota/counter; darkness is bounded.
+ reset();lightingSettingsSave(true,0);body();stalk(0);stalk(2);lightingService();
+ now+=130;fresh();body();stalk(0);dark();txSuccess=false;lightingService();
+ assert(lightingState.train.left==4&&lightingState.stalk.counter==7);
+ now+=10;fresh();body();stalk(0);dark();txSuccess=true;lightingService();
+ assert(lightingState.train.left==3&&lightingState.stalk.counter==8);
+ for(int i=0;i<400;i++){now+=10;fresh();body();stalk(0);dark();lightingService();}
+ assert(lightingState.run.running&&lightingState.train.spent&&lightingState.train.attempts==8&&lightingState.train.left==0);
+ n=sent.size();now+=100;fresh();body();stalk(0);dark();lightingService();
+ assert(sent.size()==n+1&&sent.back().can_id==0x3e9);
+ // AP loss resets the latch and pending replay; re-entry alone is silent.
+ gateAPActive=false;now+=20;stalk(0);n=sent.size();lightingService();assert(!lightingState.run.running&&sent.size()==n);
+ gateAPActive=true;now+=20;fresh();body();stalk(0);lightingService();assert(sent.size()==n);
  // Dynamic brake: agreeing pedal signals, OEM lamp, D and >8 km/h.
  reset();assert(lightingSettingsSave(false,1));body();pedal(true,false);lightingService();assert(sent.size()==1);
  assert(sent.back().data[0]==0xf1&&sent.back().data[1]==0x09&&sent.back().data[3]==0xa1&&(sent.back().data[2]&0x40));
@@ -120,7 +138,7 @@ int main(){
  n=sent.size();passive=true;now+=20;lightingService();assert(sent.size()==n);passive=false;ready=false;lightingService();assert(sent.size()==n);ready=true;
  canTxBarrierState.epoch++;lightingService();assert(sent.size()==n&&!lightingState.body.valid);
  reset();lightingSettingsSave(true,0);body();beamFeedback();stalk(0);stalk(2);txSuccess=false;lightingService();
- assert(!lightingState.run.running&&lightingState.body.counter==3);
+ assert(lightingState.run.running&&lightingState.body.counter==3);
  // Reject malformed frames and never arm the saved permission on stalkless profiles.
  reset();uint8_t bad[8]={};lightingObserve(0,0x249,3,bad,3,now);lightingObserve(0,0x249,4,bad,3,now);lightingObserve(0,0x3e9,8,bad,3,now);assert(!lightingState.stalk.valid&&!lightingState.body.valid);
  lightingSettingsSave(true,0);testVehicleProfile=VEHICLE_MODEL_3_HIGHLAND;activeTurnSignalVariant=2;stalk(2);body();lightingService();assert(!lightingState.run.running&&sent.empty());activeTurnSignalVariant=1;
@@ -169,22 +187,25 @@ int main(){
  server.args={{"apForcedHighBeam","1"}};httpFfLightingUpdate();assert(server.status==200);
  body();stalk(0);stalk(2);lightingService();assert(!lightingState.run.running&&sent.empty());
  auto button=[&](bool down){uint8_t d[8]={1,0,0,0,0,uint8_t(down?0x80:0),0,0};lightingObserve(P4_BODY,0x3c2,8,d,3,now);};
- auto samples=[&](){fresh();body();beamFeedback();};
+ auto samples=[&](){fresh();body();}; // lamp/latch feedback is not a start prerequisite
  samples();button(true);lightingService();assert(!lightingState.run.running&&sent.empty());
  now+=100;samples();button(false);lightingService();
  now+=100;samples();button(true);lightingService();
  assert(lightingState.run.running&&sent.size()==1&&sent.back().can_id==0x3e9);
  const uint32_t courseStart=now;
  while(now-courseStart<3600000u){now+=100;samples();button(false);lightingService();}
- assert(lightingState.run.running&&lightingState.run.elapsedMs==3600000u);
+ assert(lightingState.run.running);
  assert(ffLightingConfigJson().find("\"apCourseRunSec\":3600")!=std::string::npos);
  n=sent.size();now+=100;samples();beamFeedback(3,0);button(false);lightingService();
- assert(lightingState.run.running&&lightingState.run.relinquished&&sent.size()==n);
- now+=100;samples();button(false);lightingService();assert(sent.size()==n);
+ assert(lightingState.run.running&&sent.size()==n+1);
+ now+=100;samples();button(false);lightingService();assert(sent.size()==n+2);
  now+=100;samples();button(true);lightingService();assert(!lightingState.run.running);
- now+=100;samples();button(false);lightingService();
- now+=100;samples();button(true);txSuccess=false;lightingService();assert(!lightingState.run.running);txSuccess=true;
+ now+=500;samples();button(false);lightingService();
+ now+=100;samples();button(true);txSuccess=false;lightingService();assert(lightingState.run.running);txSuccess=true;
  for(const auto &f:sent)assert(f.can_id==0x3e9);
+ // Button timeout resets the adapter; a held input cannot restart it.
+ now+=351;samples();lightingService();assert(!lightingState.run.running);
+ button(true);lightingService();assert(!lightingState.run.running);
  reset();testVehicleProfile=VEHICLE_MODEL_3_HIGHLAND;assert(lightingSettingsSave(true,0,true,false));assert(lightingHighTriggerSave(1));
  samples();button(false);now+=100;samples();button(true);lightingService();
  assert(lightingState.run.running&&!lightingState.strobe.high.armed);

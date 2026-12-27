@@ -36,16 +36,4 @@ int main(){
  b[2]=2;lightingBrakeObserveIbst(ibst,b,5,300);assert(!lightingBrakeDecisionPure(esp,ibst,300,1,true,4,1000).requested);
  lightingBrakeObserveIbst(ibst,b,4,300);assert(!ibst.valid);
  e[0]^=1;lightingBrakeObserveEsp(esp,e,8,350);assert(!esp.valid);
- // The same core must behave the same for equivalent normalized inputs.
- LightingApButtonCoursePure stalk,button;
- for(uint32_t t=100;t<=3601000;t+=100){
-  const bool pressed=t==200;
-  lightingApButtonCourseObserve(stalk,true,pressed,t);
-  lightingApButtonCourseObserve(button,true,pressed,t);
-  const bool allowed=t<3600000u;
-  lightingApButtonCourseFeedback(stalk,allowed);lightingApButtonCourseFeedback(button,allowed);
-  assert(stalk.running==button.running&&stalk.elapsedMs==button.elapsedMs);
-  assert(lightingApButtonCourseOutputAllowed(stalk,true,allowed,t)==lightingApButtonCourseOutputAllowed(button,true,allowed,t));
- }
- assert(stalk.relinquished&&button.relinquished);
 }
