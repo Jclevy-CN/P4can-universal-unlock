@@ -1,3 +1,13 @@
+# FSD Lite 4.18 — stop HOME telemetry blanking under concurrent CAN RX
+
+- Sample each live bus RX timestamp before reading its comparison clock.
+  A producer tick after the old caller clock could wrap an unsigned age and
+  intermittently blank gear, brake, torque and steering on healthy buses.
+- Add a production-serializer regression with 1,000 concurrent-RX polls, real
+  fault/setup/stale-data invalidation, recovery epochs and millis rollover.
+- Preserve existing signal freshness and vehicle-control behavior; no display
+  cache or extended freshness timeout is introduced.
+
 # FSD Lite 4.17 — continuous 10-second AP qualification for DMS disable
 
 - Require saved permission, a supported profile and a valid active AP state for

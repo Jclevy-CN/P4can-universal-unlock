@@ -5686,8 +5686,12 @@ static void httpBlinkATxMode() {
 // includes slow/on-demand groups so HTTP requests never overlap just to refresh UI.
 // HOME-only telemetry. Reuse the validated chassis observer without querying
 // or changing SmartShift's execution state. Unsupported routes remain unknown.
-static bool homeBusReadyForStatus(uint8_t bus, uint32_t now) {
+static bool homeBusReadyForStatus(uint8_t bus) {
   const uint32_t last=__atomic_load_n(&p4CanLastRxMs[bus],__ATOMIC_RELAXED);
+  // RX can run between the caller's sample and this load. Read the live
+  // timestamp first, then the clock: otherwise a fresh +1 ms RX wraps the
+  // unsigned age and intermittently clears every HOME metric on that bus.
+  const uint32_t now=(uint32_t)millis();
   return !canSubsystemBusy && !vehicleProfileSetupMode && !vehicleProfileNvsError &&
       p4CanOnline[bus] && p4CanState[bus]==TWAI_STATE_RUNNING &&
       last && uint32_t(now-last)<=CAN_TRAFFIC_UI_FRESH_MS;
@@ -5702,9 +5706,9 @@ static void homeVehicleWriteStatus(JsonWriterArduino &jw) {
   portEXIT_CRITICAL(&gearHintDisplayMux);
   portENTER_CRITICAL(&nagCtxMux); nag=nagCtx; portEXIT_CRITICAL(&nagCtxMux);
   observedNow=millis();
-  const bool chassisReady=gearShiftProfileSupported() && homeBusReadyForStatus(P4_CHASSIS,observedNow);
+  const bool chassisReady=gearShiftProfileSupported() && homeBusReadyForStatus(P4_CHASSIS);
   HomeVehicleStatusPure v=homeVehicleFromInputsPure(in,observedNow,chassisReady);
-  const bool partyReady=homeBusReadyForStatus(P4_PARTY,observedNow);
+  const bool partyReady=homeBusReadyForStatus(P4_PARTY);
   // A proven Party speed source is also available on YL. Never infer its
   // brake or steering layout from standard-car identifiers.
   if(!v.speedValid && activeProfileNagTorqueSupported() && partyReady &&

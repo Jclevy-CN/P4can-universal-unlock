@@ -80,9 +80,9 @@
 #include "json_writer_arduino.h"
 
 #if defined(P4_LIGHTING_CLOSED_COURSE) && P4_LIGHTING_CLOSED_COURSE == 1
-#define FW_VERSION "v3.39.0-fsd-lite.4.17-course-test"
+#define FW_VERSION "v3.39.0-fsd-lite.4.18-course-test"
 #else
-#define FW_VERSION "v3.39.0-fsd-lite.4.17"
+#define FW_VERSION "v3.39.0-fsd-lite.4.18"
 #endif
 
 
