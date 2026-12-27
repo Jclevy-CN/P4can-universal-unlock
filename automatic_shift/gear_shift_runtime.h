@@ -213,11 +213,16 @@ static inline bool gearShiftProtocolSupported(bool juniper, gearshift::Protocol 
   return protocol == gearshift::Protocol::Auto ||
       protocol == gearShiftEffectiveProtocol(juniper, protocol);
 }
-static constexpr configtxn::Keys gearShiftConfigKeys{"ssCfgA","ssCfgB","ssCfgCommit"};
+static constexpr configtxn::Keys gearShiftLegacyKeys{"ssCfgA","ssCfgB","ssCfgCommit"};
+// A separate record keeps pre-rollback preferences but requires fresh consent.
+static constexpr configtxn::Keys gearShiftConfigKeys{"ss2CfgA","ss2CfgB","ss2CfgCommit"};
 static inline void gearShiftConfigLoad() {
   gearshift::Config loaded;
   uint8_t bytes[gearshift::kConfigV6Size]={}; size_t length=0;
-  const auto status=configtxn::load("features",gearShiftConfigKeys,bytes,sizeof(bytes),length);
+  auto status=configtxn::load("features",gearShiftConfigKeys,bytes,sizeof(bytes),length);
+  const bool currentRecord=status==configtxn::Result::Valid;
+  if(status==configtxn::Result::Missing)
+    status=configtxn::load("features",gearShiftLegacyKeys,bytes,sizeof(bytes),length);
   bool present=status!=configtxn::Result::Missing;
   gearShiftConfigReadOk=status==configtxn::Result::Valid && gearShiftDeserializeConfig(bytes,length,loaded);
   if (status==configtxn::Result::Missing) {
@@ -239,7 +244,7 @@ static inline void gearShiftConfigLoad() {
   // CAN observations, the brake epoch and pending actions are never persisted.
   // Do not restore permission from a legacy configuration relying on a
   // removed brake bypass or from an unsupported profile/protocol/speed bus.
-  loaded.enabled=present && gearShiftConfigReadOk && loaded.enabled &&
+  loaded.enabled=present && gearShiftConfigReadOk && loaded.enabled && currentRecord &&
       !loaded.brakeBypass && gearShiftConfiguredSpeedSupported(loaded) &&
       gearShiftProtocolSupported(activeVehicleProfile == VEHICLE_MODEL_Y_JUNIPER,loaded.protocol);
   loaded.brakeBypass=false;

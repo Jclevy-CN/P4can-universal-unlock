@@ -88,16 +88,16 @@ int main(){
  // Saved OFF survives restart too.
  auto disabledCfg=cfg;disabledCfg.enabled=false;assert(gearShiftConfigSave(disabledCfg));
  gearShiftConfigLoad();assert(gearShiftConfigReadOk&&!gearShiftConfig.enabled);
- // Valid legacy records get the same permission policy as committed records.
+ // Import preferences with execution off until the user saves again.
  uint8_t legacyRecord[gearshift::kConfigV6Size]={};
  auto legacyLen=gearshift::serializeConfig(cfg,legacyRecord);
  nvs.clear();blob.assign(legacyRecord,legacyRecord+legacyLen);
- gearShiftConfigLoad();assert(gearShiftConfigReadOk&&gearShiftConfig.enabled);
+ gearShiftConfigLoad();assert(gearShiftConfigReadOk&&!gearShiftConfig.enabled&&gearShiftConfig.speedBus==1);
  // Unsupported vehicle or protocol never arms on load.
  activeVehicleProfile=1;gearShiftConfigLoad();assert(!gearShiftConfig.enabled);
  activeVehicleProfile=VEHICLE_MODEL_Y_JUNIPER;gearShiftConfigLoad();assert(!gearShiftConfig.enabled);
  activeVehicleProfile=3;routeSupported=false;gearShiftConfigLoad();assert(!gearShiftConfig.enabled);
- routeSupported=true;gearShiftConfigLoad();assert(gearShiftConfig.enabled);
+ routeSupported=true;gearShiftConfigLoad();assert(!gearShiftConfig.enabled);
  auto bypassCfg=cfg;bypassCfg.brakeBypass=true;
  legacyLen=gearshift::serializeConfig(bypassCfg,legacyRecord);
  blob.assign(legacyRecord,legacyRecord+legacyLen);gearShiftConfigLoad();
