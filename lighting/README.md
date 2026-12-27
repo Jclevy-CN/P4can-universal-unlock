@@ -133,10 +133,9 @@ warning, 3 unavailable. The actual Model Y HW4 interface mapping and checksum
 are not validated on hardware. The candidate ModelY 2026.26.6.5
 UI_ambientLightingCtrls layout from [talas9/tesla-can-signal-db](https://github.com/talas9/tesla-can-signal-db/blob/main/docs/modely/2026.26.6.5/veh/ui/ui_ambientlightingctrls.md) supplies six
 target bits. Isolated bench mode uses a shared six-zone engine for turn,
-blind and AP intents. Blind targets are front door + instrument panel on the
-corresponding side; never rear doors. Each region has its own genuine OEM
-baseline with a 1500ms expiration. Both regions on a warned side must have
-valid baselines before a warning request is generated. Invalid/disabled
+blind and AP intents. Blind warnings target only the corresponding instrument panel
+(IPFL / IPFR). Each panel requires its own fresh OEM baseline (1500 ms).
+Door baselines are independent of warning eligibility. Invalid/disabled
 templates and rapid OEM streaming relinquish ownership.
 
 A new genuine OEM frame addressing an owned region supersedes its software

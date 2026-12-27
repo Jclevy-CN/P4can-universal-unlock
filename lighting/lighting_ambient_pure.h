@@ -218,9 +218,9 @@ static inline uint8_t lightingAmbientBlindLevel(const LightingAmbientBlindSample
 // Compact mask bit order: DOORFL, DOORFR, DOORRL, DOORRR, IPFL, IPFR.
 // Isolated bench only: the gateway mapping and receiver behavior are not
 // proven on this vehicle. Never infer per-zone colors from partial OEM frames.
-static constexpr uint8_t LIGHTING_AMBIENT_ZONE_LEFT=0x11u;
-static constexpr uint8_t LIGHTING_AMBIENT_ZONE_RIGHT=0x22u;
-static constexpr uint8_t LIGHTING_AMBIENT_ZONE_FRONT=0x33u;
+static constexpr uint8_t LIGHTING_AMBIENT_ZONE_LEFT=0x10u;
+static constexpr uint8_t LIGHTING_AMBIENT_ZONE_RIGHT=0x20u;
+static constexpr uint8_t LIGHTING_AMBIENT_ZONE_PANELS=0x30u;
 static inline uint8_t lightingAmbientZonesPure(const uint8_t *frame){
   return uint8_t((frame[5]>>3)|((frame[6]&1u)<<5));
 }

@@ -1,3 +1,9 @@
+# FSD Lite 4.20 - panel-only blind warnings
+
+- Target IPFL/IPFR only. Each side uses its own fresh OEM template.
+- Remove door/panel alternation and test warning and restore masks.
+- Physical panel mapping still requires vehicle confirmation.
+
 # FSD Lite 4.18 — stop HOME telemetry blanking under concurrent CAN RX
 
 - Sample each live bus RX timestamp before reading its comparison clock.

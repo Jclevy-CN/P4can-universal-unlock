@@ -15,7 +15,6 @@ struct LightingAmbientZoneEngine {
   uint32_t originalSeq=0, relinquished=0, expired=0;
   bool enabled=false;
   uint8_t cursor=0;
-  bool panelNext=false;
 };
 struct LightingAmbientIntent {
   LightingAmbientOwner owner=LightingAmbientOwner::None;
@@ -45,7 +44,6 @@ static inline uint8_t lightingZoneOwnerMask(const LightingAmbientZoneEngine &e,L
   return mask;
 }
 static inline void lightingZoneYield(LightingAmbientZoneEngine &e){
-  e.panelNext=false;
   for(auto &z:e.zone){
     if(z.owner!=LightingAmbientOwner::None)++e.relinquished;
     z.owner=LightingAmbientOwner::None;z.valid=false;
@@ -105,28 +103,19 @@ static inline LightingAmbientZonePlan lightingZonePlan(LightingAmbientZoneEngine
     uint8_t frame[7];lightingZoneSyncPlanFrame(frame,z,wanted,bit);
     const auto owner=wanted?wanted->owner:LightingAmbientOwner::None;
     if(z.owner==owner&&(owner==LightingAmbientOwner::None||lightingZoneSameValue(frame,z.sent)))return;
-    // Restore the two warning groups independently as well.
-    if(!wanted&&z.owner==LightingAmbientOwner::Blind&&p.zones&&
-       ((p.zones&0x30u)!=0u)!=(i>=4u))return;
     if(!p.zones){memcpy(p.frame,frame,7);p.owner=owner;}
     else if(p.owner!=owner||!lightingZoneSameValue(p.frame,frame))return;
     p.zones|=bit;lightingAmbientSetZonesPure(p.frame,p.zones);
   };
-  // Give the door and instrument panel independent OEM follow windows.
-  // A combined mask can be consumed by the door alone. Keep the same
-  // one-frame budget and fall through when the preferred group is current.
+  // Blind warnings are restricted to IPFL/IPFR even for a legacy combined request.
   if(intents[0].owner==LightingAmbientOwner::Blind){
-    constexpr uint8_t doors=0x03u, panels=0x30u;
-    for(unsigned pass=0;pass<2;++pass){
-      const bool panelFirst=pass==0 ? e.panelNext : !e.panelNext;
-      const uint8_t group=panelFirst?panels:doors;
-      for(uint8_t n=0;n<6;++n){
-        const uint8_t i=(e.cursor+n)%6u;
-        if((group&intents[0].zones)&(1u<<i))append(i,&intents[0]);
-      }
-      if(p.zones)return p;
+    const uint8_t panels=intents[0].zones&LIGHTING_AMBIENT_ZONE_PANELS;
+    for(uint8_t n=0;n<6;++n){
+      const uint8_t i=(e.cursor+n)%6u;
+      if(panels&(1u<<i))append(i,&intents[0]);
     }
-  }else e.panelNext=false;
+    if(p.zones)return p;
+  }
   for(uint8_t n=0;n<6;n++){const uint8_t i=(e.cursor+n)%6u; if(!lightingZoneIntent(intents,1u<<i))append(i,nullptr);}
   if(p.zones)return p;
   for(uint8_t j=1;j<3;j++){
@@ -140,7 +129,6 @@ static inline bool lightingZoneAccept(LightingAmbientZoneEngine &e,const Lightin
   for(uint8_t i=0;i<6;i++)if(p.zones&(1u<<i)){
     auto &z=e.zone[i];z.owner=p.owner;memcpy(z.sent,p.frame,7);
   }
-  if(p.owner==LightingAmbientOwner::Blind)e.panelNext=(p.zones&0x03u)!=0u;
   // Round-robin within equal priority when OEM metadata makes groups
   // incompatible; never rotate a lower-priority effect ahead of a warning.
   const uint8_t old=e.cursor;

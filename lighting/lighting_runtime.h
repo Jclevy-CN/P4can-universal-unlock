@@ -563,13 +563,8 @@ static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &
     lightingZoneExpire(s.ambZones,now);
     lightingAmbientSyncZoneStatus(s);
     const uint8_t ready=lightingZoneReadyMask(s.ambZones,now);
-    // A warning side needs both independent baselines before requesting it.
-    uint8_t warning=0;
-    if((desiredBlindZones&LIGHTING_AMBIENT_ZONE_LEFT)==LIGHTING_AMBIENT_ZONE_LEFT&&
-       (ready&LIGHTING_AMBIENT_ZONE_LEFT)==LIGHTING_AMBIENT_ZONE_LEFT)warning|=LIGHTING_AMBIENT_ZONE_LEFT;
-    if((desiredBlindZones&LIGHTING_AMBIENT_ZONE_RIGHT)==LIGHTING_AMBIENT_ZONE_RIGHT&&
-       (ready&LIGHTING_AMBIENT_ZONE_RIGHT)==LIGHTING_AMBIENT_ZONE_RIGHT)warning|=LIGHTING_AMBIENT_ZONE_RIGHT;
-    // Reserve the warned side even if its template is incomplete.
+    // Each panel needs only its own fresh OEM baseline.
+    const uint8_t warning=uint8_t(ready&desiredBlindZones);
     const uint8_t other=uint8_t(ready&~desiredBlindZones);
     const LightingAmbientIntent intents[3]={
       lightingAmbientEffect(s,warning?LightingAmbientOwner::Blind:LightingAmbientOwner::None,now,true,warning),
