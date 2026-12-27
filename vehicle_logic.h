@@ -1745,32 +1745,74 @@ static volatile uint8_t apDriveProfileRegenRaw = AP_DRIVE_REGEN_REDUCED_RAW;
 static volatile uint32_t apDriveProfileTxOk = 0;
 static volatile uint32_t apDriveProfileTxFail = 0;
 
-static bool apDriveProfileGateOpen() {
-  if (!activeProfileApDriveProfileSupported()) return false;
-  bool enabled, valid;
-  uint8_t state4;
+// Use the existing 3 s DAS freshness budget only for pedal ownership.
+static constexpr uint32_t PEDAL_DAS_FRESH_MS = R79_AP_DAS_FRESH_MS;
+static uint32_t pedalDasEpoch = 0, pedalDasMs = 0, pedalOwnershipRevision = 0; // stateMux
+static uint32_t pedalStockEpoch = 0, pedalTemplateRevision = 0; // pedalMapMux
+
+struct PedalDriveState {
+  bool valid, enabled;
+  uint8_t mode, regen;
+  uint32_t epoch, ownership;
+  bool fresh(uint32_t expected) const { return valid && expected && epoch == expected; }
+  bool ap() const { return enabled && (mode == 3 || mode == 4 || mode == 5); }
+  bool manual() const { return dasStateManualPure(valid, mode); }
+};
+
+static PedalDriveState pedalDriveSnapshot() {
   portENTER_CRITICAL(&stateMux);
-  enabled = apDriveProfileEnabled;
-  valid = dasAutopilotStateValid;
-  state4 = dasAutopilotState4;
+  const uint32_t now = uint32_t(millis());
+  // Latch expiry locally: a later millis() wrap cannot reopen an expired gate.
+  if (uint32_t(now-pedalDasMs) > PEDAL_DAS_FRESH_MS) pedalDasEpoch=0;
+  const PedalDriveState result = {
+      dasAutopilotStateValid && pedalDasEpoch!=0,
+      apDriveProfileEnabled, dasAutopilotState4, apDriveProfileRegenRaw, pedalDasEpoch, pedalOwnershipRevision};
   portEXIT_CRITICAL(&stateMux);
-  // AUTOSTEER nominal/restricted + NOA only. FSD state 6 is intentionally not
-  // included because the requested profile is for AUTOSTEER/NOA.
-  return enabled && valid && (state4 == 3 || state4 == 4 || state4 == 5);
+  return result;
 }
 
-// Unknown after CAN A recovery is not confirmed manual mode. Manual-only pedal
-// map TX therefore requires a valid latched Party 0x399 state that explicitly
-// reports manual driving; no arbitrary age timeout is applied.
-static bool manualDrivingGateOpen(uint32_t now) {
-  (void)now;
-  uint8_t state4;
-  bool valid;
-  portENTER_CRITICAL(&stateMux);
-  state4 = dasAutopilotState4;
-  valid = dasAutopilotStateValid;
-  portEXIT_CRITICAL(&stateMux);
-  return dasStateManualPure(valid, state4);
+static bool apDriveProfileGateOpen() {
+  const uint32_t epoch = canTxEpochSnapshot();
+  const auto d = pedalDriveSnapshot();
+  return activeProfileApDriveProfileSupported() && d.fresh(epoch) && d.ap();
+}
+
+static bool manualDrivingGateOpen() {
+  const uint32_t epoch = canTxEpochSnapshot();
+  const auto d = pedalDriveSnapshot();
+  return d.fresh(epoch) && d.manual();
+}
+
+struct PedalApproval {
+  PedalDriveState drive;
+  uint32_t revision;
+  uint8_t target;
+  bool ap;
+};
+
+// Invoked under the existing CAN admission barrier immediately before enqueue.
+// Never take the barrier recursively here. Recovery is checked by the caller.
+static bool pedalApprovalCurrent(void *context) {
+  const auto &plan = *static_cast<const PedalApproval *>(context);
+  if (!activeProfilePedalMapSupported() || summonLoadSheddingActive()) return false;
+  portENTER_CRITICAL(&pedalMapMux);
+  const bool sessionOk = pedalMapStockValid && pedalMapStockDataValid &&
+      pedalStockEpoch == plan.drive.epoch && pedalTemplateRevision == plan.revision &&
+      uint32_t(millis()-pedalMapStockMs) <= PEDAL_MAP_STOCK_FRESH_MS &&
+      (plan.ap || (plan.target == PEDAL_MAP_RAW_STOCK ? !pedalMapSession.active :
+         pedalMapSession.active && pedalMapSession.targetRaw == plan.target));
+  portEXIT_CRITICAL(&pedalMapMux);
+  if (!sessionOk) return false;
+  const auto d = pedalDriveSnapshot();
+  if (!d.fresh(plan.drive.epoch) || d.ownership != plan.drive.ownership || d.mode != plan.drive.mode ||
+      d.enabled != plan.drive.enabled || d.regen != plan.drive.regen) return false;
+  return plan.ap ? activeProfileApDriveProfileSupported() && d.ap() : d.manual();
+}
+static bool pedalValidateA(CanFrame *, void *context) {
+  return pedalApprovalCurrent(context);
+}
+static bool pedalValidateB(twai_message_t *, void *context) {
+  return pedalApprovalCurrent(context);
 }
 
 static uint8_t ui334Checksum(const uint8_t *data) {
@@ -1785,16 +1827,18 @@ static bool pedalMapTransmitImmediateFromCache(uint8_t targetRaw) {
   if (!activeProfilePedalMapSupported() || !pedalMapRawSelectablePure(targetRaw)) return false;
   const uint32_t now = (uint32_t)millis();
   uint8_t stockData[8] = {};
+  const uint32_t txEpoch = canTxEpochSnapshot();
+  PedalApproval plan{pedalDriveSnapshot(),0,targetRaw,false};
   bool valid; uint32_t stockMs;
   portENTER_CRITICAL(&pedalMapMux);
-  valid = pedalMapStockDataValid && pedalMapStockValid;
+  plan.revision = pedalTemplateRevision;
+  valid = pedalMapStockDataValid && pedalMapStockValid && pedalStockEpoch == txEpoch;
   stockMs = pedalMapStockMs;
   if (valid) memcpy(stockData, pedalMapStockData, sizeof(stockData));
   portEXIT_CRITICAL(&pedalMapMux);
 
   if (!valid || stockMs == 0 || (uint32_t)(now - stockMs) > PEDAL_MAP_STOCK_FRESH_MS ||
-      apDriveProfileGateOpen() || summonLoadSheddingActive() ||
-      (targetRaw != PEDAL_MAP_RAW_STOCK && !manualDrivingGateOpen(now))) {
+      !plan.drive.fresh(txEpoch) || !plan.drive.manual() || summonLoadSheddingActive()) {
     portENTER_CRITICAL(&pedalMapMux); pedalMapBlocked++; portEXIT_CRITICAL(&pedalMapMux);
     return false;
   }
@@ -1805,7 +1849,6 @@ static bool pedalMapTransmitImmediateFromCache(uint8_t targetRaw) {
   writeBitsLE(stockData, 52, 4, ctr);
   stockData[7] = 0;
   stockData[7] = ui334Checksum(stockData);
-  const uint32_t txEpoch = canTxEpochSnapshot();
 
   bool ok = false;
   if (activeProfileIsYl()) {
@@ -1818,14 +1861,14 @@ static bool pedalMapTransmitImmediateFromCache(uint8_t targetRaw) {
     out.data_length_code = 8;
     out.flags = 0;
     memcpy(out.data, stockData, sizeof(stockData));
-    ok = canTxTwaiTransmit(&out, txEpoch) == ESP_OK;
+    ok = canTxTwaiTransmitValidated(&out, txEpoch, CAN_TX_FRESH_BOTH, pedalValidateB, &plan) == ESP_OK;
   } else if (activeCanAIsBody()) {
     struct CanFrame out = {};
     out.can_id = UI_POWERTRAIN_ID;
     out.can_dlc = 8;
     memcpy(out.data, stockData, sizeof(stockData));
     esp_err_t nativeAErr = ESP_FAIL;
-    const bool attempted = canTxNativeASend(&out, txEpoch, nativeAErr, nullptr);
+    const bool attempted = canTxNativeASendValidated(&out, txEpoch, pedalValidateA, &plan, nativeAErr);
     ok = attempted && nativeAErr == ESP_OK;
     portENTER_CRITICAL(&pedalMapMux);
     if (ok) { nativeATxOk++; nativeATxFailConsecutive = 0; }
@@ -1845,8 +1888,7 @@ static bool pedalMapTransmitImmediateFromCache(uint8_t targetRaw) {
 static bool requestPedalMapMode(uint8_t targetRaw, const char *sourceLabel) {
   if (!pedalMapRawSelectablePure(targetRaw)) return false;
 
-  // STOCK is always an immediate volatile-session release. It deliberately
-  // bypasses the manual/AP gate because releasing an override is always safe.
+  // Clear locally in any state. A cached transmission still requires fresh manual evidence.
   if (targetRaw == PEDAL_MAP_RAW_STOCK) {
     bool wasActive = false;
     portENTER_CRITICAL(&pedalMapMux);
@@ -1877,7 +1919,7 @@ static bool requestPedalMapMode(uint8_t targetRaw, const char *sourceLabel) {
   portEXIT_CRITICAL(&pedalMapMux);
 
   if (!valid || stock > PEDAL_MAP_RAW_PERFORMANCE || age > PEDAL_MAP_STOCK_FRESH_MS ||
-      !manualDrivingGateOpen(now) || summonLoadSheddingActive()) {
+      !manualDrivingGateOpen() || summonLoadSheddingActive()) {
     portENTER_CRITICAL(&pedalMapMux); pedalMapBlocked++; portEXIT_CRITICAL(&pedalMapMux);
     s3xyLogPush(S3XY_LOG_INFO, "Acceleration mode blocked: 0x334 stale/AP/Summon");
     return false;
@@ -1886,7 +1928,8 @@ static bool requestPedalMapMode(uint8_t targetRaw, const char *sourceLabel) {
     portENTER_CRITICAL(&pedalMapMux); pedalMapBlocked++; portEXIT_CRITICAL(&pedalMapMux);
     return false;
   }
-  if (!canTxBarrierAllowsPure(canTxBarrierState, txEpoch)) {
+  const auto drive = pedalDriveSnapshot();
+  if (!canTxBarrierAllowsPure(canTxBarrierState, txEpoch) || !drive.fresh(txEpoch) || !drive.manual()) {
     xSemaphoreGive(canTxBarrierMutex);
     portENTER_CRITICAL(&pedalMapMux); pedalMapBlocked++; portEXIT_CRITICAL(&pedalMapMux);
     return false;
@@ -1894,7 +1937,9 @@ static bool requestPedalMapMode(uint8_t targetRaw, const char *sourceLabel) {
 
   bool accepted;
   portENTER_CRITICAL(&pedalMapMux);
-  accepted = pedalMapSessionSetTargetPure(pedalMapSession, stock, targetRaw);
+  accepted = pedalMapStockValid && pedalStockEpoch == txEpoch &&
+      uint32_t(millis()-pedalMapStockMs) <= PEDAL_MAP_STOCK_FRESH_MS &&
+      pedalMapSessionSetTargetPure(pedalMapSession, pedalMapStockRaw, targetRaw);
   portEXIT_CRITICAL(&pedalMapMux);
   xSemaphoreGive(canTxBarrierMutex);
   if (!accepted) return false;
@@ -1936,32 +1981,32 @@ static void pedalMapClearSessionOnParkTransition(int previousGearState, int curr
 }
 
 static bool pedalMapObserveAndPrepare(const uint8_t *srcData, uint8_t dlc, uint8_t outData[8],
-                                     uint32_t &txEpoch, bool requireTwaiAdmission,
+                                     uint32_t txEpoch, uint32_t receivedMs, PedalApproval &plan, bool requireTwaiAdmission,
                                      bool &apDriveProfileOut) {
   apDriveProfileOut = false;
   if (!srcData || dlc != 8 || !outData) return false;
   const uint32_t now=(uint32_t)millis();
   const uint8_t stock=(uint8_t)readBitsLE(srcData,5,2);
-  const bool apDriveProfile = apDriveProfileGateOpen();
+  if (!txEpoch || uint32_t(now-receivedMs)>PEDAL_MAP_STOCK_FRESH_MS) return false;
+  plan.drive = pedalDriveSnapshot();
+  const bool apDriveProfile = activeProfileApDriveProfileSupported() && plan.drive.ap();
   bool active; uint8_t target;
   portENTER_CRITICAL(&pedalMapMux);
-  pedalMapStockValid=true; pedalMapStockRaw=stock; pedalMapStockMs=now;
+  pedalMapStockValid=true; pedalMapStockRaw=stock; pedalMapStockMs=receivedMs;
+  pedalStockEpoch=txEpoch; plan.revision=++pedalTemplateRevision;
   memcpy(pedalMapStockData, srcData, 8);
   pedalMapStockDataValid=true;
   pedalMapSessionObserveStockPure(pedalMapSession, stock);
   active=pedalMapSession.active; target=pedalMapSession.targetRaw;
   portEXIT_CRITICAL(&pedalMapMux);
 
+  if (!plan.drive.fresh(txEpoch)) return false;
+  plan.ap=apDriveProfile;
   if (apDriveProfile) {
-    uint8_t apRegen;
-    portENTER_CRITICAL(&stateMux);
-    apRegen = apDriveProfileRegenRaw;
-    portEXIT_CRITICAL(&stateMux);
-    if (!apDriveRegenRawSelectablePure(apRegen)) apRegen = AP_DRIVE_REGEN_REDUCED_RAW;
-    // AP profile owns outgoing 0x334: CHILL/Comfort raw 0 plus the selected
-    // regen byte[2] target on the supported 0x334 route.
+    const uint8_t apRegen=plan.drive.regen;
+    if (!apDriveRegenRawSelectablePure(apRegen)) return false;
+    // AP temporarily owns both comfort acceleration and selected regeneration.
     if (stock == 0 && srcData[2] == apRegen) return false;
-    txEpoch=canTxEpochSnapshot();
     if (requireTwaiAdmission && !twaiNonSummonAdmissionOpen()) {
       portENTER_CRITICAL(&pedalMapMux); pedalMapBlocked++; portEXIT_CRITICAL(&pedalMapMux);
       return false;
@@ -1980,14 +2025,8 @@ static bool pedalMapObserveAndPrepare(const uint8_t *srcData, uint8_t dlc, uint8
 
   if (!active || stock==target) return false;
 
-  txEpoch=canTxEpochSnapshot();
-  // Re-read volatile session ownership after the epoch snapshot. AP Drive
-  // Profile may temporarily supersede the output, but does not erase session.
-  portENTER_CRITICAL(&pedalMapMux);
-  active=pedalMapSession.active; target=pedalMapSession.targetRaw;
-  portEXIT_CRITICAL(&pedalMapMux);
-  if (!active || stock==target) return false;
-  if (!manualDrivingGateOpen(now) || summonLoadSheddingActive() ||
+  plan.target=target;
+  if (!plan.drive.manual() || summonLoadSheddingActive() ||
       (requireTwaiAdmission && !twaiNonSummonAdmissionOpen())) {
     portENTER_CRITICAL(&pedalMapMux); pedalMapBlocked++; portEXIT_CRITICAL(&pedalMapMux);
     return false;
@@ -2004,15 +2043,15 @@ static bool pedalMapObserveAndPrepare(const uint8_t *srcData, uint8_t dlc, uint8
 }
 
 // Model Y L: 0x334 is on VH / CAN B (TWAI).
-static void handlePedalMap334OnCanB(const twai_message_t &src) {
+static void handlePedalMap334OnCanB(const twai_message_t &src, uint32_t txEpoch, uint32_t receivedMs) {
   if (src.extd || src.rtr || src.data_length_code != 8) return;
   uint8_t outData[8] = {};
-  uint32_t txEpoch = 0;
+  PedalApproval plan{};
   bool apDriveProfileTx = false;
-  if(!pedalMapObserveAndPrepare(src.data, src.data_length_code, outData, txEpoch, true, apDriveProfileTx))return;
+  if(!pedalMapObserveAndPrepare(src.data, src.data_length_code, outData, txEpoch, receivedMs, plan, true, apDriveProfileTx))return;
   twai_message_t out=src;
   memcpy(out.data,outData,8);
-  const esp_err_t err=canTxTwaiTransmit(&out,txEpoch);
+  const esp_err_t err=canTxTwaiTransmitValidated(&out,txEpoch,CAN_TX_FRESH_BOTH,pedalValidateB,&plan);
   portENTER_CRITICAL(&pedalMapMux);
   if(err==ESP_OK) {
     pedalMapTxOk++;
@@ -2027,18 +2066,18 @@ static void handlePedalMap334OnCanB(const twai_message_t &src) {
 }
 
 // Standard Model 3/Y Body+Chassis: 0x334 is on Body / CAN A (TWAI).
-static void handlePedalMap334OnCanA(const struct CanFrame &src) {
+static void handlePedalMap334OnCanA(const struct CanFrame &src, uint32_t txEpoch, uint32_t receivedMs) {
   if ((src.can_id & 0xC0000000UL) != 0 || src.can_dlc != 8) return;
   uint8_t outData[8] = {};
-  uint32_t txEpoch = 0;
+  PedalApproval plan{};
   bool apDriveProfileTx = false;
-  if(!pedalMapObserveAndPrepare(src.data, src.can_dlc, outData, txEpoch, false, apDriveProfileTx))return;
+  if(!pedalMapObserveAndPrepare(src.data, src.can_dlc, outData, txEpoch, receivedMs, plan, false, apDriveProfileTx))return;
   struct CanFrame out = {};
   out.can_id = UI_POWERTRAIN_ID;
   out.can_dlc = 8;
   memcpy(out.data,outData,8);
   esp_err_t nativeAErr=ESP_FAIL;
-  const bool attempted=canTxNativeASend(&out,txEpoch,nativeAErr,nullptr);
+  const bool attempted=canTxNativeASendValidated(&out,txEpoch,pedalValidateA,&plan,nativeAErr);
   portENTER_CRITICAL(&pedalMapMux);
   if(attempted && nativeAErr==ESP_OK) {
     pedalMapTxOk++;
@@ -2067,11 +2106,12 @@ static String pedalMapStatsJson(){
   imOk=pedalMapImmediateTxOk; imFail=pedalMapImmediateTxFail;
   followOk=pedalMapFollowTxOk; followFail=pedalMapFollowTxFail;
   portEXIT_CRITICAL(&pedalMapMux);
-  bool apEnabled, apActive; uint8_t apRegen;
-  portENTER_CRITICAL(&stateMux);
-  apEnabled=apDriveProfileEnabled; apRegen=apDriveProfileRegenRaw;
-  portEXIT_CRITICAL(&stateMux);
-  apActive=apDriveProfileGateOpen();
+  const uint32_t epoch=canTxEpochSnapshot();
+  const auto drive=pedalDriveSnapshot();
+  const bool apEnabled=drive.enabled;
+  const uint8_t apRegen=drive.regen;
+  const bool apActive=activeProfileApDriveProfileSupported()&&drive.fresh(epoch)&&drive.ap();
+  const bool manualEligible=drive.fresh(epoch)&&drive.manual();
 
   String j;
   j.reserve(720);
@@ -2081,6 +2121,7 @@ static String pedalMapStatsJson(){
   jw.string("stockName", valid ? pedalMapName(stock) : "NO DATA");
   jw.u32("ageMs", ms ? now - ms : 999999UL);
   jw.boolean("overrideActive", active);
+  jw.boolean("manualEligible", manualEligible);
   jw.u32("targetRaw", target);
   jw.string("targetName", active ? pedalMapName(target) : "STOCK");
   jw.u32("originRaw", origin);
@@ -2092,6 +2133,7 @@ static String pedalMapStatsJson(){
   jw.u32("followTxFail", followFail);
   jw.u32("blocked", blocked);
   jw.u32("stockAccepted", accepted);
+  jw.boolean("apDriveProfileSupported", activeProfileApDriveProfileSupported());
   jw.boolean("apDriveProfileEnabled", apEnabled);
   jw.boolean("apDriveProfileActive", apActive);
   jw.u32("apDriveProfileRegenRaw", apRegen);
@@ -2987,7 +3029,7 @@ static void handle390(const uint8_t *data) {
     countryOverrideAuthorizationBarrierUnlock(barrierLocked);
 }
 
-static void handle921(const uint8_t *data, uint8_t dlc) {
+static void handle921(const uint8_t *data, uint8_t dlc, uint32_t rxEpoch, uint32_t rxMs) {
     const DasStatus399Pure das = dasStatus399DecodePure(data, dlc);
     if (!das.valid) return;
     sumRx921++;
@@ -3009,8 +3051,14 @@ static void handle921(const uint8_t *data, uint8_t dlc) {
     if (wasAp && !ap) r79PostApOffHold = true;
     gateAPActive = ap;
     gateNOAActive = noa;
+    // Even an exit followed by re-entry into the same mode invalidates pending work.
+    if (!dasAutopilotStateValid || dasAutopilotState4 != dasState4 ||
+        pedalDasEpoch != rxEpoch || uint32_t(rxMs-pedalDasMs)>PEDAL_DAS_FRESH_MS)
+      ++pedalOwnershipRevision;
     dasAutopilotState4 = dasState4;
     dasAutopilotStateValid = true;
+    pedalDasEpoch = rxEpoch;
+    pedalDasMs = rxMs;
     // Observe every accepted AP transition, including a brief exit between
     // 0x3FD frames or status polls; ten seconds cannot span separate sessions.
     (void)driverMonitoringObserveAp(true, ap);
@@ -4384,7 +4432,9 @@ static void featureCfgRuntimeRestore(const FeatureCfgSnapshot &value) {
   labMenuEnabled = value.lab;
   doorOpenCancelEnabled = false;
   portENTER_CRITICAL(&stateMux);
-  apDriveProfileEnabled = false; apDriveProfileRegenRaw = value.regen;
+  if (apDriveProfileEnabled != value.apDrive || apDriveProfileRegenRaw != value.regen)
+    ++pedalOwnershipRevision;
+  apDriveProfileEnabled = value.apDrive; apDriveProfileRegenRaw = value.regen;
   portEXIT_CRITICAL(&stateMux);
   portENTER_CRITICAL(&nagRightScrollMux);
   nagTorqueRightScrollEnabled = value.rightScroll;
@@ -4698,6 +4748,7 @@ static void featureCfgLoad() {
     const bool persistedIsaSuppressionControl =
         featuresOpened && prefs.getBool("isaSuppress", false);
     const uint8_t persistedBlinkerTx = prefs.getUChar("blinkTx", 0xFFu);
+    const bool persistedApDriveProfile = found ? bytes[5]==1u : prefs.getBool("apDrive", false);
     const uint8_t persistedApRegen = found ? bytes[6] : prefs.getUChar("apRegen", AP_DRIVE_REGEN_REDUCED_RAW);
     const bool persistedRightScroll = found ? bytes[7] != 0u : prefs.getBool("rsEnabled", false);
     const uint16_t persistedRightScrollInterval = found ? featureNvsU16(bytes + 8u) : prefs.getUShort(
@@ -4716,7 +4767,8 @@ static void featureCfgLoad() {
     blinkerTxMode = blinkerTxStoredModePure(
         persistedBlinkerTx, activeProfileIsYl());
     portEXIT_CRITICAL(&blinkAMux);
-    apDriveProfileEnabled = false;
+    // Regen-only Lite records (2) did not authorize an acceleration change.
+    apDriveProfileEnabled = activeProfileApDriveProfileSupported() && persistedApDriveProfile;
     apDriveProfileRegenRaw = apDriveRegenRawSelectablePure(persistedApRegen) ? persistedApRegen : AP_DRIVE_REGEN_REDUCED_RAW;
     portENTER_CRITICAL(&nagRightScrollMux);
     nagTorqueRightScrollEnabled = persistedRightScroll;

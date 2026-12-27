@@ -3486,11 +3486,23 @@ static void writeProfileCapabilityJson(JsonWriterArduino &jw) {
   jw.boolean("nagTsl9Supported", activeProfileNagTsl9Supported());
   jw.boolean("advancedEapSupported", false);
   jw.boolean("pedalMapSupported", activeProfilePedalMapSupported());
-  jw.boolean("apDriveProfileSupported", false);
+  jw.boolean("apDriveProfileSupported", activeProfileApDriveProfileSupported());
   jw.boolean("preheatSupported", activeProfilePreheatSupported());
-  jw.boolean("apDriveProfile", activeProfileApDriveProfileSupported() && apDriveProfileEnabled);
-  jw.u32("apDriveProfileRegenRaw", apDriveProfileRegenRaw);
-  jw.string("apDriveProfileRegenName", apDriveRegenNamePure(apDriveProfileRegenRaw));
+  const uint32_t epoch=canTxEpochSnapshot();
+  const auto drive=pedalDriveSnapshot();
+  const bool enabled=activeProfileApDriveProfileSupported()&&drive.enabled;
+  portENTER_CRITICAL(&pedalMapMux);
+  const bool stockFresh=pedalMapStockValid&&pedalStockEpoch==epoch&&
+      uint32_t(millis()-pedalMapStockMs)<=PEDAL_MAP_STOCK_FRESH_MS;
+  const uint32_t sent=apDriveProfileTxOk,failed=apDriveProfileTxFail;
+  portEXIT_CRITICAL(&pedalMapMux);
+  jw.boolean("apDriveProfile", enabled);
+  jw.u32("apDriveProfileRegenRaw", drive.regen);
+  jw.string("apDriveProfileRegenName", apDriveRegenNamePure(drive.regen));
+  jw.string("apDriveStatus", !enabled?"off":!drive.fresh(epoch)?"stale":
+      drive.mode==6?"fsd":!drive.ap()?"waiting":!stockFresh?"noTemplate":"eligible");
+  jw.u32("apDriveProfileTxOk",sent);
+  jw.u32("apDriveProfileTxFail",failed);
   jw.boolean("bodyControlsSupported", activeProfileBodyControlsSupported());
   jw.boolean("euUnlockSupported", activeProfileEuUnlockSupported());
 }
@@ -3523,7 +3535,7 @@ static String vehicleProfileStatusJson() {
 static String v3FeaturePolicyJson() {
   const bool doorCancelReported = (activeProfileBodyControlsSupported() || activeProfileIsYl()) && doorOpenCancelEnabled;
   String j;
-  j.reserve(390);
+  j.reserve(640);
   JsonWriterArduino jw(j);
   jw.boolean("ok", true);
   jw.boolean("lab", labMenuEnabled);
@@ -3844,7 +3856,7 @@ static void httpFeatureApDriveProfile() {
     return;
   }
 
-  // AP Drive Profile owns outgoing 0x334 only while its AP gate is open.
+  // AP temporarily selects comfort acceleration and the configured regen level.
   // A manual PedalMap drive-session target remains armed and resumes after AP.
   if (!featureCfgPersistCandidate(next)) {
     server.send(500, "application/json", "{\"ok\":false,\"error\":\"Settings could not be saved\"}");
@@ -6643,6 +6655,7 @@ static void webTask(void *arg) {
     server.on("/api/drivermonitor/reset", HTTP_POST, httpDriverMonitorReset);
     server.on("/api/drivermonitor/log.csv", HTTP_GET, httpDriverMonitorCsv);
     server.on("/api/pedalmap/stats", HTTP_GET, httpPedalMapStats);
+    server.on("/api/features/ap-drive-profile", HTTP_POST, httpFeatureApDriveProfile);
     server.on("/api/pedalmap/set", HTTP_POST, httpPedalMapSet);
     server.on("/api/system/stats", HTTP_GET, httpSystemStats);
     server.on("/api/system/boot-capture.csv", HTTP_GET, httpBootCaptureCsv);

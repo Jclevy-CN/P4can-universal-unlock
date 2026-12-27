@@ -30,8 +30,8 @@ assert 'loaded.enabled=present && gearShiftConfigReadOk && loaded.enabled' in re
 assert 'labMenuEnabled = true;' in ino and 'researchCaptureInit();' in ino
 routes = set(re.findall(r'server\.on\("(/[^"]*)"',web))
 for route in routes:
-    assert not re.match(r'/api/(seat|blinkA|dcas|max-offset|country|ulc|lab|r79|summon|features/(door-cancel|ap-drive-profile)|service-mode/(restore|anti-restart))',route),route
-for endpoint in ('nag/config','driver-monitoring/config','isa-suppression/config','pedalmap/set',
+    assert not re.match(r'/api/(seat|blinkA|dcas|max-offset|country|ulc|lab|r79|summon|features/door-cancel|service-mode/(restore|anti-restart))',route),route
+for endpoint in ('nag/config','driver-monitoring/config','isa-suppression/config','pedalmap/set','features/ap-drive-profile',
                  'door-hazard/stats','door-hazard/update','lighting/stats','lighting/update','smartshift/update','preheat/stats','preheat/set','service-mode/enter',
                  'snapshot','s3xy/device/action','researchcapture/start','researchcapture/log.csv',
                  'system/stats','ota/status'):

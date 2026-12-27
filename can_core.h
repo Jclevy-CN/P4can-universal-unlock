@@ -1678,7 +1678,7 @@ static void nagUpdateSteering(const uint8_t* data, uint8_t dlc) {
 // ── Forward declarations : summon status handlers (defined in CAN B section) ──
 // On Model YL these are also called from CAN A (TWAI).
 static void handle280(const uint8_t *data);
-static void handle921(const uint8_t *data, uint8_t dlc);
+static void handle921(const uint8_t *data, uint8_t dlc, uint32_t rxEpoch, uint32_t rxMs);
 static void handle1016(const uint8_t *data, uint8_t dlc);
 static bool nagApInjectionGateOpen();
 static void nagApGateSnapshot(bool &validOut, bool &activeOut);
@@ -1861,7 +1861,7 @@ static bool nagProcessTsl9Twai399(const twai_message_t &src) {
 
 // ── Nag process frame from TWAI ──
 
-static void nagProcessNativeAFrame(const struct CanFrame& rxf) {
+static void nagProcessNativeAFrame(const struct CanFrame& rxf, uint32_t rxEpoch, uint32_t rxMs) {
   // IDs can repeat across networks; PARTY features only consume PARTY frames.
   if (rxf.bus != P4_PARTY) return;
   // Defense in depth: never let extended or RTR frames alias a standard
@@ -1882,7 +1882,7 @@ static void nagProcessNativeAFrame(const struct CanFrame& rxf) {
       case 280: if (dlc >= 7) handle280(rxf.data); break;
 
       case 921:
-        if (dlc >= 6) handle921(rxf.data, dlc);
+        if (dlc >= 6) handle921(rxf.data, dlc, rxEpoch, rxMs);
         break;
       default: break;
     }

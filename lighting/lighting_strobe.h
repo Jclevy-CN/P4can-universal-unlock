@@ -4,8 +4,8 @@
 // 两条输入源都归一成 edge / release 一对沿后走同一套状态机。
 // Called only while lightingSettingsMux is held; TX uses the existing barrier.
 static uint8_t lightingFogSec=6u;
-static constexpr uint8_t LIGHTING_FOG_MAX_COUNT=75u,LIGHTING_FOG_AUTO_MAX_COUNT=30u;
-static_assert(LIGHTING_FOG_MAX_COUNT*2u<=255u,"fog edge quota fits");
+static constexpr uint8_t LIGHTING_FOG_AUTO_MAX_COUNT=30u;
+static_assert(LIGHTING_FOG_AUTO_MAX_COUNT*2u<=255u,"fog edge quota fits");
 struct LightingStrobeRuntime {
   LightingHs2Pure high={};
   LightingHsTriplePullPure gesture={};
@@ -233,7 +233,7 @@ static void lightingStrobeStartAutoFog(LightingStrobeRuntime &s,uint32_t now,uin
     if(!s.fogAutomatic)return;
     const uint16_t added=uint16_t(s.fogEdges)+uint16_t(count)*2u;
     // Outstanding half-cycle parity must survive saturation (odd when ON).
-    const uint16_t cap=uint16_t(LIGHTING_FOG_MAX_COUNT)*2u-(s.fogOn?1u:0u);
+    const uint16_t cap=uint16_t(LIGHTING_FOG_AUTO_MAX_COUNT)*2u-(s.fogOn?1u:0u);
     s.fogEdges=uint8_t(added>cap?cap:added);return;
   }
   if(s.fogOn||s.fogAutomatic)return;

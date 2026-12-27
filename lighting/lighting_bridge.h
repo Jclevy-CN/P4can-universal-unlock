@@ -132,8 +132,6 @@ static String ffLightingConfigJson() {
     (zoneReady&LIGHTING_AMBIENT_ZONE_LEFT)==LIGHTING_AMBIENT_ZONE_LEFT||
     (zoneReady&LIGHTING_AMBIENT_ZONE_RIGHT)==LIGHTING_AMBIENT_ZONE_RIGHT);
   const uint8_t turnEnqueued=lightingZoneOwnerMask(lightingState.ambZones,LightingAmbientOwner::Turn);
-  const uint8_t apEnqueued=lightingZoneOwnerMask(lightingState.ambZones,LightingAmbientOwner::ApEnter)|
-    lightingZoneOwnerMask(lightingState.ambZones,LightingAmbientOwner::ApExit);
   const bool scopedEngine=lightingState.ambScopedActive;
   const uint32_t zoneRelinquished=lightingState.ambZones.relinquished,zoneExpired=lightingState.ambZones.expired;
   const bool decelFresh=diagEpoch&&lightingDecelFresh(lightingAutomation.decel,ambNow);
@@ -236,8 +234,6 @@ static String ffLightingConfigJson() {
   j += ",\"ambientTemplate\":"; j += ambCar ? "true" : "false";
   j += ",\"ambientOemBusy\":"; j += ambientOemBusy ? "true" : "false";
   j += ",\"ambientOwner\":"; j += String((unsigned)(ambApplied?ambOwner:LightingAmbientOwner::None));
-  j += ",\"apAmbientSupported\":true";
-  j += ",\"apAmbientSignalFresh\":"; j += lightingAmbientApSnapshot(ambNow)!=LightingAmbientApState::Unknown ? "true" : "false";
   j += ",\"blindAmbientSupported\":"; j += lightingBlindAmbientSupported() ? "true" : "false";
   j += ",\"blindDecoderSupported\":true";
   j += ",\"blindSignalFresh\":"; j += blindFresh ? "true" : "false";
@@ -250,7 +246,6 @@ static String ffLightingConfigJson() {
   j += ",\"ambientZoneEngine\":"; j += scopedEngine ? "true" : "false";
   j += ",\"ambientZoneReady\":"; j += String((unsigned)zoneReady);
   j += ",\"ambientZoneTurnEnqueued\":"; j += String((unsigned)turnEnqueued);
-  j += ",\"ambientZoneApEnqueued\":"; j += String((unsigned)apEnqueued);
   j += ",\"ambientZoneRelinquished\":"; j += String((unsigned long)zoneRelinquished);
   j += ",\"ambientZoneExpired\":"; j += String((unsigned long)zoneExpired);
   j += ",\"blindPartyRx\":"; j += String((unsigned long)blindParty.frames);
@@ -279,14 +274,6 @@ static String ffLightingConfigJson() {
   j += ",\"blindColor\":"; j += String((unsigned)ambConfig.blindColor);
   j += ",\"blindDay\":"; j += String((unsigned)ambConfig.blindDay);
   j += ",\"blindNight\":"; j += String((unsigned)ambConfig.blindNight);
-  j += ",\"apEnter\":"; j += ambConfig.apEnter ? "true" : "false";
-  j += ",\"apExit\":"; j += ambConfig.apExit ? "true" : "false";
-  j += ",\"apEnterColor\":"; j += String((unsigned)ambConfig.apEnterColor);
-  j += ",\"apExitColor\":"; j += String((unsigned)ambConfig.apExitColor);
-  j += ",\"apEnterLevel\":"; j += String((unsigned)ambConfig.apEnterLevel);
-  j += ",\"apExitLevel\":"; j += String((unsigned)ambConfig.apExitLevel);
-  j += ",\"apEnterSec\":"; j += String((unsigned)ambConfig.apEnterSec);
-  j += ",\"apExitSec\":"; j += String((unsigned)ambConfig.apExitSec);
   // 亮度诊断：车机当前 d4 / 车机用过的最大 d4。用来判断「暗」是我们写错值还是车机覆盖。
   j += ",\"ambientCarD4\":"; j += String((unsigned)ambCarD4);
   j += ",\"ambientBrightPeak\":"; j += String((unsigned)ambBrightPeak);
@@ -454,7 +441,7 @@ static void httpFfLightingUpdate() {
     reqFogSec=uint8_t(n/5);
   }
   bool hasNewAmbient=false;
-  for(const char *key:{"blind","blindColor","blindDay","blindNight","apEnter","apExit","apEnterColor","apExitColor","apEnterLevel","apExitLevel","apEnterSec","apExitSec","fogAuto","fogMinKph","fogDecelX10","fogWindow","fogAutoCount","fogCooldown"})
+  for(const char *key:{"blind","blindColor","blindDay","blindNight","fogAuto","fogMinKph","fogDecelX10","fogWindow","fogAutoCount","fogCooldown"})
     if(server.hasArg(key))hasNewAmbient=true;
   if (!hasNewAmbient&&!server.hasArg("apForcedHighBeam") && !server.hasArg("highBeamStrobe")
       && !server.hasArg("rearFogStrobe") && !server.hasArg("dynamicBrakeMode")
@@ -496,11 +483,8 @@ static void httpFfLightingUpdate() {
   struct AmbientField {const char *name;uint8_t *value;uint8_t min,max;};
   AmbientField fields[]={
     {"blindColor",&next.blindColor,1,7},{"blindDay",&next.blindDay,0,100},
-    {"blindNight",&next.blindNight,0,100},{"apEnterColor",&next.apEnterColor,1,7},
-    {"apExitColor",&next.apExitColor,1,7},{"apEnterLevel",&next.apEnterLevel,0,100},
-    {"apExitLevel",&next.apExitLevel,0,100},{"apEnterSec",&next.apEnterSec,1,5},
-    {"apExitSec",&next.apExitSec,1,5},
-    {"fogMinKph",&next.fogMinKph,40,120},{"fogDecelX10",&next.fogDecelX10,40,80},
+    {"blindNight",&next.blindNight,0,100},
+    {"fogMinKph",&next.fogMinKph,30,120},{"fogDecelX10",&next.fogDecelX10,40,80},
     {"fogWindow",&next.fogWindow,3,8},{"fogAutoCount",&next.fogAutoCount,1,LIGHTING_FOG_AUTO_MAX_COUNT},{"fogCooldown",&next.fogCooldown,1,60}};
   for(const auto &f:fields)if(server.hasArg(f.name)){
     const long n=ffLightStrictDecimal(server.arg(f.name));
@@ -513,7 +497,7 @@ static void httpFfLightingUpdate() {
     next.fogAutoCount=uint8_t(n*5);
   }
   struct AmbientToggle {const char *name;uint8_t *value;};
-  AmbientToggle toggles[]={{"blind",&next.blind},{"apEnter",&next.apEnter},{"apExit",&next.apExit},{"fogAuto",&next.fogAuto}};
+  AmbientToggle toggles[]={{"blind",&next.blind},{"fogAuto",&next.fogAuto}};
   for(const auto &t:toggles)if(server.hasArg(t.name)){
     bool value=false;
     if(!ffLightHttpBool(t.name,value)){server.send(400,"application/json","{\"error\":\"invalid-ambient-toggle\"}");return;}

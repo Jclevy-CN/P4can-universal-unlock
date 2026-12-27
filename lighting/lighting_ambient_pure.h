@@ -159,43 +159,13 @@ static inline bool lightingAmbientSameRgbPure(const uint8_t a[7], uint8_t r, uin
   return a[1] == r && a[2] == g && a[3] == b;
 }
 
-// AP transitions are events, not latched permissions. Unknown/stale and the
-// first known sample after recovery establish a baseline without a pulse.
-enum class LightingAmbientApState : uint8_t { Unknown, Manual, Engaged };
-enum class LightingAmbientOwner : uint8_t { None, ApEnter, ApExit, Turn, Blind };
-struct LightingAmbientPulse {
-  LightingAmbientApState previous=LightingAmbientApState::Unknown;
-  LightingAmbientOwner event=LightingAmbientOwner::None;
-  uint32_t started=0;
-  uint32_t duration=0;
-};
-static inline LightingAmbientOwner lightingAmbientApStep(
-    LightingAmbientPulse &p, LightingAmbientApState state, uint32_t now,
-    bool enter, bool exit, uint8_t enterSec, uint8_t exitSec, bool blocked) {
-  if(state==LightingAmbientApState::Unknown){p={};return LightingAmbientOwner::None;}
-  if(p.previous!=state){
-    p.event=LightingAmbientOwner::None;
-    if(p.previous!=LightingAmbientApState::Unknown&&!blocked){
-      if(state==LightingAmbientApState::Engaged&&enter){
-        p.event=LightingAmbientOwner::ApEnter;p.duration=uint32_t(enterSec)*1000u;
-      }else if(state==LightingAmbientApState::Manual&&exit){
-        p.event=LightingAmbientOwner::ApExit;p.duration=uint32_t(exitSec)*1000u;
-      }
-      p.started=now;
-    }
-    p.previous=state;
-  }
-  if(blocked||uint32_t(now-p.started)>=p.duration||
-     (p.event==LightingAmbientOwner::ApEnter&&!enter)||
-     (p.event==LightingAmbientOwner::ApExit&&!exit))p.event=LightingAmbientOwner::None;
-  return p.event;
-}
+enum class LightingAmbientOwner : uint8_t { None, Turn=3, Blind=4 }; // Preserve API IDs.
 static inline LightingAmbientOwner lightingAmbientChoose(bool blocked,
-    bool verifiedBlind, bool turn, LightingAmbientOwner ap){
+    bool verifiedBlind, bool turn){
   if(blocked)return LightingAmbientOwner::None;
   if(verifiedBlind)return LightingAmbientOwner::Blind;
   if(turn)return LightingAmbientOwner::Turn;
-  return ap;
+  return LightingAmbientOwner::None;
 }
 
 // The adapter must supply a verified, current warning (not a configuration

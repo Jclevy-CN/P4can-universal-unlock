@@ -728,6 +728,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <div class="listrow clickable" data-panel="panelNag" id="nagSettingsRow"><div><div class="listkey">减少方向盘接管提醒</div><div class="listdesc" id="setNagDesc">自动驾驶时减少方向盘接管提醒。</div></div><span class="chev">›</span></div>
 <div class="listrow" id="isaSuppressionRow"><div><div class="listkey">减少限速提示音</div><div class="listdesc" id="isaSuppressionDesc">抑制限速提示音，包括未启用自动驾驶时。</div><div class="listdesc" id="isaSuppressionSaveState" aria-live="polite"></div></div><label class="toggle"><input id="isaSuppressionToggle" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="listrow" id="driverMonitoringRow"><div><div class="listkey">车内摄像头监控</div><div class="listdesc" id="driverMonitoringDesc">辅助驾驶状态有效并持续 10 秒后关闭车内摄像头监控。</div><div class="listdesc" id="driverMonitoringSaveState" aria-live="polite"></div></div><label class="toggle"><input id="driverMonitoringToggle" type="checkbox" disabled/><span class="track"></span></label></div>
+<div class="listrow clickable" data-panel="panelApDriveProfile" id="apDriveProfileSettingsRow"><div><div class="listkey">自动驾驶加速和减速</div><div class="listdesc" id="apDriveProfileDesc">自动驾驶单独使用这项设置。</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" data-panel="panelPedalMap" id="pedalMapSettingsRow"><div><div class="listkey">加速模式</div><div class="listdesc" id="pedalMapSettingsDesc">选择舒适、运动或高性能加速。</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" data-panel="panelLighting"><div><div class="listkey">灯光功能</div><div class="listdesc">远光控制、动态刹车灯、爆闪和氛围灯联动。</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" data-panel="panelDoorHazard" id="doorHazardSettingsRow"><div><div class="listkey">开门警示灯扩展</div><div class="listdesc">所选车门打开时自动开启双闪。</div><div class="listdesc" id="ffDoorHzState">等待固件响应</div></div><div class="rowRight"><span class="expBadge" id="expDoorHzState">关闭</span><span class="chev">›</span></div></div>
@@ -736,7 +737,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 </section>
 <div class="sectionhead"><div class="sectiontitle">实验功能</div></div>
 <section class="card" id="experimentalSettingsCard">
-<div class="listrow clickable" data-panel="panelSmartShift"><div><div class="listkey">自动选择前进/倒车</div><div class="listdesc">仅供台架验证 · 升级后请重新确认自动换挡开关</div><div class="listdesc">踩住刹车后，尝试自动选择前进或倒车。</div></div><span class="chev">›</span></div>
+<div class="listrow clickable" data-panel="panelSmartShift"><div><div class="listkey">自动换挡</div><div class="listdesc">仅供台架验证 · 升级后请重新确认自动换挡开关</div><div class="listdesc">踩住刹车后，尝试自动选择前进或倒车。</div></div><span class="chev">›</span></div>
 </section>
 <div class="sectionhead"><div class="sectiontitle">系统</div><div class="sectionnote">P4-CAN</div></div>
 <section class="card">
@@ -912,9 +913,8 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <div class="labControlRow"><div><div class="labControlTitle">呼吸最低亮度</div><div class="labControlSub">设为 0 时完全熄灭。</div></div><div class="labRangeWrap"><input aria-label="Breath low brightness" class="labRange" id="lightingAmbientLo" type="range" min="0" max="128" step="1" value="0" disabled/><div class="labRangeVal" id="lightingAmbientLoVal">0%</div></div></div>
 <div class="labControlRow"><div><div class="labControlTitle">呼吸速度</div><div class="labControlSub">100% 表示跟随转向灯节奏。</div></div><div class="labRangeWrap"><input aria-label="Breath speed" class="labRange" id="lightingAmbientRate" type="range" min="20" max="200" step="10" value="100" disabled/><div class="labRangeVal" id="lightingAmbientRateVal">1.0×</div></div></div>
 </section>
-<section class="card"><div class="labControlRow"><div><div class="labControlTitle">急减速后雾灯爆闪</div><div class="labControlSub">按实际减速度识别急减速，不依赖刹车踏板；独立事件追加次数，剩余上限 75 次。默认关闭，仅供封闭场地测试，勿在公共道路使用。</div></div><label class="toggle"><input id="lightingFogAuto" aria-label="急减速后雾灯爆闪" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div class="labControlTitle">最低起始车速</div><select id="lightingFogMinKph" aria-label="最低起始车速" class="selectArrow labSelect" disabled><option value="40">40 km/h</option><option value="50">50 km/h</option><option value="60">60 km/h</option><option value="70">70 km/h</option><option value="80">80 km/h</option><option value="90">90 km/h</option><option value="100">100 km/h</option><option value="110">110 km/h</option><option value="120">120 km/h</option></select></div><div class="labControlRow"><div class="labControlTitle">减速度阈值</div><select id="lightingFogDecel" aria-label="减速度阈值" class="selectArrow labSelect" disabled><option value="40">4.0 m/s²</option><option value="45">4.5 m/s²</option><option value="50">5.0 m/s²</option><option value="55">5.5 m/s²</option><option value="60">6.0 m/s²</option><option value="65">6.5 m/s²</option><option value="70">7.0 m/s²</option><option value="75">7.5 m/s²</option><option value="80">8.0 m/s²</option></select></div><div class="labControlRow"><div class="labControlTitle">检测窗口</div><select id="lightingFogWindow" aria-label="检测窗口" class="selectArrow labSelect" disabled><option value="3">300 ms</option><option value="4">400 ms</option><option value="5">500 ms</option><option value="6">600 ms</option><option value="7">700 ms</option><option value="8">800 ms</option></select></div><div class="labControlRow"><div class="labControlTitle">每次急减速追加次数</div><select id="lightingFogAutoCount" aria-label="每次急减速追加次数" class="selectArrow labSelect" disabled><option value="1">1 次</option><option value="3">3 次</option><option value="5">5 次</option><option value="10">10 次</option><option value="15">15 次</option><option value="20">20 次</option><option value="25">25 次</option><option value="30">30 次</option></select></div><div class="labControlRow"><div class="labControlTitle">冷却时间</div><select id="lightingFogCooldown" aria-label="冷却时间" class="selectArrow labSelect" disabled><option value="1">1 秒</option><option value="2">2 秒</option><option value="3">3 秒</option><option value="5">5 秒</option><option value="10">10 秒</option><option value="20">20 秒</option><option value="30">30 秒</option><option value="40">40 秒</option><option value="50">50 秒</option><option value="60">60 秒</option></select></div><div class="softNote" id="lightingFogAutoStatus" role="status">加载中…</div><div class="softNote" id="lightingFogAutoDiagnostic" role="status">减速度：— · 事件：—</div></section>
+<section class="card"><div class="labControlRow"><div><div class="labControlTitle">急减速后雾灯爆闪</div><div class="labControlSub">按实际减速度识别急减速，不依赖刹车踏板；独立事件追加次数，默认每次追加 5 次，剩余上限 30 次。默认关闭，仅供封闭场地测试，勿在公共道路使用。</div></div><label class="toggle"><input id="lightingFogAuto" aria-label="急减速后雾灯爆闪" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div class="labControlTitle">最低起始车速</div><select id="lightingFogMinKph" aria-label="最低起始车速" class="selectArrow labSelect" disabled><option value="30">30 km/h</option><option value="40">40 km/h</option><option value="50">50 km/h</option><option value="60">60 km/h</option><option value="70">70 km/h</option><option value="80">80 km/h</option><option value="90">90 km/h</option><option value="100">100 km/h</option><option value="110">110 km/h</option><option value="120">120 km/h</option></select></div><div class="labControlRow"><div class="labControlTitle">减速度阈值</div><select id="lightingFogDecel" aria-label="减速度阈值" class="selectArrow labSelect" disabled><option value="40">4.0 m/s²</option><option value="45">4.5 m/s²</option><option value="50">5.0 m/s²</option><option value="55">5.5 m/s²</option><option value="60">6.0 m/s²</option><option value="65">6.5 m/s²</option><option value="70">7.0 m/s²</option><option value="75">7.5 m/s²</option><option value="80">8.0 m/s²</option></select></div><div class="labControlRow"><div class="labControlTitle">检测窗口</div><select id="lightingFogWindow" aria-label="检测窗口" class="selectArrow labSelect" disabled><option value="3">300 ms</option><option value="4">400 ms</option><option value="5">500 ms</option><option value="6">600 ms</option><option value="7">700 ms</option><option value="8">800 ms</option></select></div><div class="labControlRow"><div class="labControlTitle">每次急减速追加次数</div><select id="lightingFogAutoCount" aria-label="每次急减速追加次数" class="selectArrow labSelect" disabled><option value="1">1 次</option><option value="3">3 次</option><option value="5">5 次</option><option value="10">10 次</option><option value="15">15 次</option><option value="20">20 次</option><option value="25">25 次</option><option value="30">30 次</option></select></div><div class="labControlRow"><div class="labControlTitle">冷却时间</div><select id="lightingFogCooldown" aria-label="冷却时间" class="selectArrow labSelect" disabled><option value="1">1 秒</option><option value="2">2 秒</option><option value="3">3 秒</option><option value="5">5 秒</option><option value="10">10 秒</option><option value="20">20 秒</option><option value="30">30 秒</option><option value="40">40 秒</option><option value="50">50 秒</option><option value="60">60 秒</option></select></div><div class="softNote" id="lightingFogAutoStatus" role="status">加载中…</div><div class="softNote" id="lightingFogAutoDiagnostic" role="status">减速度：— · 事件：—</div></section>
 <section class="card"><div class="labControlRow"><div><div class="labControlTitle">盲区氛围灯</div><div class="labControlSub">左侧盲区预警点亮中控台左侧，右侧预警点亮中控台右侧，双侧预警同时点亮两侧。默认关闭，仅作辅助提示，需有效车型与原车信号。</div></div><label class="toggle"><input id="lightingBlind" aria-label="盲区氛围灯" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div class="labControlTitle">提示颜色</div><select id="lightingBlindColor" aria-label="提示颜色" class="selectArrow labSelect" disabled><option value="1">暖白</option><option value="2">蓝色</option><option value="3">紫色</option><option value="4">品红</option><option value="5">红色</option><option value="6">橙色</option><option value="7">薄荷绿</option></select></div><div class="labControlRow"><div class="labControlTitle">白天亮度</div><select id="lightingBlindDay" aria-label="白天亮度" class="selectArrow labSelect" disabled><option value="0">0%</option><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option></select></div><div class="labControlRow"><div class="labControlTitle">夜间亮度</div><select id="lightingBlindNight" aria-label="夜间亮度" class="selectArrow labSelect" disabled><option value="0">0%</option><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option></select></div><div class="softNote" id="lightingBlindStatus" role="status">待验证</div><div class="softNote" id="lightingBlindDiagnostic" role="status">PARTY 左 / 右：—</div></section>
-<section class="card"><div class="labControlRow"><div><div class="labControlTitle">进入 AP 氛围灯</div><div class="labControlSub">辅助驾驶进入时短暂提示。</div></div><label class="toggle"><input id="lightingApEnter" aria-label="进入 AP 氛围灯" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div class="labControlTitle">提示颜色</div><select id="lightingApEnterColor" aria-label="提示颜色" class="selectArrow labSelect" disabled><option value="1">暖白</option><option value="2">蓝色</option><option value="3">紫色</option><option value="4">品红</option><option value="5">红色</option><option value="6">橙色</option><option value="7">薄荷绿</option></select></div><div class="labControlRow"><div class="labControlTitle">亮度</div><select id="lightingApEnterLevel" aria-label="亮度" class="selectArrow labSelect" disabled><option value="0">0%</option><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option></select></div><div class="labControlRow"><div class="labControlTitle">持续时间</div><select id="lightingApEnterSec" aria-label="持续时间" class="selectArrow labSelect" disabled><option value="1">1 秒</option><option value="2">2 秒</option><option value="3">3 秒</option><option value="4">4 秒</option><option value="5">5 秒</option></select></div><div class="labControlRow"><div><div class="labControlTitle">退出 AP 氛围灯</div><div class="labControlSub">辅助驾驶退出时短暂提示。</div></div><label class="toggle"><input id="lightingApExit" aria-label="退出 AP 氛围灯" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div class="labControlTitle">提示颜色</div><select id="lightingApExitColor" aria-label="提示颜色" class="selectArrow labSelect" disabled><option value="1">暖白</option><option value="2">蓝色</option><option value="3">紫色</option><option value="4">品红</option><option value="5">红色</option><option value="6">橙色</option><option value="7">薄荷绿</option></select></div><div class="labControlRow"><div class="labControlTitle">亮度</div><select id="lightingApExitLevel" aria-label="亮度" class="selectArrow labSelect" disabled><option value="0">0%</option><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option></select></div><div class="labControlRow"><div class="labControlTitle">持续时间</div><select id="lightingApExitSec" aria-label="持续时间" class="selectArrow labSelect" disabled><option value="1">1 秒</option><option value="2">2 秒</option><option value="3">3 秒</option><option value="4">4 秒</option><option value="5">5 秒</option></select></div><div class="softNote" id="lightingApAmbientStatus" role="status">加载中…</div><div class="softNote">提示结束后恢复原车颜色；音潮律动期间暂停联动。</div></section>
 <div class="softNote" id="lightingStatus" role="status">加载中…</div>
 </div></section>
 <section class="panel" id="panelDoorHazard"><div class="panelin"><div class="paneltop"><button aria-label="返回" class="backbtn">‹</button><div class="paneltitle">设置</div></div><div class="panelHero">开门警示灯扩展</div><div class="panelSub">所选车门打开时自动开启双闪。</div>
@@ -927,7 +927,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <div class="body"><div class="r"><span class="rk2">车门 · 双闪状态</span><span id="doorHzOpen">—</span></div><div class="r"><span class="rk2">控制权 · 目标 · 尝试次数</span><span id="doorHzOwn">—</span></div><div class="r"><span class="rk2">0x3C2 模板 / 0x3F5 帧数</span><span id="doorHzTpl">—</span></div><div class="r"><span class="rk2">发送成功 / 失败 / 重试 / 跳过</span><span id="doorHzTx">—</span></div><div class="r"><span class="rk2">触发 / 手动接管</span><span id="doorHzCnt">—</span></div><div class="r"><span class="rk2">时长 / 剩余时间</span><span id="doorHzHoldState">—</span></div></div>
 <div class="softNote" style="color:var(--warn,#b7791f)">仅收到最新原车模板后才发送请求，并检查双闪状态。重试次数有限，手动操作双闪时立即交还控制权。</div>
 <div class="softNote">不接管已手动开启的双闪。持续闪烁模式正常通信时设有 10 分钟超时。通信异常或禁用后请由驾驶员确认灯光状态。</div><div class="softNote" id="doorHazardStatus" role="status">加载中…</div></section></div></section>
-<section class="panel" id="panelSmartShift"><div class="panelin"><div class="paneltop"><button aria-label="返回" class="backbtn">‹</button><div class="paneltitle">设置</div></div><div class="panelHero">自动选择前进/倒车</div><div class="panelSub">实验功能；必须踩住刹车才能使用。</div><section class="card"><div class="labControlRow"><div><div class="labControlTitle">自动选择前进/倒车</div><div class="labControlSub">踩住刹车后，允许设备帮你选择前进或倒车。</div><div class="labControlSub" id="autoShiftHint" role="status" hidden></div></div><label class="toggle"><input id="autoShift_enabled" aria-label="自动换挡" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">必须系安全带</div><div class="labControlSub">没检测到安全带时，不执行换挡。</div></div><label class="toggle"><input id="autoShift_requireSeatbelt" aria-label="必须系安全带" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">换挡前转方向盘确认</div><div class="labControlSub">没有检测到障碍物时才允许换挡。</div></div><label class="toggle"><input id="autoShift_steeringFallback" aria-label="换挡前转方向盘确认" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">转方向盘选择前进/倒车</div><div class="labControlSub">踩住刹车，再转动方向盘选择前进或倒车。</div></div><label class="toggle"><input id="autoShift_parkSteeringFallback" aria-label="转方向盘选择前进/倒车" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">有障碍物时必须转方向盘确认</div><div class="labControlSub">检测到障碍物时，必须转动方向盘确认。</div></div><label class="toggle"><input id="autoShift_requireSteering" aria-label="有障碍物时必须转方向盘确认" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div class="labControlTitle">协议</div><select class="selectArrow labSelect" id="autoShift_protocol" aria-label="Shifting protocol" disabled><option value="AUTO">自动</option><option value="V12">V12 · 0x229</option><option value="V13V14">V13/V14 · 0x678</option></select></div><div class="labControlRow"><div class="labControlTitle">车速信号来源</div><select class="selectArrow labSelect" id="autoShift_speedBus" aria-label="车速信号来源" disabled><option value="0">车身</option><option value="1">底盘</option><option value="2">PARTY</option></select></div><div class="body" style="padding:18px"><div class="fieldgrid"><div class="field"><label for="autoShift_maxKph">最高允许换挡速度（km/h）</label><input id="autoShift_maxKph" type="number" min="0" max="8" step="1" value="8" disabled/></div><div class="field"><label for="autoShift_hardCutKph">强制停止阈值（km/h）</label><input id="autoShift_hardCutKph" type="number" min="1" max="30" step="1" value="10" disabled/></div><div class="field"><label for="autoShift_cooldownMs">两次换挡最短间隔（毫秒）</label><input id="autoShift_cooldownMs" type="number" min="0" max="10000" step="1" value="200" disabled/></div><div class="field"><label for="autoShift_obstacleCm">障碍物判断距离（厘米）</label><input id="autoShift_obstacleCm" type="number" min="1" max="499" step="1" value="60" disabled/></div><div class="field"><label for="autoShift_pDeg">从 P 挡选择挡位的转向角（°）</label><input id="autoShift_pDeg" type="number" min="1" max="720" step="1" value="15" disabled/></div><div class="field"><label for="autoShift_drDeg">确认换挡的转向角（°）</label><input id="autoShift_drDeg" type="number" min="1" max="720" step="1" value="30" disabled/></div><div class="field"><label for="autoShift_obstacleDeg">有障碍物时的确认转向角（°）</label><input id="autoShift_obstacleDeg" type="number" min="1" max="720" step="1" value="30" disabled/></div></div></div><div class="body"><div class="r"><span>执行状态</span><span id="autoShiftState">—</span></div><div class="r"><span>目标 / 来源</span><span id="autoShiftCandidate">—</span></div><div class="r"><span>门控 / 原因</span><span id="autoShiftReason">—</span></div><div class="r"><span>请求 / 已确认 / 失败</span><span id="autoShiftCounts">—</span></div><div class="r"><span>请求模板 V12 / V13–14</span><span id="autoShiftTemplates">—</span></div></div><div class="softNote">每次请求都必须重新踩下制动踏板。不支持的路由和过期输入会阻止执行。转方向盘选择前进/倒车仅针对 Model Y 旧款进行校准。</div><div class="softNote">kl79613 提供的源代码</div></section></div></section>
+<section class="panel" id="panelSmartShift"><div class="panelin"><div class="paneltop"><button aria-label="返回" class="backbtn">‹</button><div class="paneltitle">设置</div></div><div class="panelHero">自动换挡</div><div class="panelSub">实验功能；必须踩住刹车才能使用。</div><section class="card"><div class="labControlRow"><div><div class="labControlTitle">自动换挡</div><div class="labControlSub">踩住刹车后，允许设备帮你选择前进或倒车。</div><div class="labControlSub" id="autoShiftHint" role="status" hidden></div></div><label class="toggle"><input id="autoShift_enabled" aria-label="自动换挡" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">必须系安全带</div><div class="labControlSub">没检测到安全带时，不执行换挡。</div></div><label class="toggle"><input id="autoShift_requireSeatbelt" aria-label="必须系安全带" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">换挡前转方向盘确认</div><div class="labControlSub">没有检测到障碍物时才允许换挡。</div></div><label class="toggle"><input id="autoShift_steeringFallback" aria-label="换挡前转方向盘确认" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">转方向盘选择前进/倒车</div><div class="labControlSub">踩住刹车，再转动方向盘选择前进或倒车。</div></div><label class="toggle"><input id="autoShift_parkSteeringFallback" aria-label="转方向盘选择前进/倒车" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div><div class="labControlTitle">有障碍物时必须转方向盘确认</div><div class="labControlSub">检测到障碍物时，必须转动方向盘确认。</div></div><label class="toggle"><input id="autoShift_requireSteering" aria-label="有障碍物时必须转方向盘确认" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div class="labControlTitle">协议</div><select class="selectArrow labSelect" id="autoShift_protocol" aria-label="Shifting protocol" disabled><option value="AUTO">自动</option><option value="V12">V12 · 0x229</option><option value="V13V14">V13/V14 · 0x678</option></select></div><div class="labControlRow"><div class="labControlTitle">车速信号来源</div><select class="selectArrow labSelect" id="autoShift_speedBus" aria-label="车速信号来源" disabled><option value="0">车身</option><option value="1">底盘</option><option value="2">PARTY</option></select></div><div class="body" style="padding:18px"><div class="fieldgrid"><div class="field"><label for="autoShift_maxKph">最高允许换挡速度（km/h）</label><input id="autoShift_maxKph" type="number" min="0" max="8" step="1" value="8" disabled/></div><div class="field"><label for="autoShift_hardCutKph">强制停止阈值（km/h）</label><input id="autoShift_hardCutKph" type="number" min="1" max="30" step="1" value="10" disabled/></div><div class="field"><label for="autoShift_cooldownMs">两次换挡最短间隔（毫秒）</label><input id="autoShift_cooldownMs" type="number" min="0" max="10000" step="1" value="200" disabled/></div><div class="field"><label for="autoShift_obstacleCm">障碍物判断距离（厘米）</label><input id="autoShift_obstacleCm" type="number" min="1" max="499" step="1" value="60" disabled/></div><div class="field"><label for="autoShift_pDeg">从 P 挡选择挡位的转向角（°）</label><input id="autoShift_pDeg" type="number" min="1" max="720" step="1" value="15" disabled/></div><div class="field"><label for="autoShift_drDeg">确认换挡的转向角（°）</label><input id="autoShift_drDeg" type="number" min="1" max="720" step="1" value="30" disabled/></div><div class="field"><label for="autoShift_obstacleDeg">有障碍物时的确认转向角（°）</label><input id="autoShift_obstacleDeg" type="number" min="1" max="720" step="1" value="30" disabled/></div></div></div><div class="body"><div class="r"><span>执行状态</span><span id="autoShiftState">—</span></div><div class="r"><span>目标 / 来源</span><span id="autoShiftCandidate">—</span></div><div class="r"><span>门控 / 原因</span><span id="autoShiftReason">—</span></div><div class="r"><span>请求 / 已确认 / 失败</span><span id="autoShiftCounts">—</span></div><div class="r"><span>请求模板 V12 / V13–14</span><span id="autoShiftTemplates">—</span></div></div><div class="softNote">每次请求都必须重新踩下制动踏板。不支持的路由和过期输入会阻止执行。转方向盘选择前进/倒车仅针对 Model Y 旧款进行校准。</div><div class="softNote">kl79613 提供的源代码</div></section></div></section>
 <section class="panel" id="panelBatteryPreheat"><div class="panelin"><div class="paneltop"><button aria-label="返回" class="backbtn">‹</button><div class="paneltitle">设置</div></div>
 <div class="panelHero">充电前电池预热</div><div class="panelSub">低温充电前加热电池。</div>
 <div class="sectionhead"><div class="sectiontitle">预热</div><div class="sectionnote">电池组</div></div>
@@ -1002,6 +1002,17 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 </section>
 </div></section>
 <section class="panel" id="panelServiceMode"><div class="panelin"><div class="paneltop"><button aria-label="返回" class="backbtn">‹</button><div class="paneltitle">设置</div></div><div class="panelHero">维护模式</div><section class="card"><div class="body" style="padding-top:20px"><div style="display:flex;justify-content:flex-start"><button class="btn primary" id="serviceEnter" disabled>进入维护模式</button></div></div><div class="softNote" id="serviceSettingsStatus" role="status">请先停车，确认车辆具备维护条件。</div></section></div></section>
+<section class="panel" id="panelApDriveProfile"><div class="panelin">
+<div class="paneltop"><button aria-label="返回" class="backbtn">‹</button><div class="paneltitle">设置</div></div>
+<div class="panelHero">自动驾驶加速和减速</div>
+<div class="panelSub">仅在 AP 状态 3、4、5 生效，FSD 状态 6 跟随原车。</div>
+<div class="settingsSaveState" role="status" aria-live="polite"></div>
+<section class="card">
+<div class="settingToggleRow"><div><div class="listkey">自动驾驶加速和减速</div><div class="listdesc">开启后，加速固定为舒适，减速力度按下方选择。</div></div><label class="toggle"><input disabled id="apDriveProfileToggle" type="checkbox"/><span class="track"></span></label></div>
+<div class="labControlRow"><div><div class="labControlTitle">松开加速踏板后的减速力度</div><div class="labControlSub">下一条车辆数据到达后生效。</div></div><select class="selectArrow labSelect" disabled aria-label="松开加速踏板后的减速力度" id="apDriveRegenSelect"><option value="20">标准 · 20</option><option selected="selected" value="10">降低 · 10</option><option value="1">最低 · 1</option></select></div>
+<div class="body"><div class="r"><span class="rk2">AP 控制状态</span><span id="apDriveProfileOwnership">—</span></div><div class="r"><span class="rk2">本次启动发送成功 / 失败</span><span id="apDriveTxCounts">—</span></div><div class="r"><span class="rk2">所选能量回收等级</span><span id="apDriveProfileRegenStatus">—</span></div></div>
+</section><div class="softNote">开关和减速档位会保存。回到手动驾驶后恢复本次驾驶的加速设置。</div></div></section>
+
 <section class="panel" id="panelPedalMap"><div class="panelin"><div class="paneltop"><button aria-label="返回" class="backbtn"><svg aria-hidden="true" class="backIcon" viewbox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button><div class="paneltitle">设置</div></div><div class="panelHero">加速模式</div><div class="panelSub">选择本次驾驶的加速模式；停车或重启后恢复默认。</div><div class="settingsSaveState" role="status" aria-live="polite"></div>
 <section class="card">
 <div class="labControlRow"><div><div class="labControlTitle">加速模式</div><div class="labControlSub">立即生效；选择原厂值会恢复车辆自己的设置。</div></div><select class="selectArrow labSelect" id="pedalMapSelect"><option value="stock">原厂值</option><option value="chill">舒适</option><option value="sport">运动</option><option value="performance">高性能</option></select></div>
@@ -1018,7 +1029,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <div class="r"><span class="rk2">0x334 时效 / 已阻止</span><span id="pedalMapAgeValue">—</span></div>
 </div>
 </section>
-<div class="softNote">更改选项时，“加速模式”会基于最新的原厂模板，尽力立即发送一条 0x334 单次报文，随后在本次驾驶期间作为临时覆盖值，通过常规原厂跟随机制生效。选择原厂模式会立即解除覆盖。CHILL、SPORT 和 PERFORMANCE 会在当前驾驶期间保持启用；检测到车辆进入 P 挡或 P4-CAN 重启后会清除。CAN 恢复操作不会写入或恢复 PedalMap 值。自动驾驶加速和减速现已移至“设置”中配置。启用后，它会暂时控制发出的 0x334 报文；手动会话目标仍保存在 RAM 中，退出 AP 后恢复。</div>
+<div class="softNote">更改选项时，“加速模式”会基于最新的原厂模板，尽力立即发送一条 0x334 单次报文，随后在本次驾驶期间作为临时覆盖值，通过常规原厂跟随机制生效。选择原厂模式会立即解除覆盖。CHILL、SPORT 和 PERFORMANCE 会在当前驾驶期间保持启用；检测到车辆进入 P 挡或 P4-CAN 重启后会清除。CAN 恢复操作不会写入或恢复 PedalMap 值。</div>
 </div></section>
 <section class="panel" id="panelCanGpio"><div class="panelin"><div class="paneltop"><button aria-label="返回" class="backbtn"><svg aria-hidden="true" class="backIcon" viewbox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button><div class="paneltitle">设置</div></div><div class="panelHero">CAN 接线配置</div><div class="panelSub">只有更换 CAN 接线配置时修改，改完必须重启。</div><div class="settingsSaveState" id="canGpioState" role="status" aria-live="polite">打开以载入当前映射。</div>
 <section class="card"><div class="listrow"><div><div class="listkey">CAN 1 · <span data-can-role="1">车身</span></div><div class="listdesc" id="canGpio1Active">当前引脚不可用</div></div></div><div class="fieldgrid"><div class="field"><label for="canGpio1Tx">TX GPIO</label><input id="canGpio1Tx" aria-label="CAN 1 TX GPIO" type="number" inputmode="numeric" min="0" max="54" step="1" list="canGpioPins" value="20" disabled/></div><div class="field"><label for="canGpio1Rx">RX GPIO</label><input id="canGpio1Rx" aria-label="CAN 1 RX GPIO" type="number" inputmode="numeric" min="0" max="54" step="1" list="canGpioPins" value="21" disabled/></div></div></section>
@@ -1219,18 +1230,14 @@ function lightingSetValue(id,value){const e=$(id);if(e&&value!==undefined&&value
 function lightingSetDisabled(id,disabled){const e=$(id);if(e)e.disabled=!!disabled;}
 const ambientSettingFields={
   blind:['lightingBlind',false],blindColor:['lightingBlindColor',5],blindDay:['lightingBlindDay',100],blindNight:['lightingBlindNight',60],
-  apEnter:['lightingApEnter',false],apExit:['lightingApExit',false],
-  apEnterColor:['lightingApEnterColor',2],apExitColor:['lightingApExitColor',6],
-  apEnterLevel:['lightingApEnterLevel',80],apExitLevel:['lightingApExitLevel',80],
-  apEnterSec:['lightingApEnterSec',2],apExitSec:['lightingApExitSec',2],
   fogAuto:['lightingFogAuto',false],fogMinKph:['lightingFogMinKph',40],fogDecelX10:['lightingFogDecel',50],
-  fogWindow:['lightingFogWindow',5],fogAutoCount:['lightingFogAutoCount',30],fogCooldown:['lightingFogCooldown',10]
+  fogWindow:['lightingFogWindow',5],fogAutoCount:['lightingFogAutoCount',5],fogCooldown:['lightingFogCooldown',10]
 };
 function renderAmbientSettings(s,busy){
   const ready=!!s&&s.configOk!==false;
   for(const [key,[id,fallback]] of Object.entries(ambientSettingFields)){
     const e=$(id);if(!e)continue;
-    const blind=key.startsWith('blind'),fog=key.startsWith('fog'),supported=blind?(s?.blindDecoderSupported===true&&(key!=='blind'||s?.blindAmbientSupported===true||s?.blind===true)):fog?(s?.fogAutoSupported===true&&(key!=='fogAuto'||s?.fogAutoOutputSupported===true||s?.fogAuto===true)):s?.apAmbientSupported===true;
+    const blind=key.startsWith('blind'),fog=key.startsWith('fog'),supported=blind?(s?.blindDecoderSupported===true&&(key!=='blind'||s?.blindAmbientSupported===true||s?.blind===true)):fog?(s?.fogAutoSupported===true&&(key!=='fogAuto'||s?.fogAutoOutputSupported===true||s?.fogAuto===true)):false;
     if(e.type==='checkbox')e.checked=s?.[key]===true;
     else{
       const val=String(s?.[key]??fallback);
@@ -1272,17 +1279,6 @@ function renderAmbientSettings(s,busy){
     else fog.textContent='待机 · 封闭场地测试';
   }
   const fd=$('lightingFogAutoDiagnostic');if(fd)fd.textContent='减速度：'+(s?.fogAutoRateValid===true&&Number.isFinite(s.fogAutoDecelX10)?(s.fogAutoDecelX10/10).toFixed(1)+' m/s²':'—')+' · 事件：'+String(s?.fogAutoEvents??'—')+' · 异常样本：'+String(s?.fogAutoRejected??'—');
-  const ap=$('lightingApAmbientStatus');if(ap){
-    if(!ready)ap.textContent='控制器不可用';
-    else if(s.apAmbientSupported!==true)ap.textContent='当前固件不支持';
-    else if(!s.apEnter&&!s.apExit)ap.textContent='未启用';
-    else if(s.ambientOemBusy)ap.textContent='原车氛围灯控制中 · 暂停';
-    else if(!s.ambientTemplate)ap.textContent='等待原车氛围灯信号';
-    else if(s.apAmbientSignalFresh!==true)ap.textContent='等待辅助驾驶状态';
-    else if(s.ambientOwner===1)ap.textContent='进入 AP 提示中';
-    else if(s.ambientOwner===2)ap.textContent='退出 AP 提示中';
-    else ap.textContent='待机';
-  }
 }
 function renderLighting(s){
   const ready=!!s, busy=lightingBusy, highReady=ready&&s.highStrobeSupported!==false;
@@ -1631,8 +1627,59 @@ async function updateIsaSuppressionControl(){
 $('isaSuppressionToggle').onchange=updateIsaSuppressionControl;
 function pedalMapRawName(v){v=Number(v);return v===0?'CHILL':v===1?'SPORT':v===2?'PERFORMANCE':'—'}
 function apDriveRegenName(v){v=Number(v);return v===20?'STANDARD':v===10?'REDUCED':v===1?'MINIMAL':'UNKNOWN'}
-async function fetchPedalMap(prefetched=null){try{const s=prefetched||await jget('/api/pedalmap/stats');const active=!!s.overrideActive,sel=$('pedalMapSelect'),perfActive=active&&Number(s.targetRaw)===2,perfBtn=$('pedalMapPerformance');$('pedalMapStockValue').textContent=s.valid?((s.stockName||pedalMapRawName(s.stockRaw))+' · raw '+s.stockRaw):'NO DATA';$('pedalMapSessionValue').textContent=active?((s.targetName||pedalMapRawName(s.targetRaw))+' · ACTIVE'):'STOCK · PASSTHROUGH';$('pedalMapOriginValue').textContent=active?pedalMapRawName(s.originRaw):'—';$('pedalMapTxValue').textContent=(s.txOk||0)+' / '+(s.txFail||0);if($('pedalMapImmediateTxValue'))$('pedalMapImmediateTxValue').textContent=(s.immediateTxOk||0)+' / '+(s.immediateTxFail||0);if($('pedalMapFollowTxValue'))$('pedalMapFollowTxValue').textContent=(s.followTxOk||0)+' / '+(s.followTxFail||0);$('pedalMapAgeValue').textContent=(s.valid?fmtMs(s.ageMs):'—')+' / 已阻止 '+(s.blocked||0);if(sel&&document.activeElement!==sel)sel.value=active?String(s.targetName||'stock').toLowerCase():'stock';if(perfBtn){perfBtn.classList.toggle('active',perfActive);perfBtn.setAttribute('aria-pressed',perfActive?'true':'false')}if($('pedalMapPerformanceState'))$('pedalMapPerformanceState').textContent=perfActive?'ON':'OFF';if($('pedalMapSettingsDesc'))$('pedalMapSettingsDesc').textContent="选择舒适、运动或高性能加速。"}catch(e){}}
-async function setPedalMap(mode){try{const r=await post('/api/pedalmap/set?mode='+encodeURIComponent(mode));let s=null;try{s=await r.json()}catch(e){}if(!r.ok)throw new Error(s?.error||'blocked');if(s)await fetchPedalMap(s);else await fetchPedalMap();}catch(e){;fetchPedalMap()}}
+let pedalSupportedNow=false,pedalWriting=false,pedalRevision=0,pedalConfirmed=null;
+function renderPedalMap(s,force=false){
+  pedalConfirmed=s;
+  const active=!!s.overrideActive,sel=$('pedalMapSelect'),perfActive=active&&Number(s.targetRaw)===2,perfBtn=$('pedalMapPerformance');
+  $('pedalMapStockValue').textContent=s.valid?((s.stockName||pedalMapRawName(s.stockRaw))+' · raw '+s.stockRaw):'NO DATA';
+  $('pedalMapSessionValue').textContent=active?((s.targetName||pedalMapRawName(s.targetRaw))+(s.manualEligible===false||s.apDriveProfileActive?' · 暂存':' · 本次驾驶')):'跟随原车';
+  $('pedalMapOriginValue').textContent=active?pedalMapRawName(s.originRaw):'—';
+  $('pedalMapTxValue').textContent=(s.txOk||0)+' / '+(s.txFail||0);
+  if($('pedalMapImmediateTxValue'))$('pedalMapImmediateTxValue').textContent=(s.immediateTxOk||0)+' / '+(s.immediateTxFail||0);
+  if($('pedalMapFollowTxValue'))$('pedalMapFollowTxValue').textContent=(s.followTxOk||0)+' / '+(s.followTxFail||0);
+  $('pedalMapAgeValue').textContent=(s.valid?fmtMs(s.ageMs):'—')+' / 已阻止 '+(s.blocked||0);
+  if(sel&&(force||document.activeElement!==sel||!active))sel.value=active?String(s.targetName||'stock').toLowerCase():'stock';
+  if(perfBtn){perfBtn.classList.toggle('active',perfActive);
+  perfBtn.setAttribute('aria-pressed',perfActive?'true':'false')}if($('pedalMapPerformanceState'))$('pedalMapPerformanceState').textContent=perfActive?'ON':'OFF';
+  if($('pedalMapSettingsDesc'))$('pedalMapSettingsDesc').textContent="选择舒适、运动或高性能加速。"
+}
+async function fetchPedalMap(){
+  if(pedalWriting)return;
+  const revision=++pedalRevision;
+  try{
+    const s=await jget('/api/pedalmap/stats');
+    if(revision===pedalRevision&&!pedalWriting)renderPedalMap(s);
+  }catch(e){
+    if(revision===pedalRevision)$('pedalMapSessionValue').textContent='状态未知 · 读取失败';
+  }
+}
+async function setPedalMap(mode){
+  if(pedalWriting||!pedalSupportedNow)return;
+  const sel=$('pedalMapSelect'),btn=$('pedalMapPerformance');
+  const status=$('panelPedalMap').querySelector('.settingsSaveState');
+  pedalWriting=true;pedalRevision++;
+  sel.disabled=btn.disabled=true;
+  try{
+    const s=await featurePostJson('/api/pedalmap/set?mode='+encodeURIComponent(mode));
+    if(typeof s.overrideActive!=='boolean')throw Error('状态未确认');
+    renderPedalMap(s,true);
+    status.textContent='已确认本次驾驶设置';
+  }catch(e){
+    const reason=e.message.includes('blocked')?'当前驾驶状态或车辆信号不允许切换':e.message;
+    if(pedalConfirmed)renderPedalMap(pedalConfirmed,true);
+    else sel.selectedIndex=-1;
+    status.textContent='设置未确认 · '+reason;
+    try{
+      renderPedalMap(await jget('/api/pedalmap/stats'),true);
+    }catch(readError){
+      $('pedalMapSessionValue').textContent='状态未知 · 读取失败';
+      status.textContent+=' · 请重新连接后核对';
+    }
+  }finally{
+    pedalRevision++;pedalWriting=false;
+    sel.disabled=btn.disabled=!pedalSupportedNow;
+  }
+}
 function markHumanPeakDirty(){humanPeakEdit.dirty=true;humanPeakEdit.epoch++;renderHumanPeakEdit()}
 function renderHumanPeakEdit(){
   const a=$('humanPeakApply'),r=$('humanPeakReset');
@@ -2277,6 +2324,7 @@ function pollTick(force=false){
   else if(p==='panelBatteryPreheat')pollDue('preheat',1500,fetchPreheat,now,force);
   else if(p==='panelServiceMode')pollDue('serviceSettings',800,fetchServiceSettings,now,force);
   else if(p==='panelNagModeH')pollDue('humanLab',800,()=>fetchNagHumanLab(force),now,force);
+  else if(p==='panelApDriveProfile')pollDue('features',1500,()=>window.__refreshFeatures?.(),now,force);
   else if(p==='panelPedalMap')pollDue('pedalMap',800,fetchPedalMap,now,force);
   else if(p==='panelResearchCapture')pollDue('research',800,fetchResearchCapture,now,force);
   return;
@@ -2426,16 +2474,67 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
   choices.forEach(b=>b.onclick=()=>{pendingProfile=KEY_TO_ID[b.dataset.vehicle];pendingTopology=pendingProfile===1?1:2;pendingTurn=pendingProfile===4?0:1;setupUpdate()});
   topologyChoices.forEach(b=>b.onclick=()=>{pendingTopology=TOPOLOGY_KEY_TO_ID[b.dataset.topology]||0;if(pendingTopology===2)pendingTurn=pendingProfile===4?0:1;else pendingTurn=0;setupUpdate()});
   turnChoices.forEach(b=>b.onclick=()=>{pendingTurn=b.dataset.turn==='STALKLESS'?2:1;setupUpdate()});q('saveProfileBtn').onclick=saveProfile;q('cancelProfileChangeBtn').onclick=()=>{document.body.classList.remove('setup-active');pendingProfile=0;pendingTopology=0;pendingTurn=0};q('changeProfileBtn').onclick=()=>enterSetup(true);
+  let apSaving=false,apRevision=0;
+  function renderApDrive(f){
+    const supported=!!f?.apDriveProfileSupported;
+    const toggle=q('apDriveProfileToggle'),regen=q('apDriveRegenSelect');
+    q('apDriveProfileSettingsRow').classList.toggle('hiddenByProfile',!!f&&!supported);
+    toggle.disabled=regen.disabled=apSaving||!supported;
+    toggle.checked=supported&&!!f.apDriveProfile;
+    regen.value=String(f?.apDriveProfileRegenRaw??10);
+    q('apDriveProfileOwnership').textContent=!toggle.checked?'关闭':
+      f.apDriveStatus==='stale'?'已开启 · 等待新驾驶状态':
+      f.apDriveStatus==='fsd'?'FSD · 跟随原车':
+      f.apDriveStatus==='waiting'?'已开启 · 等待 AP':
+      f.apDriveStatus==='noTemplate'?'等待车辆动力数据':
+      f.apDriveStatus==='eligible'?'AP 条件满足':'等待设备状态';
+    q('apDriveTxCounts').textContent=Number.isInteger(f?.apDriveProfileTxOk)&&Number.isInteger(f?.apDriveProfileTxFail)?
+      f.apDriveProfileTxOk+' / '+f.apDriveProfileTxFail:'—';
+    q('apDriveProfileRegenStatus').textContent=regen.selectedOptions[0]?.textContent||'—';
+  }
+  async function saveApDrive(key,value){
+    if(apSaving)return;
+    apSaving=true;apRevision++;
+    const status=q('panelApDriveProfile').querySelector('.settingsSaveState');
+    status.textContent='正在保存…';
+    q('apDriveProfileToggle').disabled=q('apDriveRegenSelect').disabled=true;
+    try{
+      const f=await featurePostJson('/api/features/ap-drive-profile?'+new URLSearchParams({[key]:value}));
+      if(typeof f.apDriveProfile!=='boolean'||!f.apDriveProfileSupported||
+         (key==='enabled'?f.apDriveProfile!==!!Number(value):Number(f.apDriveProfileRegenRaw)!==Number(value)))
+        throw Error('设备未确认设置');
+      apSaving=false;apRevision++;applyFeatures(f);status.textContent='已保存';
+    }catch(e){
+      apSaving=false;apRevision++;renderApDrive(featureStatus);
+      status.textContent='保存未确认，请核对设备状态';
+      await refreshFeatures();
+    }
+  }
+  q('apDriveProfileToggle').onchange=e=>saveApDrive('enabled',e.target.checked?1:0);
+  q('apDriveRegenSelect').onchange=e=>saveApDrive('regen',e.target.value);
   function applyFeatures(f){
+    if(!apSaving)renderApDrive(f);
     featureStatus=f;s3xyEnabled=!!f.s3xy;
 q('s3xyFeatureToggle').checked=s3xyEnabled;q('s3xyFeatureDesc').textContent="给蓝牙按键分配车辆操作。";q('devicesNavBtn')?.classList.toggle('hiddenByProfile',!s3xyEnabled);q('bottomNav')?.classList.toggle('devicesHidden',!s3xyEnabled);
     if(!s3xyEnabled&&currentPage==='devices')showPage('settings');
     q('batteryPreheatSettingsRow')?.classList.toggle('hiddenByProfile',!f.preheatSupported);
-    const pedalSupported=!!f.pedalMapSupported;q('pedalMapSettingsRow')?.classList.toggle('hiddenByProfile',!pedalSupported);if(q('pedalMapSelect'))q('pedalMapSelect').disabled=!pedalSupported;if(q('pedalMapPerformance'))q('pedalMapPerformance').disabled=!pedalSupported;
+    pedalSupportedNow=!!f.pedalMapSupported;const pedalSupported=pedalSupportedNow&&!pedalWriting;q('pedalMapSettingsRow')?.classList.toggle('hiddenByProfile',!pedalSupportedNow);if(q('pedalMapSelect'))q('pedalMapSelect').disabled=!pedalSupported;if(q('pedalMapPerformance'))q('pedalMapPerformance').disabled=!pedalSupported;
     if(q('s3MasterToggle'))q('s3MasterToggle').checked=s3xyEnabled;
   }
   window.__refreshFeatures=refreshFeatures;
-  async function refreshFeatures(){try{applyFeatures(await jget('/api/features/status'))}catch(e){}}
+  async function refreshFeatures(){
+    if(apSaving)return;
+    const revision=++apRevision;
+    try{
+      const f=await jget('/api/features/status');
+      if(revision===apRevision&&!apSaving)applyFeatures(f);
+    }catch(e){
+      if(revision===apRevision){
+        q('apDriveProfileOwnership').textContent='状态未知 · 读取失败';
+        q('apDriveTxCounts').textContent='—';
+      }
+    }
+  }
   if(q('pedalMapSelect'))q('pedalMapSelect').onchange=e=>setPedalMap(e.target.value||'stock');if(q('pedalMapPerformance'))q('pedalMapPerformance').onclick=()=>{const perfActive=q('pedalMapPerformance').getAttribute('aria-pressed')==='true';setPedalMap(perfActive?'stock':'performance')};
   let s3xyMasterChangeBusy=false;
   async function applyS3xyMaster(v){

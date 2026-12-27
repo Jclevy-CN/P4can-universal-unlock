@@ -114,15 +114,8 @@ g++ -std=c++17 -Wall -Wextra -Werror -Wno-unused-function -fsanitize=address,und
 
 ## FSD Lite integrated lighting extension
 
-AP enter and exit are independent, default OFF, on the lighting settings page.
-Each transition uses a bounded 1–5 second window (default 2 s), configurable
-color (default blue on entry, orange on exit) and brightness. Initial, stale
-and recovered DAS samples establish a baseline instead of generating events.
-Transitions between engaged modes do not restart the pulse.
-
 The new ambient effects follow fresh genuine OEM frames; they do not free-run.
-Arbitration is OEM/transport hold, blind warning, turn indication, then AP
-transition. Interrupted AP transitions are not queued for replay. Restoration
+Arbitration is OEM/transport hold, blind warning, then turn indication. Restoration
 uses the latest genuine template and relinquishes on unavailable transport.
 Existing manual lighting and legacy turn effects retain their cadence.
 
@@ -132,8 +125,8 @@ and require counter continuity and fresh samples. Values 1 and 2 indicate
 warning, 3 unavailable. The actual Model Y HW4 interface mapping and checksum
 are not validated on hardware. The candidate ModelY 2026.26.6.5
 UI_ambientLightingCtrls layout from [talas9/tesla-can-signal-db](https://github.com/talas9/tesla-can-signal-db/blob/main/docs/modely/2026.26.6.5/veh/ui/ui_ambientlightingctrls.md) supplies six
-target bits. Isolated bench mode uses a shared six-zone engine for turn,
-blind and AP intents. Blind warnings target only the corresponding instrument panel
+target bits. Isolated bench mode uses a shared six-zone engine for turn and
+blind intents. Blind warnings target only the corresponding instrument panel
 (IPFL / IPFR). Each panel requires its own fresh OEM baseline (1500 ms).
 Door baselines are independent of warning eligibility. Invalid/disabled
 templates and rapid OEM streaming relinquish ownership.
@@ -142,14 +135,14 @@ A new genuine OEM frame addressing an owned region supersedes its software
 ownership; this does not prove physical restoration. Don't spend a separate
 follow window on an already addressed region. For other released regions,
 restore their cached individual color/brightness only with a fresh baseline.
-Priority is per-region blind > turn > AP. One RGB/brightness group per genuine
+Priority is per-region blind > turn. One RGB/brightness group per genuine
 OEM frame; if OEM refreshes all regions each time, the highest-priority
 warning may delay lower effects. Equal-priority incompatible groups rotate
 fairly. Never free-run the scoped engine or replay expired events. DBC
 brightness is an absolute 0..100 percentage for scoped output; unknown
-day/night uses the lower configured value. Normal firmware retains legacy turn and AP output semantics while no scoped
+day/night uses the lower configured value. Normal firmware retains legacy turn output semantics while no scoped
 warning or release is active. During blind warning/release, only scoped blind
-output is allowed; interrupted AP pulses are not replayed.
+output is allowed.
 No hardware validation of candidate target routing, physical color restoration,
 or timing has been performed. The v7 configuration introduces explicit normal-output opt-in.
 Diagnostics distinguish warning zones, compatible baseline zones, enqueued
@@ -169,7 +162,7 @@ experimental scoped turn/AP require P4_LIGHTING_ISOLATED_BENCH. The flag does
 not verify physical isolation. Candidate blind routing remains supplemental and
 unvalidated on hardware.
 Manual/OEM lighting takes precedence over the simulated automatic fog request.
-Manual rear fog retains the original 2–15 second setting, gesture and time backstop. Automatic fog alone uses per-event 1–30 complete cycles; remaining automatic queue saturates at 75 cycles while retaining phase. Distinct deceleration episodes may append at the configured 1–60 s cooldown (default 10 s); an ongoing episode cannot repeatedly append. Automatic has no fixed total duration; a no-progress watchdog and bounded OFF attempt remain. Enqueued edges are not physical lamp feedback.
+Manual rear fog retains the original 2–15 second setting, gesture and time backstop. Automatic fog alone uses per-event 1–30 complete cycles (default 5), with a minimum starting speed selectable from 30 to 120 km/h (default 40). The remaining automatic queue saturates at 30 cycles while retaining phase. Distinct deceleration episodes may append at the configured 1–60 s cooldown (default 10 s); an ongoing episode cannot repeatedly append. Automatic has no fixed total duration; a no-progress watchdog and bounded OFF attempt remain. Enqueued edges are not physical lamp feedback.
 No road-use compliance or physical lamp acceptance is established.
 
 The atomically committed lighting record grows from 18-byte v1 and 30-byte v2

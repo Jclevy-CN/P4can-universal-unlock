@@ -84,17 +84,17 @@ static inline void lightingZoneSyncPlanFrame(uint8_t *f,const LightingZoneBaseli
 static inline bool lightingZoneSameValue(const uint8_t *a,const uint8_t *b){
   return !memcmp(a,b,5)&&(a[5]&7u)==(b[5]&7u)&&(a[6]&0xfeu)==(b[6]&0xfeu);
 }
-static inline const LightingAmbientIntent *lightingZoneIntent(const LightingAmbientIntent (&intents)[3],uint8_t bit){
+static inline const LightingAmbientIntent *lightingZoneIntent(const LightingAmbientIntent (&intents)[2],uint8_t bit){
   for(const auto &i:intents)if(i.owner!=LightingAmbientOwner::None&&(i.zones&bit))return &i;
   return nullptr;
 }
-// Intents are highest priority first: warning, turn, AP. OEM supersedes all.
+// Intents are highest priority first: warning, turn. OEM supersedes all.
 // A genuine OEM update relinquishes the corresponding queued ownership, so
 // don't spend a second frame restoring a zone already addressed by OEM. For
 // other zones use fresh individual baselines; no arbitrary global color.
 // Only one compatible color/metadata group can be prepared per OEM frame.
 static inline LightingAmbientZonePlan lightingZonePlan(LightingAmbientZoneEngine &e,
-    const LightingAmbientIntent (&intents)[3],uint32_t now){
+    const LightingAmbientIntent (&intents)[2],uint32_t now){
   lightingZoneExpire(e,now);
   LightingAmbientZonePlan p{};p.originalSeq=e.originalSeq;
   auto append=[&](uint8_t i,const LightingAmbientIntent *wanted){
@@ -118,7 +118,7 @@ static inline LightingAmbientZonePlan lightingZonePlan(LightingAmbientZoneEngine
   }
   for(uint8_t n=0;n<6;n++){const uint8_t i=(e.cursor+n)%6u; if(!lightingZoneIntent(intents,1u<<i))append(i,nullptr);}
   if(p.zones)return p;
-  for(uint8_t j=1;j<3;j++){
+  for(uint8_t j=1;j<2;j++){
     for(uint8_t n=0;n<6;n++){const uint8_t i=(e.cursor+n)%6u; if(lightingZoneIntent(intents,1u<<i)==&intents[j])append(i,&intents[j]);}
     if(p.zones)return p;
   }

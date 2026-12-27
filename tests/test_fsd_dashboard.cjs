@@ -7,6 +7,7 @@ const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 const routes = new Set([...read('web_api.h').matchAll(/server\.on\("([^"]+)"/g)].map(m => m[1]));
 const errors = [];
 let doorSupported = true;
+let apDriveProfile=false,apDriveProfileRegenRaw=10;
 const updates = [];
 const requests = new Set();
 const vc = new VirtualConsole();
@@ -23,11 +24,37 @@ const dom = new JSDOM(read('zh-CN/dashboard_source.zh-CN.html'), {
       matchMedia: () => ({ matches: false, addEventListener() {} }),
       fetch: async url => {
         updates.push(String(url));
+        if(String(url)==='/api/features/status'&&w.holdFeatures){
+          w.holdFeatures=false;
+          const saved=apDriveProfile;
+          await new Promise(resolve=>w.releaseFeatures=resolve);
+          return Response.json({ok:true,apDriveProfileSupported:true,apDriveProfile:saved,apDriveProfileRegenRaw});
+        }
+        if(String(url)==='/api/pedalmap/stats'){
+          const before=w.currentMode||'stock';
+          if(w.delayStats){
+            w.delayStats=false;
+            await new Promise(resolve=>w.releaseStats=resolve);
+          }
+          return Response.json({valid:true,overrideActive:before!=='stock',targetName:before,targetRaw:1});
+        }
+        if(String(url).startsWith('/api/pedalmap/set?')){
+          const mode=new URL(url,'http://localhost').searchParams.get('mode');
+          if(mode==='performance')return Response.json({error:'blocked'},{status:409});
+          w.currentMode=mode;
+          return Response.json({valid:true,overrideActive:true,targetName:mode,targetRaw:1});
+        }
+        if(String(url).startsWith('/api/features/ap-drive-profile?')){
+          const params=new URL(url,'http://localhost').searchParams;
+          if(params.has('enabled'))apDriveProfile=params.get('enabled')==='1';
+          if(params.has('regen'))apDriveProfileRegenRaw=Number(params.get('regen'));
+        }
         requests.add(String(url).split('?')[0]);
         return Response.json({
           ok: true, supported: doorSupported, doorFresh: true, lightFresh: true, setupMode: false, profile: 2, topology: 2, turn: 1, configured: true,
-          nagSupported: true, preheatSupported: true, pedalMapSupported: true,
-          stalkSupported: true, apHighBeamSupported:true, apHighBeamInput:"stalk", apAmbientSupported:true, blindDecoderSupported:true, blindAmbientSupported:true, fogAutoSupported:true, fogAutoOutputSupported:true, ambientTemplate:false, apEnter:false, apExit:false, canEnter: true, s3xy: true, fwVersion: 'test',
+          nagSupported: true, preheatSupported: true, pedalMapSupported: true, apDriveProfileSupported:true, apDriveProfile, apDriveProfileRegenRaw,
+          apDriveStatus:w.mockDriveStatus||'waiting',apDriveProfileTxOk:7,apDriveProfileTxFail:2,
+          stalkSupported: true, apHighBeamSupported:true, apHighBeamInput:"stalk",  blindDecoderSupported:true, blindAmbientSupported:true, fogAutoSupported:true, fogAutoOutputSupported:true, ambientTemplate:false, canEnter: true, s3xy: true, fwVersion: 'test',
           torque: [], devices: [], fast: {
             blink: {enabled:true,noaSessionStateName:'READY',dasStateValid:true,dasState:0},
             vehicle: {speedKph:0,gear:'P',brakePressed:false,torqueNm:-0.19,steeringDeg:2.5},
@@ -58,16 +85,60 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   assert.equal(w.document.getElementById('homeSteering').textContent,'+2.5°');
   w.showPage('settings');
   const ids = [...w.document.querySelectorAll('[data-page=settings] [data-panel]')].map(n => n.dataset.panel);
-  assert.equal(ids.length, 13);
+  assert.equal(ids.length, 14);
   for (const id of ids) {
     w.openPanel(id);
     w.pollTick(true);
     await wait(45);
   }
+  assert.equal(w.document.querySelector('#panelSmartShift .panelHero').textContent,'自动换挡');
+  const regen=w.document.getElementById('apDriveRegenSelect');
+  assert(!regen.disabled);
+  const toggle=w.document.getElementById('apDriveProfileToggle');
+  assert.equal(w.document.getElementById('apDriveProfileOwnership').textContent,'关闭');
+  assert(!toggle.checked&&regen.value==='10');
+  w.holdFeatures=true;
+  const earlier=w.__refreshFeatures();
+  toggle.click();await wait(60);
+  w.releaseFeatures();await earlier;
+  assert(toggle.checked&&w.document.getElementById('apDriveProfileOwnership').textContent.includes('等待 AP'));
+  assert.equal(w.document.getElementById('apDriveTxCounts').textContent,'7 / 2');
+  assert(updates.includes('/api/features/ap-drive-profile?enabled=1'));
+  for(const [state,label] of [['stale','等待新驾驶状态'],['fsd','跟随原车'],['noTemplate','等待车辆动力数据'],['eligible','AP 条件满足']]){
+    w.mockDriveStatus=state;await w.__refreshFeatures();
+    assert(w.document.getElementById('apDriveProfileOwnership').textContent.includes(label));
+  }
+  for(const value of ['20','10','1']){
+    regen.value=value;
+    regen.dispatchEvent(new w.Event('change'));
+    await wait(60);
+    const query='regen='+value;
+    assert(updates.includes('/api/features/ap-drive-profile?'+query));
+    assert(!regen.disabled&&toggle.checked&&regen.value===value);
+  }
+  toggle.click();await wait(60);
+  assert(!toggle.checked&&regen.value==='1');
+  assert(updates.includes('/api/features/ap-drive-profile?enabled=0'));
+  w.openPanel('panelPedalMap');
+  await wait(90);
+  const sel=w.document.getElementById('pedalMapSelect');
+  sel.focus();
+  sel.value='performance';
+  await sel.onchange({target:sel});
+  assert.equal(sel.value,'stock');
+  assert(w.document.querySelector('#panelPedalMap .settingsSaveState').textContent.includes('不允许切换'));
+  sel.blur();
+  w.delayStats=true;
+  const oldRead=w.fetchPedalMap();
+  sel.value='sport';
+  const save=sel.onchange({target:sel});
+  assert(sel.disabled);
+  await save;
+  w.releaseStats();await oldRead;
+  assert.equal(sel.value,'sport');
+  assert(!sel.disabled);
   for (const [id, route, key] of [
     ['lightingAmbient','lighting','ambientBlink'],
-    ['lightingApEnter','lighting','apEnter'],
-    ['lightingApExit','lighting','apExit'],
     ['lightingFogAuto','lighting','fogAuto'],
     ['lightingBlind','lighting','blind'],
     ['lightingHighStrobe','lighting','highBeamStrobe'],
@@ -92,5 +163,5 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   for (const url of requests) assert(routes.has(url), 'Missing route ' + url);
   assert(requests.has('/api/preheat/stats') && requests.has('/api/smartshift/stats'));
   assert.deepEqual(errors, []);
-  console.log('PASS: 13 settings panels and ' + requests.size + ' API routes');
+  console.log('PASS: 14 settings panels and ' + requests.size + ' API routes');
 })().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => dom.window.close());

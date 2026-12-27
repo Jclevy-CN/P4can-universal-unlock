@@ -176,6 +176,29 @@ int main(){
  n=sent.size();now+=100;scroll(true);lightingService();assert(sent.size()==n);scroll(false);scroll(true);assert(lightingState.strobe.fogEdges==40);
  // OFF sends one final dark level. Bad templates and transport holds never send.
  lightingService();assert(lightingState.strobe.fogOn);lightingSettingsSave(false,0);now+=100;lightingService();assert(!lightingState.strobe.fogOn&&!lightingState.strobe.fogRelease);
+ // A failed write cancels future flashes but must still release the owned ON edge.
+ for(int failure=0;failure<5;++failure){
+   reset();assert(lightingSettingsSave(false,0,false,true));assert(lightingFogTriggerSave(0));fogTemplate();scroll(false);scroll(true);lightingService();
+   assert(lightingState.strobe.fogOn);n=sent.size();
+   writeOk=false;assert(!lightingSettingsSave(false,0));writeOk=true;
+   assert(!lightingConfigOk&&!lightingState.strobe.fogEdges&&lightingState.strobe.fogRelease);
+   if(failure==1)now+=1600;
+   if(failure==2)canTxBarrierState.epoch++;
+   if(failure==4){
+     uint8_t originalOn[8]={0x54,0x23,0x91,0x87,0x42,0x98,0xba,0xdc};
+     now+=250;lightingObserve(0,0x273,8,originalOn,3,now);
+     assert(lightingState.strobe.fog.data[2]&0x80u);
+   }
+   if(failure==3){
+     txSuccess=false;now+=100;lightingService();txSuccess=true;
+     assert(lightingState.strobe.fogRelease&&lightingState.strobe.fogOn);
+     n=sent.size();
+   }
+   now+=100;lightingService();
+   if(failure==0||failure==3)assert(sent.size()==n+1&&sent.back().can_id==0x273&&!(sent.back().data[2]&0x80u));
+   else assert(sent.size()==n);
+   n=sent.size();now+=100;lightingService();assert(sent.size()==n&&!lightingState.strobe.fogRelease);
+ }
  reset();lightingSettingsSave(false,0,true,true);armHigh();passive=true;lightingService();assert(sent.empty()&&!lightingState.strobe.high.armed);passive=false;
  lightingSettingsSave(false,0,true,true);armHigh();canTxBarrierState.epoch++;lightingService();assert(sent.empty());
  // Independent input routing: Juniper has a turn stalk but a high-beam button.
@@ -264,61 +287,19 @@ int main(){
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&legacy),18));
  lightingSettingsLoad();auto migrated=lightingConfigSnapshot();
  assert(lightingConfigOk&&migrated.version==7&&migrated.ambient&&migrated.preset==4);
- assert(!migrated.apEnter&&!migrated.apExit&&!migrated.blind&&migrated.blindNight==60);
- server.args={{"apEnter","1"},{"apExit","1"},{"apEnterSec","2"},{"apExitSec","2"}};
- httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();
- assert(lightingAmbientConfig.apEnter&&lightingAmbientConfig.apExit);
- server.args={{"blind","1"},{"apEnter","0"}};httpFfLightingUpdate();
- assert(server.status==200&&!lightingAmbientConfig.apEnter&&lightingAmbientConfig.blind);
- server.args={{"apExitColor","4junk"}};httpFfLightingUpdate();assert(server.status==400);
- server.args={{"apExitSec","6"}};httpFfLightingUpdate();assert(server.status==400);
- server.args={{"apEnterLevel","101"}};httpFfLightingUpdate();assert(server.status==400);
- // No event from initial AP active state, unknown samples or an absent template.
- reset();LightingConfig ambientCfg;ambientCfg.apEnter=ambientCfg.apExit=1;assert(lightingConfigSave(ambientCfg));
- apSample(3);ambientCar();now+=50;lightingService();assert(sent.empty());
- now+=10;apSample(7);lightingService();now+=10;apSample(1);lightingService();assert(sent.empty());
- // New effects only follow a genuine OEM frame; no free-running or
- // retransmission on the same frame. 0x679 is never emitted on another bus.
- now=220;apSample(3);lightingService();assert(sent.empty());
- now=600;ambientCar();now+=5;lightingService();
- assert(sent.size()==1&&sent.back().can_id==0x679&&sent.back().bus==P4_BODY&&
-        sent.back().data[1]==LIGHTING_AMBIENT_PRESETS[1].r&&
-        sent.back().data[3]==LIGHTING_AMBIENT_PRESETS[1].b&&lightingState.ambApplied);
- now+=5;apSample(5);lightingService();assert(sent.size()==1&&lightingState.ambApPulse.started==220);
- now=2210;apSample(5);lightingService();assert(sent.size()==1);
- now=2600;ambientCar();now+=5;apSample(5);lightingService();
- assert(!lightingState.ambApplied&&sent.back().data[1]==17&&sent.back().data[4]==120);
- n=sent.size();now+=50;apSample(5);lightingService();assert(sent.size()==n);
- now+=50;apSample(1);lightingService();assert(sent.size()==n);
- now=3100;ambientCar();now+=5;apSample(1);lightingService();
- // A previous restoration echo may suppress an identical OEM frame for the
- // echo window; following is deferred until a genuinely observed frame.
- now=3600;ambientCar();now+=5;apSample(1);lightingService();
- assert(lightingState.ambAppliedOwner==LightingAmbientOwner::ApExit);
- assert(sent.back().data[1]==LIGHTING_AMBIENT_PRESETS[5].r&&sent.back().data[2]==LIGHTING_AMBIENT_PRESETS[5].g);
- // Failed restoration retains ownership; retry only on another genuine frame.
- now=5100;ambientCar();now+=5;apSample(1);txSuccess=false;lightingService();assert(lightingState.ambApplied);
- const auto failedCount=sent.size();now+=10;txSuccess=true;lightingService();assert(sent.size()==failedCount);
- now=5600;ambientCar();now+=5;apSample(1);lightingService();assert(!lightingState.ambApplied&&sent.back().data[1]==17);
- // Losing the real AP signal cannot be mistaken for an AP exit.
- reset();assert(lightingConfigSave(ambientCfg));apSample(1);ambientCar();now+=50;lightingService();
- now+=50;apSample(3);lightingService();now=600;ambientCar();now+=5;lightingService();assert(lightingState.ambApplied);
- now+=50;dasAutopilotStateValid=false;lightingService();assert(lightingState.ambApPulse.event==LightingAmbientOwner::None);
- now=1100;ambientCar();now+=5;lightingService();assert(!lightingState.ambApplied&&sent.back().data[1]==17);
- n=sent.size();now+=50;apSample(1);lightingService();assert(sent.size()==n);
- // High-rate OEM ambient stream blocks all output including release; no late pulse.
- reset();assert(lightingConfigSave(ambientCfg));apSample(1);ambientCar();lightingService();
- now+=50;apSample(3);lightingService();now=600;ambientCar();now+=5;lightingService();assert(lightingState.ambApplied);
- now+=10;ambientCar();now+=20;ambientCar();n=sent.size();
- now+=5;lightingService();assert(sent.size()==n&&!lightingState.ambApplied);
- now+=500;apSample(3);lightingService();assert(sent.size()==n);
- // Recovery invalidates both owner and baseline.
- canTxBarrierState.epoch++;lightingService();assert(!lightingState.ambApplied);
- now+=50;ambientCar();lightingService();assert(sent.size()==n);
- // Priority contract including a future verified blind warning.
- assert(lightingAmbientChoose(false,true,true,LightingAmbientOwner::ApEnter)==LightingAmbientOwner::Blind);
- assert(lightingAmbientChoose(false,false,true,LightingAmbientOwner::ApExit)==LightingAmbientOwner::Turn);
- assert(lightingAmbientChoose(true,true,true,LightingAmbientOwner::ApEnter)==LightingAmbientOwner::None);
+ assert(!migrated.blind&&migrated.blindNight==60);
+ server.args={{"blind","1"}};httpFfLightingUpdate();assert(server.status==200&&lightingAmbientConfig.blind);
+ // Previously enabled AP lighting must stay inactive after upgrade.
+ reset();LightingConfig ambientCfg;ambientCfg.reserved[0]=ambientCfg.reserved[1]=1;
+ assert(lightingConfigSave(ambientCfg));lightingSettingsLoad();
+ assert(!lightingAmbientConfig.reserved[0]&&!lightingAmbientConfig.reserved[1]);
+ for(int state:{1,3,1}){
+   now+=500;apSample(state);ambientCar();now+=5;lightingService();
+   assert(sent.empty()&&!lightingState.ambApplied);
+ }
+ assert(lightingAmbientChoose(false,true,true)==LightingAmbientOwner::Blind);
+ assert(lightingAmbientChoose(false,false,true)==LightingAmbientOwner::Turn);
+ assert(lightingAmbientChoose(true,true,true)==LightingAmbientOwner::None);
  // Blind warning pure logic: no source, stale warning or clear warning cannot trigger.
  LightingAmbientBlindSample blind{};
  assert(!lightingAmbientBlindActive(blind,100,500));
@@ -334,21 +315,23 @@ int main(){
  now+=3100;lightingService();assert(sent.empty());
  now+=50;apSample(1);lightingService();assert(sent.empty());
 
- // V2 migration retains independent AP settings, all new fog permissions OFF.
- reset();LightingConfig v2;v2.version=2;v2.fogSec=6;v2.apEnter=1;v2.apExitColor=4;
+ // V2 migration ignores retired slots, all new fog permissions OFF.
+ reset();LightingConfig v2;v2.version=2;v2.fogSec=6;v2.reserved[0]=1;v2.reserved[3]=4;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v2),30));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==7&&lightingAmbientConfig.apEnter&&lightingAmbientConfig.apExitColor==4);
- assert(!lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==40&&lightingAmbientConfig.fogAutoCount==30);
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==7&&!lightingAmbientConfig.reserved[0]&&!lightingAmbientConfig.reserved[3]);
+ assert(!lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==40&&lightingAmbientConfig.fogAutoCount==5);
  server.args={{"fogAuto","1"},{"fogDecelX10","50"},{"fogAutoCount","30"},{"fogCooldown","10"}};
  httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.fogAuto);
- server.args={{"fogAutoCount","31"},{"apEnter","0"}};httpFfLightingUpdate();assert(server.status==400&&lightingAmbientConfig.apEnter);
- server.args={{"fogMinKph","39"}};httpFfLightingUpdate();assert(server.status==400);
+ server.args={{"fogAutoCount","31"}};httpFfLightingUpdate();assert(server.status==400&&lightingAmbientConfig.fogAutoCount==30);
+ server.args={{"fogMinKph","30"}};httpFfLightingUpdate();assert(server.status==200);
+ lightingSettingsLoad();assert(lightingAmbientConfig.fogMinKph==30&&lightingAmbientConfig.fogAutoCount==30);
+ server.args={{"fogMinKph","29"}};httpFfLightingUpdate();assert(server.status==400);
  server.args={{"fogWindow","5x"}};httpFfLightingUpdate();assert(server.status==400);
  // V3 monitor permission is not carried into new live-output permission.
- reset();LightingConfig v3;v3.version=3;v3.fogSec=6;v3.fogAutoCount=6;v3.blind=1;v3.blindColor=4;v3.blindNight=40;v3.apEnter=1;v3.fogAuto=1;
+ reset();LightingConfig v3;v3.version=3;v3.fogSec=6;v3.fogAutoCount=6;v3.blind=1;v3.blindColor=4;v3.blindNight=40;v3.fogAuto=1;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v3),36));
  lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==7&&!lightingAmbientConfig.blind&&
-   lightingAmbientConfig.blindColor==4&&lightingAmbientConfig.blindNight==40&&lightingAmbientConfig.apEnter&&!lightingAmbientConfig.fogAuto);
+   lightingAmbientConfig.blindColor==4&&lightingAmbientConfig.blindNight==40&&!lightingAmbientConfig.fogAuto);
  bodyProfileSupported=false;server.args={{"blind","1"}};httpFfLightingUpdate();assert(server.status==409&&!lightingAmbientConfig.blind);
  bodyProfileSupported=true;httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.blind);
  vehicleProfileSetupMode=true;assert(!lightingBlindAmbientSupported());vehicleProfileSetupMode=false;
@@ -446,6 +429,13 @@ int main(){
  assert(lightingAmbientZonesPure(sent.back().data)==0x10&&sent.back().data[4]==5&&!lightingState.ambBlindAppliedZones);
  reset();assert(lightingConfigSave(integrated));k=0;
  scopedTick(0,1,0x20);scopedTick(0,1,0x20);scopedTick(0,1,0x20);scopedExpect(0x20,false,0x20);
+ writeOk=false;assert(!lightingConfigSave(disabled));writeOk=true;
+ assert(!lightingConfigOk);
+ txSuccess=false;scopedTick(0,1,0x10);scopedExpect(0x20,true,0x20);
+ txSuccess=true;scopedTick(0,1,0x10);scopedExpect(0x20,true,0);
+ n=sent.size();scopedTick(0,1,0x20);assert(sent.size()==n);
+ reset();assert(lightingConfigSave(integrated));k=0;
+ scopedTick(0,1,0x20);scopedTick(0,1,0x20);scopedTick(0,1,0x20);scopedExpect(0x20,false,0x20);
  for(const auto &frame:sent)if(frame.can_id==0x679)assert(!(lightingAmbientZonesPure(frame.data)&0x0f));
  // OEM stops streaming: no free-run, ownership expires in bounded time.
  reset();assert(lightingConfigSave(integrated));k=0;
@@ -462,8 +452,8 @@ int main(){
  uint8_t leftBase[7]={0x0a,17,34,51,35,6,0xa0},rightBase[7]={0x0a,80,90,100,70,6,0xa0};
  lightingAmbientSetZonesPure(leftBase,0x11);lightingAmbientSetZonesPure(rightBase,0x22);
  lightingZoneObserve(zones,leftBase,100);lightingZoneObserve(zones,rightBase,200);
- LightingAmbientIntent layers[3]={{LightingAmbientOwner::Blind,0x11,255,0,0,60,false},
-    {LightingAmbientOwner::Turn,0x33,0,255,0,70,false},{LightingAmbientOwner::ApEnter,0x33,0,0,255,40,false}};
+ LightingAmbientIntent layers[2]={{LightingAmbientOwner::Blind,0x11,255,0,0,60,false},
+    {LightingAmbientOwner::Turn,0x33,0,255,0,70,false}};
  // Even an old door + panel intent is constrained to the panel.
  auto plan=lightingZonePlan(zones,layers,205);assert(plan.zones==0x10&&plan.owner==LightingAmbientOwner::Blind&&plan.frame[4]==60);
  layers[0].zones=0x10;
@@ -471,28 +461,21 @@ int main(){
  assert(lightingZoneAccept(zones,plan));
  plan=lightingZonePlan(zones,layers,210);assert(plan.zones==0x22&&plan.owner==LightingAmbientOwner::Turn);
  assert(lightingZoneAccept(zones,plan));
- // No warning or turn: lower-priority AP can take over only available zones.
- layers[0]={};layers[1]={};plan=lightingZonePlan(zones,layers,220);assert(plan.zones==0x33&&plan.owner==LightingAmbientOwner::ApEnter);
- assert(lightingZoneAccept(zones,plan));
- // Restore separate OEM colors; don't guess global original colors.
- layers[2]={};plan=lightingZonePlan(zones,layers,230);
+ layers[0]={};layers[1]={};plan=lightingZonePlan(zones,layers,230);
  auto checkRestore=[&](const LightingAmbientZonePlan &p){
    assert(p.owner==LightingAmbientOwner::None);
-   assert((p.zones==0x11&&p.frame[1]==17&&p.frame[4]==35)||(p.zones==0x22&&p.frame[1]==80&&p.frame[4]==70));
+   assert((p.zones==0x10&&p.frame[1]==17&&p.frame[4]==35)||(p.zones==0x22&&p.frame[1]==80&&p.frame[4]==70));
  };
  checkRestore(plan);uint8_t firstRestore=plan.zones;assert(lightingZoneAccept(zones,plan));
  plan=lightingZonePlan(zones,layers,240);checkRestore(plan);assert(plan.zones!=firstRestore);
  // Race: newer OEM observation must invalidate this prepared plan.
  lightingZoneObserve(zones,plan.zones==0x11?leftBase:rightBase,241);assert(!lightingZoneAccept(zones,plan));
- assert(!lightingZoneOwnerMask(zones,LightingAmbientOwner::ApEnter));
- // Shared runtime: a scoped AP transition, then left blind warning, with
- // a turn effect allowed only on non-warning zones when a partial OEM
- // update does not overwrite the already enqueued warning.
+ // A turn effect can use non-warning zones during a blind warning.
  if(lightingBenchOutput){
-   reset();auto all=integrated;all.ambient=1;all.apEnter=1;assert(lightingConfigSave(all));k=0;
+   reset();auto all=integrated;all.ambient=1;assert(lightingConfigSave(all));k=0;
    apSample(1);scopedTick(0,0);scopedTick(0,0);
    apSample(3);lightingService();scopedTick(0,0);
-   assert(lightingState.ambScopedActive&&lightingZoneOwnerMask(lightingState.ambZones,LightingAmbientOwner::ApEnter)==0x3f);
+   assert(!lightingState.ambApplied);
    scopedTick(1,0);assert(lightingState.ambBlindAppliedZones==0x10);
    scopedTick(1,0,0x22);assert(lightingState.ambBlindAppliedZones==0x10);
    // lower-priority effect gets only other zones; original left warning not refreshed.
@@ -504,6 +487,15 @@ int main(){
    n=sent.size();now+=20;ambientScopedCar();now+=5;lightingService();
    assert(sent.size()==n&&!lightingState.ambBlindAppliedZones);
  }
+ // A 30 km/h start qualifies at the new minimum without a door or pedal input.
+ assert(integrated.fogAutoCount==5);
+ for(int speed:{3000,2900}){
+   reset();auto low=integrated;low.fogMinKph=30;assert(lightingConfigSave(low));gear118Raw=4;
+   for(int i=0;i<=5;++i){now=100+100*i;fresh();fogTemplate();speedFrame(speed-200*i,i);lightingService();}
+   assert(lightingAutomation.decel.events==(speed==3000?1u:0u));
+   assert(lightingState.strobe.fogEdges==(speed==3000?9u:0u));
+ }
+ integrated.fogAutoCount=30;
  // Detection stays independent of brake/accelerator. 60 -> 50 km/h over
  // 500 ms is above 5 m/s^2. Only one trigger, even if the service is called repeatedly.
  reset();assert(lightingConfigSave(integrated));gear118Raw=4;apSample(1);
@@ -520,7 +512,7 @@ int main(){
  assert(lightingAutomation.decel.events==1&&!lightingState.strobe.fogAutomatic);
  n=sent.size();now+=100;fresh();fogTemplate();speedFrame(5000,66);lightingService();assert(sent.size()==n);
  // Real separated deceleration episodes stack, retain phase and continue
- // past the old six-second deadline. At most 75 outstanding complete cycles.
+ // past the old six-second deadline. At most 30 outstanding complete cycles.
  reset();auto stackCfg=integrated;stackCfg.fogCooldown=1;assert(lightingConfigSave(stackCfg));gear118Raw=4;
  for(int i=0;i<=5;++i){now=100+100*i;fresh();fogTemplate();speedFrame(6000-200*i,i);lightingService();}
  assert(lightingState.strobe.fogEdges==59);
@@ -537,13 +529,15 @@ int main(){
  for(int i=24;i<=65;++i){now=100+100*i;fresh();fogTemplate();speedFrame(4000,i);lightingService();}
  assert(lightingState.strobe.fogAutomatic&&lightingState.strobe.fogEdges>0);
  for(int i=66;i<=125;++i){now=100+100*i;fresh();fogTemplate();speedFrame(4000,i);lightingService();}
- assert(!lightingState.strobe.fogAutomatic&&!lightingState.strobe.fogEdges&&sent.size()==120);
+ assert(!lightingState.strobe.fogAutomatic&&!lightingState.strobe.fogEdges&&sent.size()==78);
  for(size_t i=0;i<sent.size();++i)assert(bool(sent[i].data[2]&0x80u)==(i%2==0));
  // Saturation preserves half-cycle parity; additions never reset cadence or watchdog.
  reset();assert(lightingConfigSave(stackCfg));fogTemplate();auto &quota=lightingState.strobe;
- lightingStrobeStartAutoFog(quota,now,30);quota.fogEdges=59;quota.fogOn=true;quota.fogAttempted=true;quota.fogAttemptMs=now;auto progress=quota.fogProgressMs;
+ for(int i=0;i<8;i++)lightingStrobeStartAutoFog(quota,now,5);
+ assert(quota.fogEdges==60&&!quota.fogOn);
+ quota.fogEdges=59;quota.fogOn=true;quota.fogAttempted=true;quota.fogAttemptMs=now;auto progress=quota.fogProgressMs;
  lightingStrobeStartAutoFog(quota,now,30);lightingStrobeStartAutoFog(quota,now,30);
- assert(quota.fogEdges==149&&quota.fogOn&&quota.fogAttempted&&quota.fogProgressMs==progress);
+ assert(quota.fogEdges==59&&quota.fogOn&&quota.fogAttempted&&quota.fogProgressMs==progress);
  // Stalled sends cannot spin forever, even when fresh OEM data continues.
  reset();assert(lightingConfigSave(stackCfg));gear118Raw=4;txSuccess=false;
  for(int i=0;i<=5;++i){now=100+100*i;fresh();fogTemplate();speedFrame(6000-200*i,i);lightingService();}

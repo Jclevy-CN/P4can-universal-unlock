@@ -57,7 +57,6 @@ struct LightingRuntime {
   // 只有内容真正变化才算新事件，否则每帧都置 pending 会退化成 10 ms 泛洪。
   uint8_t ambCarSig[6]={};
   bool ambCarSigValid=false;
-  LightingAmbientPulse ambApPulse={};
   LightingAmbientOwner ambOwner=LightingAmbientOwner::None, ambAppliedOwner=LightingAmbientOwner::None;
   bool ambReleasePrepared=false, ambApplied=false;
   uint8_t ambBlindAppliedZones=0;
@@ -141,7 +140,7 @@ static void lightingApObserveEdge(LightingRuntime &s,bool authorized,bool edge,b
     s.train.spent=false;s.train.attempts=0u;s.train.lastTrainMs=0u;s.rearmCount++;
   }
 }
-// Only experimental scoped turn/AP require the isolated bench build.
+// Only experimental scoped turn require the isolated bench build.
 // Blind ambient and closed-course automatic fog are independent opt-ins.
 #if defined(P4_LIGHTING_ISOLATED_BENCH) && P4_LIGHTING_ISOLATED_BENCH == 1
 static constexpr bool lightingBenchOutput=true;
@@ -167,27 +166,14 @@ static inline LightingAmbientBlindSample lightingAmbientBlindSnapshot(uint32_t n
   const auto &s=lightingAutomation.blind[P4_PARTY];
   return {lightingBlindFreshPure(s,now),lightingBlindWarningPure(s,now),false,false,s.ms};
 }
-static LightingAmbientApState lightingAmbientApSnapshot(uint32_t now){
-  portENTER_CRITICAL(&stateMux);
-  const bool valid=dasAutopilotStateValid;
-  const uint8_t state=dasAutopilotState4;
-  const uint32_t ms=lastDASStatusMillis;
-  portEXIT_CRITICAL(&stateMux);
-  if(!valid||!ms||uint32_t(now-ms)>LIGHTING_AP_GATE_FRESH_MS)
-    return LightingAmbientApState::Unknown;
-  if(dasStateApActivePure(true,state))return LightingAmbientApState::Engaged;
-  if(dasStateManualPure(true,state))return LightingAmbientApState::Manual;
-  return LightingAmbientApState::Unknown;
-}
 // Canonical byte-only schema; older individual keys are read-only migration inputs.
 struct LightingConfig {
   uint8_t version=7, permission=0, brakeMode=0, high=0, fog=0,
       highSec=6, fogSec=6, highTrig=0, fogTrig=1, half=70, share=50,
       ambient=0, preset=5, mode=0, hi=255, lo=0, rate=100, color2=0;
-  uint8_t blind=0, blindColor=5, blindDay=100, blindNight=60,
-      apEnter=0, apExit=0, apEnterColor=2, apExitColor=6,
-      apEnterLevel=80, apExitLevel=80, apEnterSec=2, apExitSec=2;
-  uint8_t fogAuto=0, fogMinKph=40, fogDecelX10=50, fogWindow=5, fogAutoCount=30, fogCooldown=10;
+  uint8_t blind=0, blindColor=5, blindDay=100, blindNight=60;
+  uint8_t reserved[8]={}; // Retain v7 offsets after retiring AP ambient settings.
+  uint8_t fogAuto=0, fogMinKph=40, fogDecelX10=50, fogWindow=5, fogAutoCount=5, fogCooldown=10;
 };
 static_assert(sizeof(LightingConfig)==36,"lighting record format");
 static constexpr configtxn::Keys lightingConfigKeys{"ltCfgA","ltCfgB","ltCfgCommit"};
@@ -207,10 +193,7 @@ static bool lightingConfigValid(const LightingConfig &c){
     c.rate<=LIGHTING_AMBIENT_RATE_MAX&&c.color2<=LIGHTING_AMBIENT_PRESET_COUNT&&
     c.blind<=1&&
     lightingAmbientPresetValidPure(c.blindColor)&&c.blindDay<=100&&c.blindNight<=100&&
-    c.apEnter<=1&&c.apExit<=1&&lightingAmbientPresetValidPure(c.apEnterColor)&&
-    lightingAmbientPresetValidPure(c.apExitColor)&&c.apEnterLevel<=100&&c.apExitLevel<=100&&
-    c.apEnterSec>=1&&c.apEnterSec<=5&&c.apExitSec>=1&&c.apExitSec<=5&&
-    c.fogAuto<=1&&c.fogMinKph>=40&&c.fogMinKph<=120&&
+    c.fogAuto<=1&&c.fogMinKph>=30&&c.fogMinKph<=120&&
     c.fogDecelX10>=40&&c.fogDecelX10<=80&&c.fogWindow>=3&&c.fogWindow<=8&&
     c.fogAutoCount>=1&&c.fogAutoCount<=LIGHTING_FOG_AUTO_MAX_COUNT&&c.fogCooldown>=1&&c.fogCooldown<=60;
 }
@@ -242,6 +225,7 @@ static void lightingSettingsLoad(){
   const auto state=configtxn::load("features",lightingConfigKeys,reinterpret_cast<uint8_t*>(&c),sizeof(c),n);
   // Removed mode 2 was inactive in 4.14. Map it to OFF on load, never
   // silently enable light-press output. Other fields and the v7 layout stay intact.
+  memset(c.reserved,0,sizeof(c.reserved));
   if(state==configtxn::Result::Valid&&c.brakeMode==2u)c.brakeMode=0u;
   // v1-v5 stored manual seconds; v6 stored complete cycles for both.
   // v7 restores manual seconds, keeping automatic count and saved permissions.
@@ -294,7 +278,7 @@ static bool lightingConfigSave(const LightingConfig &candidate){
   const auto prior=lightingState;
   lightingConfigOk=ok;
   lightingConfigApplyLocked(ok?candidate:LightingConfig{});
-  if(ok&&(prior.ambApplied||prior.ambScopedActive)){
+  if(prior.ambApplied||prior.ambScopedActive){
     auto &next=lightingState;
     next.epoch=prior.epoch;
     next.ambOverride=prior.ambOverride;next.ambApplied=prior.ambApplied;next.ambAppliedOwner=prior.ambAppliedOwner;next.ambCarValid=prior.ambCarValid;next.ambCarMs=prior.ambCarMs;
@@ -306,15 +290,15 @@ static bool lightingConfigSave(const LightingConfig &candidate){
     memcpy(next.ambCar,prior.ambCar,7);memcpy(next.ambRestore,prior.ambRestore,7);
     memcpy(next.ambLast,prior.ambLast,7);memcpy(next.ambPrev,prior.ambPrev,7);
   }
-  // On a successful configuration change, retain only a bounded release
+  // Even on a failed write, retain only a bounded release
   // of an owned lamp when a fresh genuine OFF request is still known.
-  if(ok&&lightingAutoFogOutputSupported()&&prior.strobe.fogOn&&
+  if(lightingAutoFogOutputSupported()&&prior.strobe.fogOn&&
      prior.strobe.fog.valid&&uint32_t(millis()-prior.strobe.fog.ms)<=1500u&&
      !(prior.strobe.fog.data[2]&0x80u)){
     auto &next=lightingState;
     next.epoch=prior.epoch;next.strobe.fog=prior.strobe.fog;
     next.strobe.fogOn=true;next.strobe.fogRelease=true;next.strobe.fogAutomatic=prior.strobe.fogAutomatic;
-    next.strobe.fogProgressMs=millis();
+    next.strobe.fogProgressMs=prior.strobe.fogRelease?prior.strobe.fogProgressMs:millis();
   }
   // Never resume the previous lighting action after any configuration commit.
   portEXIT_CRITICAL(&lightingSettingsMux);
@@ -368,10 +352,7 @@ static void lightingAmbientSyncZoneStatus(LightingRuntime &s){
   if(!s.ambScopedActive)return;
   s.ambBlindAppliedZones=lightingZoneOwnerMask(s.ambZones,LightingAmbientOwner::Blind);
   const auto turn=lightingZoneOwnerMask(s.ambZones,LightingAmbientOwner::Turn);
-  const auto enter=lightingZoneOwnerMask(s.ambZones,LightingAmbientOwner::ApEnter);
-  const auto exit=lightingZoneOwnerMask(s.ambZones,LightingAmbientOwner::ApExit);
-  s.ambAppliedOwner=s.ambBlindAppliedZones?LightingAmbientOwner::Blind:turn?LightingAmbientOwner::Turn:
-    enter?LightingAmbientOwner::ApEnter:exit?LightingAmbientOwner::ApExit:LightingAmbientOwner::None;
+  s.ambAppliedOwner=s.ambBlindAppliedZones?LightingAmbientOwner::Blind:turn?LightingAmbientOwner::Turn:LightingAmbientOwner::None;
   s.ambApplied=s.ambOverride=s.ambAppliedOwner!=LightingAmbientOwner::None;
 }
 static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *data,uint32_t epoch,uint32_t ms){
@@ -493,14 +474,6 @@ static LightingAmbientIntent lightingAmbientEffect(const LightingRuntime &s,
     out.level=lightingAmbientBlindLevel(lightingAmbientBlindSnapshot(now),c.blindDay,c.blindNight);
     return out;
   }
-  if(owner==LightingAmbientOwner::ApEnter||owner==LightingAmbientOwner::ApExit){
-    const bool enter=owner==LightingAmbientOwner::ApEnter;
-    const auto &color=LIGHTING_AMBIENT_PRESETS[lightingAmbientPresetIndexPure(enter?c.apEnterColor:c.apExitColor)];
-    out.r=color.r;out.g=color.g;out.b=color.b;
-    const uint8_t percent=enter?c.apEnterLevel:c.apExitLevel;
-    out.level=scoped?percent:uint8_t(uint16_t(s.ambBrightPeak)*percent/100u);
-    return out;
-  }
   const auto &phase=(s.ambPhase2.timing&&(!s.ambPhase3.timing||s.ambPhase2.lastOnMs>=s.ambPhase3.lastOnMs))?
     s.ambPhase2:s.ambPhase3;
   const uint8_t hi=lightingAmbientHi,lo=lightingAmbientLo>hi?hi:lightingAmbientLo;
@@ -519,17 +492,17 @@ static LightingAmbientIntent lightingAmbientEffect(const LightingRuntime &s,
   out.level=scoped?uint8_t((uint16_t(level)*100u+127u)/255u):level;
   return out;
 }
-static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &out,LightingAmbientApState apState){
+static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &out){
   const bool templateFresh=s.ambCarValid&&uint32_t(now-s.ambCarMs)<=LIGHTING_AMBIENT_TEMPLATE_MAX_AGE_MS;
   const bool carLive=s.ambRxAnyMs!=0u&&uint32_t(now-s.ambRxAnyMs)<=240u;
   const bool carBusy=carLive&&s.ambRxIntervalMs!=0u&&s.ambRxIntervalMs<=LIGHTING_AMBIENT_CAR_BUSY_MS;
-  const bool turn=lightingAmbientEnabled&&
+  const bool turn=lightingConfigOk&&lightingAmbientEnabled&&
     (lightingAmbientPhaseActivePure(s.ambPhase2,now)||lightingAmbientPhaseActivePure(s.ambPhase3,now));
   const auto &c=lightingAmbientConfig;
   const auto blind=lightingAmbientBlindSnapshot(now);
   const auto &blindSource=lightingAutomation.blind[P4_PARTY];
   const bool blindSupported=lightingBlindAmbientSupported();
-  const uint8_t desiredBlindZones=blindSupported&&lightingAutomation.epoch==s.epoch&&c.blind&&
+  const uint8_t desiredBlindZones=lightingConfigOk&&blindSupported&&lightingAutomation.epoch==s.epoch&&c.blind&&
     lightingAmbientBlindActive(blind,now,500u)?
     lightingAmbientBlindZonesPure(true,blindSource.left,blindSource.right):0u;
   const bool verifiedBlind=desiredBlindZones!=0u;
@@ -541,17 +514,15 @@ static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &
     if(!s.ambApplied)s.ambScopedActive=false;
   }
   const bool scoped=blindSupported&&(verifiedBlind||s.ambScopedActive||(lightingBenchOutput&&s.ambZones.enabled));
-  const auto ap=lightingAmbientApStep(s.ambApPulse,apState,now,c.apEnter,c.apExit,
-      c.apEnterSec,c.apExitSec,!templateFresh||carBusy||((!scoped||!lightingBenchOutput)&&(turn||verifiedBlind||s.ambScopedActive)));
   // Release an earlier whole-cabin effect before starting a scoped warning.
   const bool handoff=scoped&&s.ambApplied&&!s.ambScopedActive;
   const auto owner=handoff?LightingAmbientOwner::None:
-    lightingAmbientChoose(!templateFresh||carBusy,verifiedBlind,turn,ap);
+    lightingAmbientChoose(!templateFresh||carBusy,verifiedBlind,turn);
   s.ambOwner=owner;
   s.ambReleasePrepared=false;s.ambScopedPrepared=false;
   if(!templateFresh||carBusy){
     // Yield to the original vehicle; never send even a restore frame during
-    // fast OEM streaming. No queued AP pulse may resume afterward.
+    // fast OEM streaming.
     s.ambOverride=false;s.ambApplied=false;s.ambAppliedOwner=LightingAmbientOwner::None;s.ambRestoreValid=false;s.ambCarPending=false;s.ambBlindAppliedZones=0;
     lightingZoneYield(s.ambZones);s.ambScopedActive=false;
     if(!templateFresh){s.ambPhase2.timing=false;s.ambPhase3.timing=false;}
@@ -566,10 +537,9 @@ static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &
     // Each panel needs only its own fresh OEM baseline.
     const uint8_t warning=uint8_t(ready&desiredBlindZones);
     const uint8_t other=uint8_t(ready&~desiredBlindZones);
-    const LightingAmbientIntent intents[3]={
+    const LightingAmbientIntent intents[2]={
       lightingAmbientEffect(s,warning?LightingAmbientOwner::Blind:LightingAmbientOwner::None,now,true,warning),
-      lightingAmbientEffect(s,lightingBenchOutput&&turn?LightingAmbientOwner::Turn:LightingAmbientOwner::None,now,true,other),
-      lightingAmbientEffect(s,lightingBenchOutput?ap:LightingAmbientOwner::None,now,true,other)};
+      lightingAmbientEffect(s,lightingBenchOutput&&turn?LightingAmbientOwner::Turn:LightingAmbientOwner::None,now,true,other)};
     s.ambZonePlan=lightingZonePlan(s.ambZones,intents,now);
     if(!s.ambZonePlan.zones)return false;
     memcpy(frame,s.ambZonePlan.frame,7);s.ambScopedPrepared=true;
@@ -603,9 +573,9 @@ static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &
   }
   // Both override and restore use the same OEM cadence and TX rate limits.
   const bool carStreaming=s.ambRxAnyMs!=0u&&uint32_t(now-s.ambRxAnyMs)<=40u;
-  // New AP/Blind effects never free-run. Require a genuine recent OEM frame
+  // New blind effects never free-run. Require a genuine recent OEM frame
   // and an observed non-streaming interval. Legacy turn cadence is unchanged.
-  const bool followOnly=s.ambScopedPrepared||handoff||owner==LightingAmbientOwner::ApEnter||owner==LightingAmbientOwner::ApExit||
+  const bool followOnly=s.ambScopedPrepared||handoff||
     owner==LightingAmbientOwner::Blind||(s.ambReleasePrepared&&s.ambAppliedOwner!=LightingAmbientOwner::Turn);
   if(followOnly&&(!carStreaming||s.ambRxIntervalMs<=LIGHTING_AMBIENT_CAR_BUSY_MS))return false;
   if(carStreaming){
@@ -642,7 +612,6 @@ static void lightingService(){
   const bool blinkerBusy=activeTurn!=STALK_IDLE||blinkerTxRequestState.pendingDir!=0u;
   portEXIT_CRITICAL(&blinkAMux);
   CanFrame out={};out.bus=P4_BODY;bool send=false;bool requested=false;uint8_t counter=0;uint8_t strobeKind=0;bool fogPrepared=false,autoFogPrepared=false;
-  const auto ambientAp=lightingAmbientApSnapshot(now);
   CanFrame ambOut={};ambOut.bus=P4_BODY;bool ambSend=false;
   // Shared 4.10 BODY decision, independent of the recovery train.
   CanFrame bodyOut={};bodyOut.bus=P4_BODY;bool bodySend=false;uint8_t bodyCounter=0;bool bodyBeam=false;uint32_t beamBodyMs=0;uint8_t beamBodyData[8]={};
@@ -651,9 +620,25 @@ static void lightingService(){
   if(s.epoch!=epoch){s=LightingRuntime{};s.epoch=epoch;s.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);}
   const bool diagnosticEpoch=lightingAutomation.epoch==epoch;
   const bool decelEvent=diagnosticEpoch&&lightingDecelConsume(lightingAutomation.decel,now);
-  if(!transport||!lightingConfigOk){s=LightingRuntime{};s.epoch=epoch;s.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);}
+  if(!transport){s=LightingRuntime{};s.epoch=epoch;s.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);}
+  else if(!lightingConfigOk){
+    // Persistence fault: no new effects. Only relinquish previously owned outputs.
+    if(s.ambApplied||s.ambScopedActive){
+      ambSend=lightingAmbientStepLocked(s,now,ambOut);
+      ambSend=ambSend&&(s.ambReleasePrepared||
+        (s.ambScopedPrepared&&s.ambZonePlan.owner==LightingAmbientOwner::None));
+    }
+    if(s.strobe.fogRelease&&s.strobe.fogOn){
+      lightingStrobeFogTick(s.strobe,now,lightingAutoFogOutputSupported(),false,false);
+      if(s.strobe.fogRelease){
+        strobeKind=lightingStrobePrepare(s.strobe,s.stalk,now,blinkerBusy,out);
+        send=fogPrepared=strobeKind==2u&&!(out.data[2]&0x80u);
+        autoFogPrepared=fogPrepared&&s.strobe.fogAutomatic;
+      }
+    }
+  }
   else {
-    ambSend=lightingAmbientStepLocked(s,now,ambOut,ambientAp);
+    ambSend=lightingAmbientStepLocked(s,now,ambOut);
     const auto input=activeProfileHighBeamInput();
     if(s.apInputKind!=uint8_t(input)){s.run={};s.train={};s.apInput={};s.apInputKind=uint8_t(input);}
     const bool nativeOwns=input==HIGH_BEAM_INPUT_BUTTON&&lightingPermission&&ap;

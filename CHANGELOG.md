@@ -1,3 +1,8 @@
+# FSD Lite 4.21 - automatic rear fog flashes
+
+- Allow 30 km/h as the minimum starting speed (default 40).
+- Default to 5 flashes per event and cap outstanding flashes at 30.
+
 # FSD Lite 4.20 - panel-only blind warnings
 
 - Target IPFL/IPFR only. Each side uses its own fresh OEM template.

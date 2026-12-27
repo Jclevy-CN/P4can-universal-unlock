@@ -391,7 +391,7 @@ static void p4CanDrainExtra() {
     if (p4CanOnline[p4CanBusExtra()]) p4CanExtraFresh = true;
     researchCaptureObserve(RESEARCH_CAPTURE_BUS_EXTRA, frame.can_id, frame.can_dlc, frame.data);
     driverMonitorCaptureObserve(2, frame.can_id, frame.can_dlc, frame.data);
-    if (!canUsbPassive() && !activeProfileIsYl()) nagProcessNativeAFrame(frame);
+    if (!canUsbPassive() && !activeProfileIsYl()) nagProcessNativeAFrame(frame,rxEpoch,rxMs);
   }
 }
 
@@ -541,7 +541,7 @@ static void canTaskNativeA(void* arg) {
         // Party CAN on CAN A: Nag Killer is topology-gated. Keep YL-only
         // DAS/Summon/visual-debug behavior explicitly model-gated so selecting
         // Party + Chassis on Standard 3/Y cannot accidentally enable YL paths.
-        nagProcessNativeAFrame(rxf);
+        nagProcessNativeAFrame(rxf,rxEpochLite,prefetchedRxMs[bi]);
         if (activeProfileIsYl() && partyId == VISUAL_DEBUG_ID && rxf.can_dlc >= 8) {
           visualBehaviorType = (uint8_t)readBitsLE(rxf.data, 56, 2);
           visualDebugRxCount++;
@@ -552,7 +552,7 @@ static void canTaskNativeA(void* arg) {
         if (nagTsl9Body39BSelected())
           (void)nagProcessTsl9NativeA(rxf);
         if (partyId == UI_POWERTRAIN_ID && rxf.can_dlc == 8 && activeProfilePedalMapSupported())
-          handlePedalMap334OnCanA(rxf);
+          handlePedalMap334OnCanA(rxf,rxEpochLite,prefetchedRxMs[bi]);
         if (partyId == LEFTSTALK_ID && rxf.can_dlc >= 3 && activeTurnSignalVariant == TURN_SIGNAL_STALK)
           handle249OnCanA(rxf.data, rxf.can_dlc);
         if (partyId == VCLEFT_SWITCH_ID && rxf.can_dlc >= 8 && activeTurnSignalVariant == TURN_SIGNAL_STALKLESS)
@@ -720,7 +720,7 @@ static void canTaskTwai(void* arg) {
           // Model Y L carries the pedal-map frame on VH / CAN B. Standard 3/Y
           // Body+Chassis uses the CAN-A Body copy instead and must ignore any
           // numeric 0x334 that happens to exist on Chassis CAN.
-          if (activeProfileIsYl() && activeProfilePedalMapSupported()) handlePedalMap334OnCanB(f);
+          if (activeProfileIsYl() && activeProfilePedalMapSupported()) handlePedalMap334OnCanB(f,rxEpochLite,stockRxMs);
           break;
         case LEFTSTALK_ID:
           if (activeProfileIsYl() && activeTurnSignalVariant == TURN_SIGNAL_STALK && f.data_length_code >= 3)
@@ -749,7 +749,7 @@ static void canTaskTwai(void* arg) {
         case 921:
           if (activeCanBIsChassis() && f.data_length_code >= 6) {
             (void)nagProcessTsl9Twai399(f);
-            handle921(f.data, f.data_length_code);
+            handle921(f.data, f.data_length_code,rxEpochLite,stockRxMs);
           }
           break;
         // Model YL/public-DBC reference: UI_driverAssistMapData road context.

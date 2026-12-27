@@ -42,6 +42,7 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror -Wno-unused-function -Wno-misleading-indentation -DP4_LIGHTING_CLOSED_COURSE=1 -fsanitize=address,undefined -I. tests/test_lighting_runtime.cpp -o "$RUNNER_TEMP/lighting-course-test"
           "$RUNNER_TEMP/lighting-course-test"
           python3 tests/test_fsd_lite.py
+          python3 tests/test_pedal_admission_host.py
           node tests/test_fsd_home_status.cjs
           node tests/test_fsd_ambient_ui.cjs
           python3 tests/test_door_hazard_host.py
@@ -98,7 +99,7 @@ jobs:
             printf '\n-DP4_LIGHTING_CLOSED_COURSE=1\n' >> "$sketch/build_opt.h"
             variant="COURSE-TEST"
           fi
-          prefix="P4-CAN-FSD-Lite.4.20-REV3-$variant"
+          prefix="P4-CAN-FSD-Lite.4.21-REV3-$variant"
           echo "ARTIFACT_PREFIX=$prefix" >> "$GITHUB_ENV"
           arduino-cli compile --fqbn "$FQBN" --build-path "$RUNNER_TEMP/p4-build" --output-dir "$RUNNER_TEMP/p4-firmware" "$sketch" 2>&1 | tee "$RUNNER_TEMP/p4-artifacts/compile.log"
           name="$(basename "$sketch").ino"
