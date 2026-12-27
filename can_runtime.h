@@ -27,6 +27,7 @@ static void invalidateCanTxStateInternal(uint8_t invalidatedBusMask) {
   const bool barrierLocked = canTxBarrierMutex &&
                              xSemaphoreTake(canTxBarrierMutex, portMAX_DELAY) == pdTRUE;
   if (barrierLocked) {
+    __atomic_store_n(&homeStatusEpoch, 0u, __ATOMIC_RELEASE);
     gearShiftInvalidateInputs();
     doorHazardInvalidateLocked();
     const uint8_t preserved = canTxPreservedFreshMaskPure(
@@ -179,7 +180,10 @@ static void invalidateCanTxStateInternal(uint8_t invalidatedBusMask) {
     portEXIT_CRITICAL(&lab3f8Mux);
   }
 
-  if (barrierLocked) xSemaphoreGive(canTxBarrierMutex);
+  if (barrierLocked) {
+    __atomic_store_n(&homeStatusEpoch, canTxBarrierState.epoch, __ATOMIC_RELEASE);
+    xSemaphoreGive(canTxBarrierMutex);
+  }
 }
 
 static void invalidateNagPartySpeedState() {

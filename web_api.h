@@ -5697,7 +5697,7 @@ static bool homeBusReadyForStatus(uint8_t bus) {
       last && uint32_t(now-last)<=CAN_TRAFFIC_UI_FRESH_MS;
 }
 static void homeVehicleWriteStatus(JsonWriterArduino &jw) {
-  const uint32_t epoch=canTxEpochSnapshot();
+  const uint32_t epoch=homeStatusEpochSnapshot();
   gearhintv12live::Inputs in;
   NagContext nag;
   uint32_t observedNow;
@@ -5729,7 +5729,7 @@ static void homeVehicleWriteStatus(JsonWriterArduino &jw) {
       method==NAG_METHOD_TORQUE_PURE && target==0x370 && nag.homeTorqueObservedMs &&
       uint32_t(observedNow-nag.homeTorqueObservedMs)<=NAG_SPEED_FRESH_MS;
   // Never publish a mixed snapshot across a recovery/profile epoch.
-  if(!epoch || canTxEpochSnapshot()!=epoch || canSubsystemBusy) {v={};torqueValid=false;}
+  if(!epoch || homeStatusEpochSnapshot()!=epoch || canSubsystemBusy) {v={};torqueValid=false;}
   jw.beginObject("vehicle");
   if(v.gearValid) jw.string("gear",r79GearName(uint8_t(v.gear))); else jw.raw("gear","null");
   if(v.brakeValid) jw.boolean("brakePressed",v.brake==2); else jw.raw("brakePressed","null");

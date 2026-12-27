@@ -184,6 +184,12 @@ static void nativeARxOverflowReset() {
 // passes the recovery epoch captured before its authorization decision. The
 // mutex makes epoch validation and the nonblocking hardware enqueue one atomic
 // operation with respect to recovery-state invalidation.
+// HOME reads only. Recovery publishes its generation under the TX barrier.
+static volatile uint32_t homeStatusEpoch = 1u;
+static uint32_t homeStatusEpochSnapshot() {
+  return __atomic_load_n(&homeStatusEpoch, __ATOMIC_ACQUIRE);
+}
+
 static uint32_t canTxEpochSnapshot() {
   if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE) return 0;
   const uint32_t epoch = canTxBarrierState.epoch;

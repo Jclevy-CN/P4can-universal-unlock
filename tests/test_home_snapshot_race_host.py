@@ -12,6 +12,9 @@ def function(signature):
     return source[start:source.index('\n}', start) + 2]
 
 functions = function('static bool homeBusReadyForStatus(') + '\n' + function('static void homeVehicleWriteStatus(')
+core = (ROOT / 'can_core.h').read_text(encoding='utf-8')
+start = core.index('static uint32_t canTxEpochSnapshot() {')
+tx = core[start:core.index('\n}', start)+2]
 fixture = r'''
 #include <cassert>
 #include <cstdint>
@@ -36,7 +39,14 @@ uint32_t readRx(const volatile uint32_t *p,int){
   return *p;
 }
 #define __atomic_load_n(p,o) readRx(p,o)
-uint32_t canTxEpochSnapshot(){return invalidateEpoch&&++epochReads>1?epoch+1:epoch;}
+int canTxBarrierMutex=1;
+constexpr int pdTRUE=1;
+bool txBusy=false;
+int xSemaphoreTake(int,int){return !txBusy;}
+void xSemaphoreGive(int){}
+struct {uint32_t epoch=3;} canTxBarrierState;
+''' + tx + r'''
+uint32_t homeStatusEpochSnapshot(){return invalidateEpoch&&++epochReads>1?epoch+1:epoch;}
 int gearHintDisplayMux=1,nagCtxMux=2,stateMux=3,nagCfgMux=4;
 void portENTER_CRITICAL(int*){}void portEXIT_CRITICAL(int*){}
 gearhintv12live::Inputs input;
@@ -76,6 +86,10 @@ void live(){auto f=snapshot();assert(f["gear"]=="P"&&f["brakePressed"]=="false"&
 void unknown(){for(auto &field:snapshot())assert(field.second=="null");}
 int main(){
   fresh();live();
+  txBusy=true;
+  assert(canTxEpochSnapshot()==0);
+  live();
+  txBusy=false;
   // Regression from the recording: healthy high-rate buses must not cause
   // every card to alternate between valid values and null on a clock tick.
   crossRxTick=true;
@@ -89,6 +103,7 @@ int main(){
   p4CanState[1]=p4CanState[2]=2;unknown();p4CanState[1]=p4CanState[2]=1;
   fresh();clockMs+=1501;unknown();
   fresh();clockMs+=501;unknown();
+  fresh();epoch=0;unknown();epoch=3;
   fresh();invalidateEpoch=true;unknown();invalidateEpoch=false;
   // Inclusive bus freshness boundary, unknown source and clock rollover.
   fresh();p4CanLastRxMs[1]=p4CanLastRxMs[2]=clockMs-1500;live();
