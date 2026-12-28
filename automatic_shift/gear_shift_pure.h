@@ -491,7 +491,7 @@ class ExecutionEngine {
         if (state.failures != UINT32_MAX) ++state.failures;
         return {Deny::ConfirmTimeout};
       }
-      // Confirmation is read-only. Never replay an uncertain vehicle action.
+      // Recheck all execution gates before each pending P-origin request.
       Config strict = cfg; strict.brakeBypass = false;
       Decision held; held.authorizeDuringBrakeHold = true;
       const Deny guard = safetyDeny(in, strict, held);
@@ -501,6 +501,23 @@ class ExecutionEngine {
           (state.fromGear == 1 && in.brakeLamp != 1)) {
         cancelPending(now);
         return {guard != Deny::NoCandidate ? guard : !fresh ? Deny::TemplateStale : Deny::BrakeInvalid};
+      }
+      if (state.fromGear == 1 && state.burstCount < kParkMaxBursts &&
+          static_cast<uint32_t>(now - state.lastBurstMs) >= kParkBurstIntervalMs) {
+        state.burstCount++;
+        state.lastBurstMs = now;
+        if (state.sends != UINT32_MAX) ++state.sends;
+        if (state.lastCanId == 0x229 && (state.lastDlc == 3 || state.lastDlc == 8)) {
+          editGear229(state.lastData, state.lastDlc, static_cast<Target>(state.target));
+        } else if (state.lastCanId == 0x678 && state.lastDlc == 7) {
+          editGear678(state.lastData, state.lastDlc, static_cast<Target>(state.target));
+        }
+        Action out;
+        out.send = true; out.reason = Deny::Ready;
+        out.canId = state.lastCanId; out.dlc = state.lastDlc;
+        out.target = static_cast<Target>(state.target);
+        memcpy(out.data, state.lastData, sizeof(out.data));
+        return out;
       }
       return {Deny::WaitConfirm};
     }
