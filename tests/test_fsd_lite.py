@@ -47,26 +47,16 @@ for panel in panels:
     assert f'id="{panel}"' in html,panel
 for script in re.findall(r'<script[^>]*>(.*?)</script>',html,re.S):
     subprocess.run(['node','--check'],input=script,text=True,check=True)
-# Exercise the actual manual override and NVS lighting decoder with no CAN driver.
+# Exercise the actual manual override without a CAN driver.
 def function(source,signature):
     start=source.index(signature)
     return source[start:source.index('\n}',start)+2]
 shift=read('automatic_shift/gear_shift_runtime.h')
-lamp=read('lighting/lighting_runtime.h')
 snippet='''
 #include <cassert>
 #include <cstdint>
-uint32_t now=0, gearStalkActionMs=0, rawConfig=0;
+uint32_t now=0, gearStalkActionMs=0;
 uint32_t millis(){return now;}
-#include <cstring>
-bool lite=false, lightingHighStrobePermission=false, lightingRearFogPermission=false;
-bool lightingPermission=false;
-uint8_t lightingBrakeMode=0;
-struct Preferences {
-  bool begin(const char*,bool){return true;}
-  uint32_t getUInt(const char* key,uint32_t fallback){return lite || !strcmp(key,"lighting") ? rawConfig : fallback;}
-  void end(){}
-};
 '''
 snippet+=re.search(r'static constexpr uint32_t kGearStalkYieldMs[^;]+;',shift)[0]+'\n'
 snippet+=function(shift,'static inline void gearShiftObserveStalk')+'\n'

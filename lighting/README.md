@@ -1,55 +1,7 @@
-# Current AP high beam behavior
+# Lighting features
 
-The sole behavior baseline is Lite 4.10 commit
-`0d4e99bf6e20d8464346314b2c68fb0b5496460f`. This section supersedes the
-historical AP handoff/course descriptions below. Brake, fog and ambient behavior
-remain on the current branch.
+The v9 record keeps byte 1 reserved for layout compatibility. Loading an older record ignores this byte. Saving clears it. Dynamic braking preserves the original headlight fields.
 
-Saved permission alone produces no beam output. A genuine PUSH or normalized
-steering-wheel button press toggles the same `LightingAp1RunPure` latch with its
-500 ms accepted-edge guard. AP loss, permission loss, input timeout, profile
-change, recovery and transport hold reset the run. The button adapter requires
-a released sample before a press; startup, held inputs and self echoes cannot
-create an edge. It has no beam-control state machine.
-
-Both inputs use the same 4.10 BODY 0x3E9 decision composer and lamp-report
-selection. There is no OEM latch/bilateral-ON prerequisite, native-dip permanent
-relinquishment or fixed session duration. Unrelated bits and AHLB override remain
-as received. Cancellation emits no forced OFF decision. Failed enqueue retains
-the baseline run and retry quota rather than changing the control policy.
-
-Stalk recovery retains the exact 4.10 four-PUSH train, 10 ms spacing, 300 ms retry
-interval, eight-attempt limit and own-echo suppression. A physical stalk replay
-requires the stalk profile and a fresh valid 0x249 template. Button-only profiles
-do not invent a stalk or button replay waveform: their adapter changes input
-only. Shared 0x3E9 behavior does not prove equal physical lamp acceptance.
-
-`tests/fixtures/lighting_4_10` pins the actual source for differential host tests.
-Legacy `apCourse*` API keys remain compatible diagnostics; they do not select a
-second strategy. Host tests do not establish vehicle acceptance; no target
-firmware or on-vehicle validation is claimed.
-
----
-
-# Lighting Features integration
-
-AP Forced High Beam, High Beam Strobe, Rear Fog Strobe and Dynamic Brake Light are active. The pure reference
-header is copied unchanged from the user-supplied Desktop/light directory; hashes
-and excluded features are recorded in SOURCE.json. The runtime and HTTP adapter
-are new files. The original lighting_features.h runtime is not compiled.
-
-AP Forced High Beam is a saved permission, not a saved running state. A valid
-BODY 0x249 outward PUSH while AP is fresh (DAS 3/4/5/6, maximum age 3000 ms)
-starts the run; a second PUSH stops it. No PUSH replay is available for a stalkless
-profile. The runtime strictly rejects missing AP timestamps, unlike the reference
-host-harness exception. No beam bits are written on cancellation or AP exit.
-
-Active runs compose BODY 0x3E9 DAS_highLowBeamDecision = 2 (d1 bits3..4)
-while preserving the source DAS_ahlbOverride (d3 bit0). A fresh lamp-dark report on BODY 0x3F5 / 0x3F6
-can trigger four BODY 0x249 PUSH frames, at least 10 ms apart. Counters and CRCs
-advance per accepted frame. Native driver PUSH and normal blinker work take
-priority. The reference limits top-ups to eight trains per dark episode, spaced
-300 ms apart, and ignores its own PUSH echoes for 700 ms.
 
 Dynamic Brake Light defaults to Off. A valid applied CHASSIS 0x145 (ESP,
 8 bytes) **or** 0x39D (IBST, 3 or 5 bytes) counts even when the other source
@@ -76,7 +28,7 @@ stalk profiles only, three PULL rising edges within 3000 ms start a RAM-only run
 a fourth pull stops it after the reference's 600 ms cancellation guard. BODY
 0x249 alternates PULL/IDLE every 70 ms, refreshing the current level at 20 ms.
 Counters/CRC use the existing stalk template. Normal blinker work and real PUSH
-commands have priority. AP high-beam writes pause while the strobe owns 0x249.
+commands have priority.
 Turning permission OFF sends the pending IDLE release if a fresh template and
 transport are available. Own recent transmitted frames are filtered from gestures.
 
@@ -89,27 +41,19 @@ which expires after 1500 ms. No byte0 marker or guessed checksum is added.
 Failed enqueues retain the edge quota and retry at 100 ms, abandoning after
 5000 ms of failures. OFF requests a final dark edge when needed.
 
-The supplied runtime drives high beams through SCCM_leftStalk (0x249); it has
-no verified steering-wheel headlight-button decoder for stalkless vehicles.
-The older 0x3C2 high-beam write is explicitly described as ineffective by its
-runtime comments and is not enabled here. The rear-fog scroll-wheel gesture is
-separate and available on profiles with or without a stalk; vehicle acceptance
-still requires physical validation.
+Strobe input follows the high-beam hardware profile independently of the turn signal stalk. The rear-fog gesture remains separate.
 
 All sends use the final TX barrier and physical BODY bus, respect administrative
 hold / passive USB mode / controller availability / recovery epochs / applicable
 non-Summon admission, and never mutate a received buffer. Only a successful
-enqueue advances TX counters and pending PUSH counts. Settings use the existing
-features namespace, key lighting, and are cleared by existing reset operations.
+enqueue advances TX counters. Settings use the existing
+features namespace and transactional lighting records, and are cleared by existing reset operations.
 The extra task runs every 5 ms; all three physical RX routes feed the observer.
 
-GET /api/lighting/stats reports settings, AP/run state and enqueue counters.
-POST /api/lighting/update accepts apForcedHighBeam=0|1, highBeamStrobe=0|1,
+GET /api/lighting/stats reports settings, strobe state and enqueue counters.
+POST /api/lighting/update accepts highBeamStrobe=0|1,
 rearFogStrobe=0|1 and/or dynamicBrakeMode=0|1|2.
-Malformed values are rejected; unsupported stalk permission requests return 409.
-Permissions persist in the existing lighting word (new bits3/4); old saved words
-retain their AP/brake settings and default both new permissions OFF. Running
-sequences are never restored after reboot, recovery or transport hold.
+Running sequences are never restored after reboot, recovery or transport hold.
 
 The screenshot's 0x259 conflicts with the supplied implementation: the actual
 DAS_bodyControls frame is 0x3E9. Brake bit assignments/thresholds and lamp behavior
@@ -188,95 +132,6 @@ Host regressions exercise both build variants, strict API validation, migration,
 freshness, arbitration, timing, restoration and the settings renderer. A real
 ESP32-P4 build and physical acceptance require separate verification.
 
-
-## 4.11: steering-wheel high-beam native handoff
-
-The independent high-beam capability identifies standard Juniper and Highland
-as button profiles even if a turn stalk is installed; Legacy Y/3 use the
-existing stalk path. Unvalidated YL BODY routing is not enabled for AP beam.
-The normal (non-bench) settings API permits the button profile to enable the
-native handoff. There is **no new forced lamp TX on button profiles**: native
-long press and fresh OEM latched feedback confirm the session, next press,
-AP loss, feedback loss, OEM dip/fault and recovery clear it. The 2.5-second
-minimum hold is a conservative local recognition filter, not a verified OEM
-timer. Native OEM acknowledgement is still required. The same button is
-reserved for OEM while the permission is set and AP is active, so the existing
-strobe does not steal the hold/cancel gestures. Outside AP the existing strobe
-remains available. No new state is persisted (only the existing permission).
-The legacy stalk forced-beam path is unchanged except for the explicit
-profile capability gate. Button mode does not substitute for OEM high beams
-in AP/FSD software that refuses a native request. No vehicle validation of
-this new path has been performed.
-
-
-## 4.12 candidate: closed-course steering-wheel request
-
-The course variant is a separate, explicitly identified engineering build for
-real vehicles on a physically closed test course, not the isolated-bench
-build. Ordinary builds retain the 4.11 button path and the Legacy path remains
-unchanged in either variant. No route detection or public-road approval is
-provided. A supervisor-controlled physical disconnect and closed-course
-lighting test precautions are prerequisites for vehicle acceptance.
-
-With the existing AP beam permission, a fresh released-to-pressed steering
-wheel input toggles a test request. The request reuses the existing BODY
-decision-frame writer, preserving the unrelated bits and checksum, but it
-does not send synthetic steering-wheel button frames. It is therefore not
-full equivalence with the stalk pulse train and lamp acceptance is unknown.
-Each request is limited to five seconds. A fresh AP state, genuine button
-sample, original BODY template and valid bilateral lamp status are required.
-Fault, stale data, permission or profile change, transport recovery, turn
-activity or failed transmission invalidates it. Another physical release and
-press is required after cancellation. No runtime request is persisted.
-The API distinguishes active test request from actual OEM-confirmed beam.
-The build flag is off by default and must not be enabled in a normal release.
-Host tests verify generated requests only, not physical lamp acceptance or
-CAN timing. No real-vehicle testing has been completed.
-
-
-## 4.13 candidate: long-running real-vehicle observation
-
-In the course variant a physical short press toggles a session with no fixed
-session duration. The session and elapsed time stay active while genuine
-button, AP, BODY template and bilateral feedback remain fresh. Safety exits
-remain unchanged. The elapsed counter accumulates monotonic 32-bit deltas in
-a 64-bit total; API exposes elapsed whole seconds.
-
-Unlike 4.12, the course writer runs only while the OEM latch and both lamp
-reports confirm high beam. Before confirmation the session is observation
-only; any subsequent native dip relinquishes writing for the remainder of
-that session. A second press cancels; a fresh press can start a new session.
-No synthetic button commands are emitted. This is **not** equivalent to
-the legacy stalk forced override when the OEM chooses low beam.
-The API reports session active, OEM-gated output allowance, relinquishment,
-elapsed seconds and existing lamp/TX metrics separately. Host regression
-exercises one hour of fresh samples and stop/recovery behavior. This does
-not establish a one-hour physical test or on-car CAN timing. The normal
-build and original Legacy stalk execution path remain unchanged.
-
-
-## 4.14 candidate: current behavior (supersedes historical 4.11–4.13 notes)
-
-Both AP input profiles use one session engine, without a fixed session limit.
-The stalk outward edge and steering-wheel press edge are normalized to the
-same toggle. Only fresh OEM high-beam confirmation admits output; a native
-dip relinquishes output for the remainder of the session, not a retry. Fault,
-stale reports, transport trouble, profile switch or AP loss end the session.
-This is not equivalence to the former unconditional forced-beam behavior.
-The course flag identifies the engineering build, not a route or safety check.
-
-Historically, dynamic brake used complete ESP and IBST driver-apply enumerations, fresh
-samples, agreement and an independent native brake-lamp signal. No output
-on invalid input, startup, disagreement, stale data or ineligible drive state.
-Hard-press mode stays saved for compatibility but is not calibrated and
-does not request output. Diagnostics separate validity and requested state;
-neither is a physical lamp acknowledgement.
-
-Door warning and high-beam strobe share software admission for the switch
-frame under the existing TX barrier, with bounded door gesture ownership.
-This is not a guarantee about OEM or already-enqueued traffic, wire timing
-or physical acknowledgement. Manual fog behavior and SmartShift configuration
-are outside this change. Host tests do not substitute for vehicle acceptance.
 
 ## Lighting configuration v9
 

@@ -4,7 +4,6 @@ on:
     branches:
       - fsd-lite
       - fsd-lite-hardening
-      - fsd-lite-ap-button-review
   pull_request:
     branches: [fsd-lite]
   workflow_dispatch:
@@ -29,8 +28,6 @@ jobs:
           g++ -std=c++17 -Wall -Wextra -Werror -Wno-unused-variable -I. tests/test_lighting_safety.cpp -o "$RUNNER_TEMP/lighting-safety-test"
           "$RUNNER_TEMP/lighting-safety-test"
           python3 tests/test_automatic_shift_host.py
-          g++ -std=c++17 -Wall -Wextra -Werror -I. tests/test_ap_button.cpp -o "$RUNNER_TEMP/ap-button-test"
-          "$RUNNER_TEMP/ap-button-test"
           g++ -std=c++17 -Wall -Wextra -Werror -Wno-misleading-indentation -I. tests/test_home_vehicle_status.cpp -o "$RUNNER_TEMP/home-vehicle-test"
           "$RUNNER_TEMP/home-vehicle-test"
           g++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined -I. tests/test_config_transaction.cpp -o "$RUNNER_TEMP/config-test"
@@ -39,8 +36,6 @@ jobs:
           "$RUNNER_TEMP/lighting-test"
           g++ -std=c++17 -Wall -Wextra -Werror -Wno-unused-function -Wno-misleading-indentation -DP4_LIGHTING_ISOLATED_BENCH=1 -fsanitize=address,undefined -I. tests/test_lighting_runtime.cpp -o "$RUNNER_TEMP/lighting-bench-test"
           "$RUNNER_TEMP/lighting-bench-test"
-          g++ -std=c++17 -Wall -Wextra -Werror -Wno-unused-function -Wno-misleading-indentation -DP4_LIGHTING_CLOSED_COURSE=1 -fsanitize=address,undefined -I. tests/test_lighting_runtime.cpp -o "$RUNNER_TEMP/lighting-course-test"
-          "$RUNNER_TEMP/lighting-course-test"
           python3 tests/test_fsd_lite.py
           python3 tests/test_pedal_admission_host.py
           node tests/test_fsd_home_status.cjs
@@ -95,10 +90,6 @@ jobs:
           mkdir -p "$RUNNER_TEMP/p4-firmware" "$RUNNER_TEMP/p4-artifacts"
           sketch="$(python3 tools/prepare_dashboard_build.py --project "$PWD" --destination "$RUNNER_TEMP/p4-work" --output-root "$RUNNER_TEMP/p4-unused-output")"
           variant="NORMAL"
-          if [[ "$GITHUB_REF_NAME" == "fsd-lite-ap-button-review" ]]; then
-            printf '\n-DP4_LIGHTING_CLOSED_COURSE=1\n' >> "$sketch/build_opt.h"
-            variant="COURSE-TEST"
-          fi
           prefix="P4-CAN-FSD-Lite.4.21-REV3-$variant"
           echo "ARTIFACT_PREFIX=$prefix" >> "$GITHUB_ENV"
           arduino-cli compile --fqbn "$FQBN" --build-path "$RUNNER_TEMP/p4-build" --output-dir "$RUNNER_TEMP/p4-firmware" "$sketch" 2>&1 | tee "$RUNNER_TEMP/p4-artifacts/compile.log"

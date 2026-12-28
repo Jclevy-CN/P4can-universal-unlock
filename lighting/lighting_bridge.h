@@ -1,19 +1,5 @@
 #pragma once
-// ─────────────────────────────────────────────────────────────
-// 灯光桥接层 —— 让「更多功能」固件用上作者 v3.35.8 官方 lighting 模块。
-//
-// 算法接口保持兼容；目标工程继续保留 universal 版的 AP 安全门控参数。
-// 这里用作者的完整运行时（lighting_runtime.h + lighting_strobe.h + lighting_web.h）
-// 替换我们自己写的 feifan_lighting.h。为了不动「更多」页的 q1a/q1b 兼容层与诊断 JSON，本文件
-// 把旧的 ffLight* 符号全部转发到作者模块的状态与函数。
-//
-// 本文件在 web_api.h / feifan_api.h 顶部被包含，必须在 can_runtime.h、
-// web_api.h 之前，且依赖 stateMux / canTxBarrierState / nagCtx 等已定义。
-// ─────────────────────────────────────────────────────────────
 #include "lighting_runtime.h"
-// 注意：不 include 作者的 lighting_web.h。它的 httpLightingUpdate 依赖
-// web_api.h 后文才定义的 httpBoolArg()，而本头在 web_api.h 顶部被包含。
-// 这里自己实现同名 HTTP handler，JSON 字段与「更多」页完全对齐。
 
 // ── 旧布尔解析（与 httpBoolArg 语义一致，严格别名）─────────────
 static inline bool ffLightHttpBool(const char *name, bool &out) {
@@ -26,15 +12,13 @@ static inline bool ffLightHttpBool(const char *name, bool &out) {
 
 // ── 旧符号 → 作者状态 兼容映射 ─────────────────────────────────
 // 这些变量是 feifan_super3can.h（q1a/q1b）与诊断 JSON 读取的。
-static inline bool ffLightApGet()      { return lightingPermission; }
 static inline bool ffLightStrobeGet()  { return lightingHighStrobePermission; }
 static inline bool ffLightRearFogGet() { return lightingRearFogPermission; }
 static inline uint8_t ffLightBrakeModeGet() { return lightingBrakeMode; }
 
-// 旧代码里 ffLightAp / ffLightStrobe / ffLightRearFog 是「变量」，被直接读写。
+// 旧代码里 ffLightStrobe / ffLightRearFog 是「变量」，被直接读写。
 // 作者模块把它们改成 lightingSettingsSave 统一写入。这里用宏把旧变量访问
 // 映射到作者状态，保证 feifan_super3can.h 的 `return ffLightStrobe;` 等照常编译。
-#define ffLightAp           lightingPermission
 #define ffLightStrobe       lightingHighStrobePermission
 #define ffLightRearFog      lightingRearFogPermission
 #define ffLightBrakeMode    lightingBrakeMode
@@ -48,18 +32,11 @@ static inline void ffLightingObserve(uint8_t bus, uint32_t id, uint8_t dlc,
 // 作者 lightingTask 与旧 ffLightingTask 都是无限循环 5 ms 任务。
 static inline void ffLightingTask(void *arg) { lightingTask(arg); }
 
-// 旧 q1a/q1b 开关写入 → 作者统一 save（保留四项当前值）。
+// Preserve the other lamp settings when toggling strobe.
 static inline bool ffLightingSetStrobe(bool on) {
-  return lightingSettingsSave(lightingPermission, lightingBrakeMode,
+  return lightingSettingsSave(lightingBrakeMode,
                               on, lightingRearFogPermission);
 }
-static inline bool ffLightingSetHighBeam(bool on) {
-  return lightingSettingsSave(on, lightingBrakeMode,
-                              lightingHighStrobePermission, lightingRearFogPermission);
-}
-
-// 0x249 占用判据：作者用 strobe.high.armed || release；旧的还把 AP1 补发算进去。
-// 这里对齐作者（作者 runtime 已经把 AP1 补发的让位放在 lightingService 内部）。
 static inline bool ffLightStrobeOwns249() {
   portENTER_CRITICAL(&lightingSettingsMux);
   const bool owns = lightingStrobeOwns249(lightingState.strobe);
@@ -69,31 +46,11 @@ static inline bool ffLightStrobeOwns249() {
 
 // ── 旧诊断 JSON：字段与「更多」页保持一致，值取自作者状态 ──────
 static String ffLightingConfigJson() {
-  // AP 门控原始量（Lx 同名字段）：AP 强制远光不亮时，第一眼看的就是这三个值。
-  portENTER_CRITICAL(&stateMux);
-  const bool rawApGate = gateAPActive, rawDasValid = dasAutopilotStateValid;
-  const uint8_t rawDasState = dasAutopilotState4;
-  const uint32_t rawDasMs = lastDASStatusMillis;
-  portEXIT_CRITICAL(&stateMux);
-  const uint32_t statusNow=millis();
-  const bool apGateNow=lightingApSnapshot(statusNow);
   portENTER_CRITICAL(&lightingSettingsMux);
   const bool configOk=lightingConfigOk;
-  const bool ap = lightingPermission;
   const bool strobe = lightingHighStrobePermission;
   const bool fog = lightingRearFogPermission;
   const uint8_t brakeMode = lightingBrakeMode;
-  const auto apInput=activeProfileHighBeamInput();
-  const bool running=configOk&&ap&&apGateNow&&apInput!=HIGH_BEAM_INPUT_NONE&&
-    lightingState.apInputKind==uint8_t(apInput)&&lightingApInputFresh(lightingState,statusNow)&&lightingState.run.running;
-  // Retain response keys for dashboard compatibility; these are diagnostics,
-  // never prerequisites for the shared 4.10 run or output.
-  const bool courseRunning=running;
-  const bool courseOutputAllowed=running&&!lightingStrobeOwns249(lightingState.strobe);
-  const bool nativeConfirmed=running&&lightingState.beamLitNow;
-  const bool courseRelinquished=false;
-  const uint32_t courseRunSec=running&&lightingState.run.lastEdgeMs!=0u?
-    uint32_t(statusNow-lightingState.run.lastEdgeMs)/1000u:0u;
   const auto brakeDecision=lightingState.brakeDecision;
   const bool strobeRunning = lightingState.strobe.high.armed;
   const bool fogRunning = lightingState.strobe.fogEdges != 0u;
@@ -147,23 +104,10 @@ static String ffLightingConfigJson() {
     lightingState.ambRxIntervalMs<=LIGHTING_AMBIENT_CAR_BUSY_MS;
   const uint8_t ambCarD4 = lightingState.ambCarD4, ambBrightPeak = lightingState.ambBrightPeak;
   const uint32_t ambOk = lightingAmbientTxOk, ambFail = lightingAmbientTxFail;
-  // AP 强制远光：模板 / 决策写入 / 拨杆边沿 / 补发配额。字段名与 Lx 对齐，
-  // 这样两边同一个现象可以直接逐字段比对，不必再靠抓包猜。
-  const bool beamBodyValid = lightingState.body.valid &&
-                             uint32_t(millis() - lightingState.body.ms) <= 1500u;
-  const bool beamTplReady = lightingState.beam5Ms != 0u &&
-                            uint32_t(millis() - lightingState.beam5Ms) <= LIGHTING_3F5_FRESH_MS;
-  const bool beamLit = lightingState.beamLitNow;
-  const uint8_t beam5 = lightingState.beam5, beamD4 = lightingState.beamD4;
-  const uint8_t bodyD2 = lightingState.body.valid ? lightingState.body.data[2] : 0u;
-  const uint32_t ap3e9Ok = lightingState.ap3e9TxOk, hbEdge = lightingState.hbEdgeCount;
-  const uint32_t rearmCnt = lightingState.rearmCount, rearmTo = lightingState.rearmFailCount;
-  const bool rearmAct = lightingState.train.left != 0u;
   portEXIT_CRITICAL(&lightingSettingsMux);
 
   String j = "{";
-  j += "\"apForcedHighBeam\":"; j += ap ? "true" : "false";
-  j += ",\"configOk\":"; j += configOk ? "true" : "false";
+  j += "\"configOk\":"; j += configOk ? "true" : "false";
   j += ",\"highBeamStrobe\":";  j += strobe ? "true" : "false";
   j += ",\"rearFogStrobe\":";   j += fog ? "true" : "false";
   j += ",\"dynamicBrakeMode\":"; j += String((unsigned)brakeMode);
@@ -172,19 +116,7 @@ static String ffLightingConfigJson() {
   j += ",\"dynamicBrakeIbstApplied\":"; j += brakeDecision.ibstApplied ? "true" : "false";
   j += ",\"dynamicBrakeHardTrigger\":"; j += brakeDecision.hardTrigger ? "true" : "false";
   j += ",\"dynamicBrakeRequested\":"; j += brakeDecision.requested ? "true" : "false";
-  j += ",\"running\":"; j += running ? "true" : "false";
-  j += ",\"apActive\":"; j += apGateNow ? "true" : "false";
-  j += ",\"stalkSupported\":"; j += (apInput == HIGH_BEAM_INPUT_STALK) ? "true" : "false";
-  j += ",\"apHighBeamSupported\":"; j += apInput!=HIGH_BEAM_INPUT_NONE ? "true" : "false";
-  j += ",\"apHighBeamInput\":\""; j += apInput==HIGH_BEAM_INPUT_BUTTON ? "button" : apInput==HIGH_BEAM_INPUT_STALK ? "stalk" : "none"; j += "\"";
-  j += ",\"apNativeConfirmed\":"; j += nativeConfirmed ? "true" : "false";
-  j += ",\"apCourseTestBuild\":"; j += lightingCourseOutput ? "true" : "false";
-  j += ",\"apCourseTestActive\":"; j += courseRunning ? "true" : "false";
-  j += ",\"apCourseOutputAllowed\":"; j += courseOutputAllowed ? "true" : "false";
-  j += ",\"apCourseRelinquished\":"; j += courseRelinquished ? "true" : "false";
-  j += ",\"apCourseRunSec\":"; j += String((unsigned long)courseRunSec);
   // 远光爆闪是否可用：手势与车型无关，三档全车可用。
-  // 面板不用 stalkSupported 判灰，否则 Highland/Juniper 的爆闪开关会被永久置灰。
   j += ",\"highStrobeSupported\":"; j += lightingHighStrobeSupported() ? "true" : "false";
   j += ",\"highTrigMax\":"; j += String((unsigned)LIGHTING_HIGH_TRIG_MAX);
   // 输入源：stalk = 左拨杆（0x249）；button = 方向盘远光按钮（0x3C2 MUX1 d5 bit7）。
@@ -193,7 +125,6 @@ static String ffLightingConfigJson() {
   j += ",\"stalkFrame\":"; j += (highUseButton ? highBtnFrame : stalkTpl) ? "true" : "false";
   j += ",\"high3c2Tx\":"; j += String((unsigned long)high3c2Tx);
   j += ",\"strobeRunning\":"; j += strobeRunning ? "true" : "false";
-  j += ",\"apRunning\":"; j += running ? "true" : "false";
   j += ",\"fogRunning\":"; j += fogRunning ? "true" : "false";
   j += ",\"fogEdge\":"; j += String((unsigned)fogEdge);
   j += ",\"fogPress\":"; j += String((unsigned)fogPress);
@@ -282,22 +213,6 @@ static String ffLightingConfigJson() {
   j += ",\"ambientBrightPeak\":"; j += String((unsigned)ambBrightPeak);
   j += ",\"ambientTxOk\":"; j += String((unsigned)ambOk);
   j += ",\"ambientTxFail\":"; j += String((unsigned)ambFail);
-  // --- AP 强制远光诊断（字段名对齐 Lx 固件）---
-  j += ",\"rawApGate\":"; j += rawApGate ? "true" : "false";
-  j += ",\"rawDasValid\":"; j += rawDasValid ? "true" : "false";
-  j += ",\"rawDasState\":"; j += String((unsigned)rawDasState);
-  j += ",\"rawDasMs\":"; j += String((unsigned long)rawDasMs);
-  j += ",\"bodyValid\":"; j += beamBodyValid ? "true" : "false";
-  j += ",\"highBeamTemplateReady\":"; j += beamTplReady ? "true" : "false";
-  j += ",\"beamLit\":"; j += beamLit ? "true" : "false";
-  j += ",\"beam5\":"; j += String((unsigned)beam5);
-  j += ",\"beamD4\":"; j += String((unsigned)beamD4);
-  j += ",\"bodyD2\":"; j += String((unsigned)bodyD2);
-  j += ",\"ap3e9TxOk\":"; j += String((unsigned long)ap3e9Ok);
-  j += ",\"hbEdge\":"; j += String((unsigned long)hbEdge);
-  j += ",\"rearmCount\":"; j += String((unsigned long)rearmCnt);
-  j += ",\"rearmTimeout\":"; j += String((unsigned long)rearmTo);
-  j += ",\"rearmActive\":"; j += rearmAct ? "true" : "false";
   j += "}";
   return j;
 }
@@ -315,7 +230,7 @@ static long ffLightStrictDecimal(const String &value){
 }
 static void httpFfLightingUpdate() {
   const auto base=lightingConfigSnapshot();
-  bool permission=base.permission,highStrobe=base.high,rearFog=base.fog,ambEnabled=base.ambient;
+  bool highStrobe=base.high,rearFog=base.fog,ambEnabled=base.ambient;
   uint8_t mode=base.brakeMode,ambPreset=base.preset,ambMode=base.mode,
       ambHi=base.hi,ambLo=base.lo,ambRate=base.rate,ambColor2=base.color2;
   // 氛围闪：开关 / 颜色预设(1-7) / 模式(兼容) / 呼吸三参数，可与其它参数一起传。
@@ -446,15 +361,12 @@ static void httpFfLightingUpdate() {
   bool hasNewAmbient=false;
   for(const char *key:{"blind","blindScope","blindColor","blindDay","blindNight","fogAuto","fogMinKph","fogDecelX10","fogWindow","fogAutoCount","fogCooldown"})
     if(server.hasArg(key))hasNewAmbient=true;
-  if (!hasNewAmbient&&!server.hasArg("apForcedHighBeam") && !server.hasArg("highBeamStrobe")
+  if (!hasNewAmbient && !server.hasArg("highBeamStrobe")
       && !server.hasArg("rearFogStrobe") && !server.hasArg("dynamicBrakeMode")
       && !hasSec && !hasHighTrig && !hasFogTrig && !hasHalf && !hasShare
       && !hasAmbBlink && !hasAmbPreset && !hasAmbMode
       && !hasAmbHi && !hasAmbLo && !hasAmbRate && !hasAmbColor2) {
     server.send(400, "application/json", "{\"error\":\"no-setting\"}"); return;
-  }
-  if (server.hasArg("apForcedHighBeam") && !ffLightHttpBool("apForcedHighBeam", permission)) {
-    server.send(400, "application/json", "{\"error\":\"invalid-ap\"}"); return;
   }
   if (server.hasArg("highBeamStrobe") && !ffLightHttpBool("highBeamStrobe", highStrobe)) {
     server.send(400, "application/json", "{\"error\":\"invalid-strobe\"}"); return;
@@ -469,14 +381,8 @@ static void httpFfLightingUpdate() {
     }
     mode = (uint8_t)v.toInt();
   }
-  // Disabling a persisted permission is always allowed. Only explicit enable
-  // requires a supported independent high-beam input.
-  if (server.hasArg("apForcedHighBeam") && permission &&
-      !lightingApInputSupported()) {
-    server.send(409, "application/json", "{\"error\":\"high-beam-input-unsupported\"}"); return;
-  }
   LightingConfig next=base;
-  next.permission=permission;next.high=highStrobe;next.fog=rearFog;next.brakeMode=mode;
+  next.high=highStrobe;next.fog=rearFog;next.brakeMode=mode;
   next.highSec=reqHighSec;next.fogSec=reqFogSec;next.highTrig=reqHighTrig;next.fogTrig=reqFogTrig;
   next.share=reqShare;next.half=(uint8_t)reqHalf;
   next.ambient=ambEnabled;next.preset=ambPreset;next.mode=ambMode;

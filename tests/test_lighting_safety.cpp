@@ -1,7 +1,6 @@
 #include <cassert>
 #include "lighting/body_switch_arbiter.h"
 #include "lighting/lighting_brake_state_pure.h"
-#include "lighting/lighting_ap_button_pure.h"
 int main(){
  BodySwitchArbiter a;
  assert(!bodySwitchAdmit(a,0,100,0,true,0));

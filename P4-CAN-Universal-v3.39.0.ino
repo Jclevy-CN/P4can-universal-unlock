@@ -79,11 +79,7 @@
 #include "text_format_arduino.h"
 #include "json_writer_arduino.h"
 
-#if defined(P4_LIGHTING_CLOSED_COURSE) && P4_LIGHTING_CLOSED_COURSE == 1
-#define FW_VERSION "v3.39.0-fsd-lite.4.21-course-test"
-#else
 #define FW_VERSION "v3.39.0-fsd-lite.4.21"
-#endif
 
 
 #include "p4can_core_state.h"

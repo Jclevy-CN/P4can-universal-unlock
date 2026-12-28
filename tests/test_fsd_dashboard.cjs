@@ -54,7 +54,7 @@ const dom = new JSDOM(read('zh-CN/dashboard_source.zh-CN.html'), {
           ok: true, supported: doorSupported, doorFresh: true, lightFresh: true, setupMode: false, profile: 2, topology: 2, turn: 1, configured: true,
           nagSupported: true, preheatSupported: true, pedalMapSupported: true, apDriveProfileSupported:true, apDriveProfile, apDriveProfileRegenRaw,
           apDriveStatus:w.mockDriveStatus||'waiting',apDriveProfileTxOk:7,apDriveProfileTxFail:2,
-          stalkSupported: true, apHighBeamSupported:true, apHighBeamInput:"stalk",  blindDecoderSupported:true, blindAmbientSupported:true, fogAutoSupported:true, fogAutoOutputSupported:true, ambientTemplate:false, canEnter: true, s3xy: true, fwVersion: 'test',
+          highStrobeSupported:true, highSource:"stalk", blindDecoderSupported:true, blindAmbientSupported:true, fogAutoSupported:true, fogAutoOutputSupported:true, ambientTemplate:false, canEnter: true, s3xy: true, fwVersion: 'test',
           torque: [], devices: [], fast: {
             blink: {enabled:true,noaSessionStateName:'READY',dasStateValid:true,dasState:0},
             vehicle: {speedKph:0,gear:'P',brakePressed:false,torqueNm:-0.19,steeringDeg:2.5},
@@ -137,6 +137,8 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   w.releaseStats();await oldRead;
   assert.equal(sel.value,'sport');
   assert(!sel.disabled);
+  assert.equal(w.document.getElementById('lightingAp'), null);
+  assert(!w.document.body.textContent.includes('辅助驾驶远光'));
   for (const [id, route, key] of [
     ['lightingAmbient','lighting','ambientBlink'],
     ['lightingFogAuto','lighting','fogAuto'],

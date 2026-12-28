@@ -894,9 +894,8 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <section class="panel" id="panelLighting"><div class="panelin">
 <div class="paneltop"><button aria-label="返回" class="backbtn">‹</button><div class="paneltitle">设置</div></div>
 <div class="panelHero">灯光功能</div>
-<div class="panelSub">辅助驾驶远光、动态刹车灯、爆闪和氛围灯联动。爆闪仅供封闭场地测试，请勿在公共道路启用。</div>
+<div class="panelSub">动态刹车灯、爆闪和氛围灯联动。爆闪仅供封闭场地测试，请勿在公共道路启用。</div>
 <section class="card">
-<div class="labControlRow"><div><div class="labControlTitle" id="lightingApTitle">辅助驾驶远光灯</div><div class="labControlSub"><span id="lightingApInputHint">按车型使用原车远光控制。</span></div></div><label class="toggle"><input aria-label="Manual high beam in Autopilot" id="lightingAp" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="labControlRow"><div><div class="labControlTitle">远光爆闪</div><div class="labControlSub">支持拨杆或无拨杆车型的方向盘远光按键。</div></div><label class="toggle"><input aria-label="High beam strobe" id="lightingHighStrobe" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="labControlRow"><div><div class="labControlTitle">远光触发方式</div><div class="labControlSub">三连按后再按一次停止。长按时松开停止，无拨杆车型长按超过 2.5 秒交还原车控制。</div></div><select aria-label="High beam trigger" class="selectArrow labSelect" id="lightingHighTrig" disabled><option value="0">三连按（默认）</option><option value="1">长按</option><option value="2">两者均可</option></select></div>
 <div class="labControlRow"><div><div class="labControlTitle">远光爆闪时长</div><div class="labControlSub">仅限制三连按触发的最长时间。</div></div><select aria-label="High beam strobe duration" class="selectArrow labSelect" id="lightingHighSec" disabled><option value="0">手动停止（不限时）</option><option value="2">2 s</option><option value="3">3 s</option><option value="4">4 s</option><option value="5">5 s</option><option value="6">6 s</option><option value="8">8 s</option><option value="10">10 s</option><option value="12">12 s</option><option value="15">15 s</option></select></div>
@@ -1284,10 +1283,7 @@ function renderAmbientSettings(s,busy){
 }
 function renderLighting(s){
   const ready=!!s, busy=lightingBusy, highReady=ready&&s.highStrobeSupported!==false;
-  const ap=$("lightingAp"), hs=$("lightingHighStrobe"), rf=$("lightingRearFog"), br=$("lightingBrake");
-  if(ap){ap.checked=!!s?.apForcedHighBeam;ap.disabled=busy||!ready||(!s.apHighBeamSupported&&!ap.checked);}
-  const apTitle=$('lightingApTitle');if(apTitle)apTitle.textContent='辅助驾驶远光灯';
-  const apHint=$('lightingApInputHint');if(apHint)apHint.textContent=s?.apHighBeamInput==='button'?'短按方向盘远光按键启动，再按取消；沿用 4.10 拨杆车型的远光控制逻辑。':s?.apHighBeamInput==='stalk'?'前推拨杆启动，再推取消；沿用 4.10 远光决策和有界补发逻辑。':'当前车型远光输入未确认。';
+  const hs=$("lightingHighStrobe"), rf=$("lightingRearFog"), br=$("lightingBrake");
   if(hs){hs.checked=!!s?.highBeamStrobe;hs.disabled=busy||!highReady;}
   if(rf){rf.checked=!!s?.rearFogStrobe;rf.disabled=busy||!ready;}
   if(br){br.value=[1,2].includes(Number(s?.dynamicBrakeMode))?String(s.dynamicBrakeMode):"0";br.disabled=busy||!ready;}
@@ -1337,8 +1333,6 @@ function renderLighting(s){
   const parts=[];
   if(s.configOk===false)parts.push('配置存储异常，自动控制已停止，请重新保存或重置');
   if(s.strobeRunning)parts.push('爆闪中（再次按下停止）');
-  if(s.apRunning)parts.push((s.apCourseOutputAllowed?'辅助驾驶远光请求中':'辅助驾驶远光暂停')+' · '+String(s.apCourseRunSec??0)+'s');
-  if(s.apHighBeamSupported&&s.apForcedHighBeam&&s.apActive&&!s.apCourseTestActive)parts.push('辅助驾驶远光待命');
   if(s.fogRunning)parts.push(s.fogAutoRunning?'后雾灯剩余 '+(s.fogRemaining??Math.ceil((s.fogEdge??0)/2))+' 次':'后雾灯 '+(s.fogEdge??0)+'/'+((s.fogSec??6)*10));
   const trigger=['三连按','长按','三连按或长按'][Number(s.highTrig??0)]||'三连按';
   parts.push('远光 '+trigger);
@@ -1356,7 +1350,7 @@ async function fetchLighting(){
 }
 async function updateLighting(key){
   if(lightingBusy||!lightingSaved)return;
-  const map={apForcedHighBeam:'lightingAp',highBeamStrobe:'lightingHighStrobe',rearFogStrobe:'lightingRearFog',ambientBlink:'lightingAmbient'};
+  const map={highBeamStrobe:'lightingHighStrobe',rearFogStrobe:'lightingRearFog',ambientBlink:'lightingAmbient'};
   let value;
   if(key==='highShare'){const e=$("lightingHighShare");value=String(100-(e&&e.value!==''?Number(e.value):50));}
   else if(key==='ambientPreset')value=String(window.lightingAmbientPreset||5);
@@ -1370,7 +1364,7 @@ async function updateLighting(key){
 }
 window.fetchLighting=fetchLighting;window.updateLighting=updateLighting;window.lightingAmbientPreset=5;
 window.setAmbientPreset=function(preset){if(lightingBusy||!lightingSaved)return;window.lightingAmbientPreset=preset;updateLighting('ambientPreset');};
-[['lightingHighStrobe','highBeamStrobe'],['lightingRearFog','rearFogStrobe'],['lightingAp','apForcedHighBeam'],['lightingBrake','dynamicBrakeMode'],['lightingHighTrig','highTrig'],['lightingHighSec','highSec'],['lightingFogTrig','fogTrig'],['lightingFogSec','fogSec'],['lightingAmbient','ambientBlink'],['lightingAmbientMode','ambientMode'],['lightingAmbientColor2','ambientColor2']].forEach(([id,key])=>{const e=$(id);if(e)e.onchange=()=>updateLighting(key);});
+[['lightingHighStrobe','highBeamStrobe'],['lightingRearFog','rearFogStrobe'],['lightingBrake','dynamicBrakeMode'],['lightingHighTrig','highTrig'],['lightingHighSec','highSec'],['lightingFogTrig','fogTrig'],['lightingFogSec','fogSec'],['lightingAmbient','ambientBlink'],['lightingAmbientMode','ambientMode'],['lightingAmbientColor2','ambientColor2']].forEach(([id,key])=>{const e=$(id);if(e)e.onchange=()=>updateLighting(key);});
 [['lightingHighHalf','highHalf','lightingHalfDirty'],['lightingHighShare','highShare','lightingShareDirty'],['lightingAmbientHi','ambientHi','ambientHiDirty'],['lightingAmbientLo','ambientLo','ambientLoDirty'],['lightingAmbientRate','ambientRate','ambientRateDirty']].forEach(([id,key,dirty])=>{const e=$(id);if(!e)return;e.oninput=()=>{window[dirty]=true;renderLighting(lightingSaved);};e.onchange=()=>updateLighting(key);});
 Object.entries(ambientSettingFields).forEach(([key,[id]])=>{const e=$(id);if(e)e.onchange=()=>updateLighting(key);});
 const lightingSwatches=$("lightingAmbientColors");
@@ -1378,7 +1372,7 @@ if(lightingSwatches&&!lightingSwatches.dataset.ready){
   lightingSwatches.dataset.ready='1';
   [[255,255,255,'warm white'],[0,43,255,'blue'],[143,57,255,'purple'],[255,53,195,'magenta'],[255,0,0,'red'],[255,164,0,'orange'],[84,255,160,'mint']].forEach((color,index)=>{const b=document.createElement('button');b.type='button';b.className='ambSwatch';b.setAttribute('role','radio');b.setAttribute('aria-checked','false');b.setAttribute('aria-label',color[3]);b.style.background='rgb('+color[0]+','+color[1]+','+color[2]+')';b.style.color='rgb('+color[0]+','+color[1]+','+color[2]+')';b.onclick=()=>window.setAmbientPreset(index+1);lightingSwatches.appendChild(b);});
 }
-if($("lightingAp"))fetchLighting();
+if($("lightingHighStrobe"))fetchLighting();
 
 
 let doorHazardSaved=null,doorHazardBusy=false,doorHazardDoors=15,doorHazardGeneration=0;
