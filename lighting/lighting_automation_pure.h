@@ -43,10 +43,14 @@ struct LightingDecelState {
   uint8_t count=0,next=0,counter=0;
   bool hasRaw=false,hasRate=false,latched=false,triggered=false,pending=false;
   bool quiet=false;
+  bool gapInWindow=false,coalesced=false;
+  uint32_t gapMs=0;
+  int32_t coalescedSpeed=0;
   uint32_t rawMs=0,lastPointMs=0,triggerMs=0,quietMs=0,events=0,rejected=0;
   int32_t rawSpeed=0,decelX10=0;
 };
 static inline void lightingDecelClearSamples(LightingDecelState &s){
+  s.gapInWindow=false;s.coalesced=false;
   s.count=0;s.next=0;s.hasRaw=false;s.hasRate=false;s.pending=false;s.quiet=false;s.decelX10=0;
 }
 static inline bool lightingDecelFresh(const LightingDecelState &s,uint32_t now){
@@ -68,24 +72,38 @@ static inline void lightingDecelObservePure(LightingDecelState &s,
   }
   const int32_t speed=nagPartySpeedKphX100Pure(raw);
   if(speed<0||speed>28500){++s.rejected;lightingDecelClearSamples(s);return;}
+  const uint32_t window=uint32_t(window100ms)*100u;
   const uint8_t counter=data[1]&15u;
   if(s.hasRaw){
     const uint32_t dt=now-s.rawMs;
-    if(counter==s.counter&&speed==s.rawSpeed&&dt<=200u)return;
+    const uint8_t step=uint8_t((counter+16u-s.counter)&15u);
+    if(!step&&speed==(s.coalesced?s.coalescedSpeed:s.rawSpeed)&&dt<=200u)return;
+    // A queue drain can timestamp two frames in one millisecond. Track only
+    // the second counter for continuity. Never invent elapsed time, refresh
+    // freshness, or use its speed as a derivative endpoint.
+    if(!dt&&step==1u&&!s.coalesced){
+      s.counter=counter;s.coalesced=true;s.coalescedSpeed=speed;return;
+    }
+    // Allow one missing counter per rolling window, including 15 -> 1.
+    // Only measured samples count toward the window; no interpolation.
+    if(s.gapInWindow&&uint32_t(now-s.gapMs)>=window)s.gapInWindow=false;
+    const bool isolatedGap=step==2u&&!s.gapInWindow;
     const int32_t delta=speed-s.rawSpeed;
     const uint32_t magnitude=uint32_t(delta<0?-delta:delta);
     // A 20 m/s^2 plausibility ceiling, with one quantization step of tolerance.
-    if(counter!=((s.counter+1u)&15u)||!dt||dt>200u||
+    if((step!=1u&&!isolatedGap)||!dt||dt>200u||
        uint64_t(magnitude)*1000u>uint64_t(7200u)*dt+8000u){
       ++s.rejected;lightingDecelClearSamples(s);
+    }else if(isolatedGap){
+      s.gapInWindow=true;s.gapMs=now;
     }
   }
+  s.coalesced=false;
   s.hasRaw=true;s.counter=counter;s.rawMs=now;s.rawSpeed=speed;
   if(s.count&&uint32_t(now-s.lastPointMs)<20u)return;
   s.points[s.next]={now,speed};s.next=(s.next+1u)%64u;
   if(s.count<64u)++s.count;
   s.lastPointMs=now;s.hasRate=false;
-  const uint32_t window=uint32_t(window100ms)*100u;
   LightingDecelPoint older={};bool found=false;
   // At least three intervening samples, with an actual elapsed window.
   for(uint8_t i=3;i<s.count;++i){

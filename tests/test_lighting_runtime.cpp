@@ -660,6 +660,38 @@ int main(){
  assert(lightingState.strobe.fogEdges==60);
  for(int i=6;i<=56;++i){now=100+100*i;fresh();fogTemplate();speedFrame(5000,i);lightingService();}
  assert(!lightingState.strobe.fogAutomatic&&!lightingState.strobe.fogEdges);txSuccess=true;
+ // Juniper PARTY DI_speed: 20 ms samples, 500 ms window, 4.0 m/s^2 threshold.
+ // One lost frame (15 -> 1), or two sequential frames drained at the same ms.
+ for(int mode=0;mode<5;++mode){
+   reset();auto cfg=integrated;cfg.fogDecelX10=40;cfg.fogAutoCount=5;
+   assert(lightingConfigSave(cfg));gear118Raw=4;testVehicleProfile=VEHICLE_MODEL_Y_JUNIPER;
+   for(int i=0;i<=25;++i){
+     if((mode==0||mode==2||mode==3||mode==4)&&i==10)continue;
+     if((mode==2&&i==11)||(mode==3&&i==20))continue;
+     now=100+20*i;fresh();fogTemplate();
+     speedFrame(6000-(mode==4?16:32)*i,i+6+(mode==1&&i>10));
+     if(mode==1&&i==10){
+       const auto n=lightingAutomation.decel.count;
+       speedFrame(6000-32*i-8,i+7);
+       assert(lightingAutomation.decel.count==n);
+     }
+     lightingService();
+     if(i<25)assert(sent.empty());
+   }
+   const auto &d=lightingAutomation.decel;
+   assert(d.events==(mode<2?1u:0u));
+   assert(sent.size()==(mode<2?1u:0u));
+   if(mode<2||mode==4)assert(d.hasRate&&!d.rejected);
+   else assert(!d.hasRate&&d.rejected);
+ }
+ // Reordering, stale data, checksum failure and jumps remain hard breaks.
+ for(int fault=0;fault<5;++fault){
+   reset();assert(lightingConfigSave(integrated));now=100;speedFrame(6000,7);
+   now+=fault==0?201u:40u;
+   speedFrame(fault==1?0:5960,fault==2?6:fault==3?7:9,P4_PARTY,fault!=4);
+   assert(lightingAutomation.decel.rejected==1&&!lightingAutomation.decel.hasRate);
+ }
+ testVehicleProfile=VEHICLE_MODEL_Y_LEGACY;
  // Ordinary braking, low initial speed, jumped samples and wrong-bus frames
  // are rejected as events. A counter duplicate never refreshes speed.
  for(int scenario=0;scenario<5;++scenario){
