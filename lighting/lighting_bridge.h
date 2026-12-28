@@ -124,13 +124,13 @@ static String ffLightingConfigJson() {
   const auto blindChassis=lightingAutomation.blind[P4_CHASSIS];
   const bool diagEpoch=lightingAutomation.epoch==lightingState.epoch;
   const bool blindFresh=diagEpoch&&lightingBlindFreshPure(blindParty,ambNow);
-  const uint8_t blindWarningZones=lightingAmbientBlindZonesPure(blindFresh,blindParty.left,blindParty.right);
+  const auto ambConfig=lightingAmbientConfig;
+  const uint8_t blindWarningZones=lightingAmbientBlindZonesPure(blindFresh,blindParty.left,blindParty.right,ambConfig.blindScope);
   const uint8_t blindEnqueuedZones=lightingState.ambBlindAppliedZones;
   const uint8_t zoneReady=lightingZoneReadyMask(lightingState.ambZones,ambNow);
   const bool blindScopedTemplate=ambCar&&(blindWarningZones?
     (zoneReady&blindWarningZones)==blindWarningZones:
-    (zoneReady&LIGHTING_AMBIENT_ZONE_LEFT)==LIGHTING_AMBIENT_ZONE_LEFT||
-    (zoneReady&LIGHTING_AMBIENT_ZONE_RIGHT)==LIGHTING_AMBIENT_ZONE_RIGHT);
+    (zoneReady&lightingBlindScopeMask(ambConfig.blindScope))!=0u);
   const uint8_t turnEnqueued=lightingZoneOwnerMask(lightingState.ambZones,LightingAmbientOwner::Turn);
   const bool scopedEngine=lightingState.ambScopedActive;
   const uint32_t zoneRelinquished=lightingState.ambZones.relinquished,zoneExpired=lightingState.ambZones.expired;
@@ -140,7 +140,6 @@ static String ffLightingConfigJson() {
   const uint32_t decelEvents=lightingAutomation.decel.events;
   const uint32_t decelRejected=lightingAutomation.decel.rejected;
   const bool autoFogRunning=lightingState.strobe.fogAutomatic&&lightingState.strobe.fogEdges!=0u;
-  const auto ambConfig=lightingAmbientConfig;
   const auto ambOwner=lightingState.ambAppliedOwner;
   const bool ambApplied=lightingState.ambApplied;
   const bool ambientOemBusy=lightingState.ambRxAnyMs!=0u&&
@@ -274,6 +273,7 @@ static String ffLightingConfigJson() {
   j += ",\"blindColor\":"; j += String((unsigned)ambConfig.blindColor);
   j += ",\"blindDay\":"; j += String((unsigned)ambConfig.blindDay);
   j += ",\"blindNight\":"; j += String((unsigned)ambConfig.blindNight);
+  j += ",\"blindScope\":"; j += String((unsigned)ambConfig.blindScope);
   // 亮度诊断：车机当前 d4 / 车机用过的最大 d4。用来判断「暗」是我们写错值还是车机覆盖。
   j += ",\"ambientCarD4\":"; j += String((unsigned)ambCarD4);
   j += ",\"ambientBrightPeak\":"; j += String((unsigned)ambBrightPeak);
@@ -441,7 +441,7 @@ static void httpFfLightingUpdate() {
     reqFogSec=uint8_t(n/5);
   }
   bool hasNewAmbient=false;
-  for(const char *key:{"blind","blindColor","blindDay","blindNight","fogAuto","fogMinKph","fogDecelX10","fogWindow","fogAutoCount","fogCooldown"})
+  for(const char *key:{"blind","blindScope","blindColor","blindDay","blindNight","fogAuto","fogMinKph","fogDecelX10","fogWindow","fogAutoCount","fogCooldown"})
     if(server.hasArg(key))hasNewAmbient=true;
   if (!hasNewAmbient&&!server.hasArg("apForcedHighBeam") && !server.hasArg("highBeamStrobe")
       && !server.hasArg("rearFogStrobe") && !server.hasArg("dynamicBrakeMode")
@@ -483,7 +483,7 @@ static void httpFfLightingUpdate() {
   struct AmbientField {const char *name;uint8_t *value;uint8_t min,max;};
   AmbientField fields[]={
     {"blindColor",&next.blindColor,1,7},{"blindDay",&next.blindDay,0,100},
-    {"blindNight",&next.blindNight,0,100},
+    {"blindNight",&next.blindNight,0,100},{"blindScope",&next.blindScope,0,BLIND_FULL_SIDE},
     {"fogMinKph",&next.fogMinKph,30,120},{"fogDecelX10",&next.fogDecelX10,40,80},
     {"fogWindow",&next.fogWindow,3,8},{"fogAutoCount",&next.fogAutoCount,1,LIGHTING_FOG_AUTO_MAX_COUNT},{"fogCooldown",&next.fogCooldown,1,60}};
   for(const auto &f:fields)if(server.hasArg(f.name)){

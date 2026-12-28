@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const html=fs.readFileSync(path.join(__dirname,'../zh-CN/dashboard_source.zh-CN.html'),'utf8');
 const start=html.indexOf('const ambientSettingFields='),end=html.indexOf('function renderLighting(s)',start);
 assert(start>=0&&end>start);
-const ids=['lightingBlind','lightingBlindColor','lightingBlindDay','lightingBlindNight','lightingBlindStatus','lightingBlindDiagnostic','lightingFogAuto','lightingFogMinKph','lightingFogDecel','lightingFogWindow','lightingFogAutoCount','lightingFogCooldown','lightingFogAutoStatus','lightingFogAutoDiagnostic'];
+const ids=['lightingBlind','lightingBlindScope','lightingBlindColor','lightingBlindDay','lightingBlindNight','lightingBlindStatus','lightingBlindDiagnostic','lightingFogAuto','lightingFogMinKph','lightingFogDecel','lightingFogWindow','lightingFogAutoCount','lightingFogCooldown','lightingFogAutoStatus','lightingFogAutoDiagnostic'];
 const elements=new Map(ids.map(id=>[id,{type:['lightingBlind','lightingFogAuto'].includes(id)?'checkbox':'select-one',options:[],appendChild(o){this.options.push(o)}}]));
 for(const id of ids)assert(html.includes('id="'+id+'"'));
 const context=vm.createContext({$:id=>elements.get(id),document:{createElement:()=>({})}});
@@ -30,3 +30,13 @@ assert.equal(el("lightingFogAutoStatus").textContent,"爆闪请求中 · 剩余 
 render(base,true);assert(el('lightingBlind').disabled);
 render(null,false);assert(el('lightingBlind').disabled);
 console.log('PASS ambient settings: capability gating, removed AP controls and status rendering');
+
+for(let scope=0;scope<4;scope++){
+  render({...base,blindAmbientSupported:true,blindScope:scope},false);
+  assert.equal(el('lightingBlindScope').value,String(scope));
+  assert(!el('lightingBlindScope').disabled);
+}
+render({...base,blindAmbientSupported:true,blindSignalFresh:true,blindWarning:true,
+  blindWarningZones:17,blindEnqueuedZones:16,blindScopedTemplate:false},false);
+assert(el('lightingBlindStatus').textContent.includes('部分区域'));
+assert(el('lightingBlindScope').disabled);

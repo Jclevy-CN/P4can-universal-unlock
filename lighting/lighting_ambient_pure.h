@@ -186,11 +186,20 @@ static inline uint8_t lightingAmbientBlindLevel(const LightingAmbientBlindSample
 
 // Candidate ModelY 2026.26.6.5 UI_ambientLightingCtrls fields.
 // Compact mask bit order: DOORFL, DOORFR, DOORRL, DOORRR, IPFL, IPFR.
-// Isolated bench only: the gateway mapping and receiver behavior are not
-// proven on this vehicle. Never infer per-zone colors from partial OEM frames.
-static constexpr uint8_t LIGHTING_AMBIENT_ZONE_LEFT=0x10u;
-static constexpr uint8_t LIGHTING_AMBIENT_ZONE_RIGHT=0x20u;
-static constexpr uint8_t LIGHTING_AMBIENT_ZONE_PANELS=0x30u;
+// Candidate layout. Require an individual fresh OEM baseline for every target.
+static constexpr uint8_t LIGHTING_LEFT_SIDE=0x15u, LIGHTING_RIGHT_SIDE=0x2au;
+enum LightingBlindScope : uint8_t {
+  BLIND_PANELS=0, BLIND_FRONT_DOORS=1, BLIND_FRONT_AND_PANELS=2, BLIND_FULL_SIDE=3
+};
+static inline uint8_t lightingBlindScopeMask(uint8_t scope){
+  switch(scope){
+    case BLIND_PANELS:return 0x30u;
+    case BLIND_FRONT_DOORS:return 0x03u;
+    case BLIND_FRONT_AND_PANELS:return 0x33u;
+    case BLIND_FULL_SIDE:return 0x3fu;
+    default:return 0u;
+  }
+}
 static inline uint8_t lightingAmbientZonesPure(const uint8_t *frame){
   return uint8_t((frame[5]>>3)|((frame[6]&1u)<<5));
 }
@@ -198,8 +207,8 @@ static inline void lightingAmbientSetZonesPure(uint8_t *frame,uint8_t zones){
   frame[5]=uint8_t((frame[5]&7u)|((zones&31u)<<3));
   frame[6]=uint8_t((frame[6]&0xfeu)|((zones>>5)&1u));
 }
-static inline uint8_t lightingAmbientBlindZonesPure(bool fresh,uint8_t left,uint8_t right){
+static inline uint8_t lightingAmbientBlindZonesPure(bool fresh,uint8_t left,uint8_t right,uint8_t scope=BLIND_PANELS){
   if(!fresh)return 0u;
-  return uint8_t(((left==1u||left==2u)?LIGHTING_AMBIENT_ZONE_LEFT:0u)|
-    ((right==1u||right==2u)?LIGHTING_AMBIENT_ZONE_RIGHT:0u));
+  return lightingBlindScopeMask(scope)&uint8_t(((left==1u||left==2u)?LIGHTING_LEFT_SIDE:0u)|
+    ((right==1u||right==2u)?LIGHTING_RIGHT_SIDE:0u));
 }

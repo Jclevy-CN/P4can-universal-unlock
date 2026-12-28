@@ -107,12 +107,11 @@ static inline LightingAmbientZonePlan lightingZonePlan(LightingAmbientZoneEngine
     else if(p.owner!=owner||!lightingZoneSameValue(p.frame,frame))return;
     p.zones|=bit;lightingAmbientSetZonesPure(p.frame,p.zones);
   };
-  // Blind warnings are restricted to IPFL/IPFR even for a legacy combined request.
+  // The caller selects the scope. append() independently checks each baseline.
   if(intents[0].owner==LightingAmbientOwner::Blind){
-    const uint8_t panels=intents[0].zones&LIGHTING_AMBIENT_ZONE_PANELS;
     for(uint8_t n=0;n<6;++n){
       const uint8_t i=(e.cursor+n)%6u;
-      if(panels&(1u<<i))append(i,&intents[0]);
+      if(intents[0].zones&(1u<<i))append(i,&intents[0]);
     }
     if(p.zones)return p;
   }

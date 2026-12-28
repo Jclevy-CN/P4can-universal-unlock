@@ -168,11 +168,11 @@ static inline LightingAmbientBlindSample lightingAmbientBlindSnapshot(uint32_t n
 }
 // Canonical byte-only schema; older individual keys are read-only migration inputs.
 struct LightingConfig {
-  uint8_t version=7, permission=0, brakeMode=0, high=0, fog=0,
+  uint8_t version=8, permission=0, brakeMode=0, high=0, fog=0,
       highSec=6, fogSec=6, highTrig=0, fogTrig=1, half=70, share=50,
       ambient=0, preset=5, mode=0, hi=255, lo=0, rate=100, color2=0;
-  uint8_t blind=0, blindColor=5, blindDay=100, blindNight=60;
-  uint8_t reserved[8]={}; // Retain v7 offsets after retiring AP ambient settings.
+  uint8_t blind=0, blindColor=5, blindDay=100, blindNight=40;
+  uint8_t blindScope=BLIND_FRONT_AND_PANELS, reserved[7]={}; // Retain v7 offsets after retiring AP ambient settings.
   uint8_t fogAuto=0, fogMinKph=40, fogDecelX10=50, fogWindow=5, fogAutoCount=5, fogCooldown=10;
 };
 static_assert(sizeof(LightingConfig)==36,"lighting record format");
@@ -184,14 +184,14 @@ static bool lightingAmbTmpPrevEnabled=false;
 static uint8_t lightingAmbTmpActive=0u;
 static uint32_t lightingAmbTmpUntil=0u;
 static bool lightingConfigValid(const LightingConfig &c){
-  return c.version==7&&c.permission<=1&&c.brakeMode<=1&&c.high<=1&&c.fog<=1&&
+  return c.version==8&&c.permission<=1&&c.brakeMode<=1&&c.high<=1&&c.fog<=1&&
     (c.highSec==0||(c.highSec>=LIGHTING_SEC_MIN&&c.highSec<=LIGHTING_SEC_MAX))&&
     c.fogSec>=LIGHTING_SEC_MIN&&c.fogSec<=LIGHTING_SEC_MAX&&c.highTrig<=LIGHTING_HIGH_TRIG_MAX&&
     c.fogTrig<=1&&c.half>=LIGHTING_HIGH_HALF_MIN_MS&&c.half<=LIGHTING_HIGH_HALF_MAX_MS&&
     c.share>=20&&c.share<=80&&c.ambient<=1&&lightingAmbientPresetValidPure(c.preset)&&
     c.mode<=1&&c.lo<=128&&c.hi>c.lo&&c.rate>=LIGHTING_AMBIENT_RATE_MIN&&
     c.rate<=LIGHTING_AMBIENT_RATE_MAX&&c.color2<=LIGHTING_AMBIENT_PRESET_COUNT&&
-    c.blind<=1&&
+    c.blind<=1&&c.blindScope<=BLIND_FULL_SIDE&&
     lightingAmbientPresetValidPure(c.blindColor)&&c.blindDay<=100&&c.blindNight<=100&&
     c.fogAuto<=1&&c.fogMinKph>=30&&c.fogMinKph<=120&&
     c.fogDecelX10>=40&&c.fogDecelX10<=80&&c.fogWindow>=3&&c.fogWindow<=8&&
@@ -225,6 +225,11 @@ static void lightingSettingsLoad(){
   const auto state=configtxn::load("features",lightingConfigKeys,reinterpret_cast<uint8_t*>(&c),sizeof(c),n);
   // Removed mode 2 was inactive in 4.14. Map it to OFF on load, never
   // silently enable light-press output. Other fields and the v7 layout stay intact.
+  // v8 reuses a retired byte. Never reinterpret old AP settings as door permission.
+  if(state==configtxn::Result::Valid&&c.version<=7u){
+    c.blindScope=BLIND_PANELS;
+    if(c.version==7u&&n==sizeof(c))c.version=8;
+  }
   memset(c.reserved,0,sizeof(c.reserved));
   if(state==configtxn::Result::Valid&&c.brakeMode==2u)c.brakeMode=0u;
   // v1-v5 stored manual seconds; v6 stored complete cycles for both.
@@ -236,7 +241,7 @@ static void lightingSettingsLoad(){
     if(oldUnits){
       if(oldVersion==6u){const uint8_t seconds=uint8_t((c.fogSec+4u)/5u);c.fogSec=seconds<2u?2u:seconds;}
       else if(oldVersion>=3u)c.fogAutoCount=uint8_t(c.fogAutoCount*5u);
-      c.version=7;n=sizeof(c);
+      c.version=8;n=sizeof(c);
       if(lightingConfigValid(c)){if(oldVersion<4u)c.blind=0;if(oldVersion<5u)c.fogAuto=0;}
     }
   }
@@ -474,8 +479,10 @@ static LightingAmbientIntent lightingAmbientEffect(const LightingRuntime &s,
     out.level=lightingAmbientBlindLevel(lightingAmbientBlindSnapshot(now),c.blindDay,c.blindNight);
     return out;
   }
-  const auto &phase=(s.ambPhase2.timing&&(!s.ambPhase3.timing||s.ambPhase2.lastOnMs>=s.ambPhase3.lastOnMs))?
-    s.ambPhase2:s.ambPhase3;
+  const bool left=scoped?bool(zones&LIGHTING_LEFT_SIDE):s.ambPhase2.timing;
+  const bool right=scoped?bool(zones&LIGHTING_RIGHT_SIDE):s.ambPhase3.timing;
+  const bool useLeft=left&&(!right||s.ambPhase2.lastOnMs>=s.ambPhase3.lastOnMs);
+  const auto &phase=useLeft?s.ambPhase2:s.ambPhase3;
   const uint8_t hi=lightingAmbientHi,lo=lightingAmbientLo>hi?hi:lightingAmbientLo;
   uint8_t preset=lightingAmbientPreset;
   uint8_t level=hi;
@@ -492,6 +499,15 @@ static LightingAmbientIntent lightingAmbientEffect(const LightingRuntime &s,
   out.level=scoped?uint8_t((uint16_t(level)*100u+127u)/255u):level;
   return out;
 }
+static uint8_t lightingScopedTurnZones(const LightingRuntime &s,uint32_t now,uint8_t warning){
+  if(!lightingConfigOk||!lightingAmbientEnabled)return 0;
+  if(!warning&&!lightingBenchOutput)return 0;
+  // Suppress the entire warning side even if a requested zone has no baseline.
+  uint8_t zones=0;
+  if(!(warning&LIGHTING_LEFT_SIDE)&&lightingAmbientPhaseActivePure(s.ambPhase2,now))zones|=LIGHTING_LEFT_SIDE;
+  if(!(warning&LIGHTING_RIGHT_SIDE)&&lightingAmbientPhaseActivePure(s.ambPhase3,now))zones|=LIGHTING_RIGHT_SIDE;
+  return zones;
+}
 static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &out){
   const bool templateFresh=s.ambCarValid&&uint32_t(now-s.ambCarMs)<=LIGHTING_AMBIENT_TEMPLATE_MAX_AGE_MS;
   const bool carLive=s.ambRxAnyMs!=0u&&uint32_t(now-s.ambRxAnyMs)<=240u;
@@ -504,7 +520,7 @@ static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &
   const bool blindSupported=lightingBlindAmbientSupported();
   const uint8_t desiredBlindZones=lightingConfigOk&&blindSupported&&lightingAutomation.epoch==s.epoch&&c.blind&&
     lightingAmbientBlindActive(blind,now,500u)?
-    lightingAmbientBlindZonesPure(true,blindSource.left,blindSource.right):0u;
+    lightingAmbientBlindZonesPure(true,blindSource.left,blindSource.right,c.blindScope):0u;
   const bool verifiedBlind=desiredBlindZones!=0u;
   if(!blindSupported&&s.ambScopedActive){
     lightingZoneYield(s.ambZones);lightingAmbientSyncZoneStatus(s);s.ambScopedActive=false;
@@ -534,12 +550,12 @@ static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &
     lightingZoneExpire(s.ambZones,now);
     lightingAmbientSyncZoneStatus(s);
     const uint8_t ready=lightingZoneReadyMask(s.ambZones,now);
-    // Each panel needs only its own fresh OEM baseline.
+    // Each zone needs only its own fresh OEM baseline.
     const uint8_t warning=uint8_t(ready&desiredBlindZones);
-    const uint8_t other=uint8_t(ready&~desiredBlindZones);
+    const uint8_t other=uint8_t(ready&lightingScopedTurnZones(s,now,desiredBlindZones));
     const LightingAmbientIntent intents[2]={
       lightingAmbientEffect(s,warning?LightingAmbientOwner::Blind:LightingAmbientOwner::None,now,true,warning),
-      lightingAmbientEffect(s,lightingBenchOutput&&turn?LightingAmbientOwner::Turn:LightingAmbientOwner::None,now,true,other)};
+      lightingAmbientEffect(s,other?LightingAmbientOwner::Turn:LightingAmbientOwner::None,now,true,other)};
     s.ambZonePlan=lightingZonePlan(s.ambZones,intents,now);
     if(!s.ambZonePlan.zones)return false;
     memcpy(frame,s.ambZonePlan.frame,7);s.ambScopedPrepared=true;
@@ -791,11 +807,14 @@ static void lightingService(){
       const uint32_t checkNow=millis(),since=checkNow-s.ambRxAnyMs;
       bool safe=lightingBlindAmbientSupported()&&s.epoch==epoch&&s.ambZones.originalSeq==s.ambZonePlan.originalSeq&&
         since>=LIGHTING_AMBIENT_FOLLOW_MIN_MS&&since<=LIGHTING_AMBIENT_FOLLOW_MAX_MS;
-      if(s.ambZonePlan.owner==LightingAmbientOwner::Blind){
+      safe=safe&&(s.ambZonePlan.zones&lightingZoneReadyMask(s.ambZones,checkNow))==s.ambZonePlan.zones;
+      if(s.ambZonePlan.owner!=LightingAmbientOwner::None){
         const auto &bs=lightingAutomation.blind[P4_PARTY];
         const uint8_t latest=lightingAmbientBlindZonesPure(lightingAutomation.epoch==epoch&&
-          lightingAmbientConfig.blind&&lightingBlindFreshPure(bs,checkNow),bs.left,bs.right);
-        safe=safe&&(s.ambZonePlan.zones&latest)==s.ambZonePlan.zones;
+          lightingAmbientConfig.blind&&lightingBlindFreshPure(bs,checkNow),bs.left,bs.right,lightingAmbientConfig.blindScope);
+        const uint8_t allowed=s.ambZonePlan.owner==LightingAmbientOwner::Blind?latest:
+          lightingScopedTurnZones(s,checkNow,latest);
+        safe=safe&&(s.ambZonePlan.zones&allowed)==s.ambZonePlan.zones;
       }
       if(!safe){ambSend=false;s.ambPreparedValid=false;s.ambScopedPrepared=false;}
     }

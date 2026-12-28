@@ -125,10 +125,12 @@ and require counter continuity and fresh samples. Values 1 and 2 indicate
 warning, 3 unavailable. The actual Model Y HW4 interface mapping and checksum
 are not validated on hardware. The candidate ModelY 2026.26.6.5
 UI_ambientLightingCtrls layout from [talas9/tesla-can-signal-db](https://github.com/talas9/tesla-can-signal-db/blob/main/docs/modely/2026.26.6.5/veh/ui/ui_ambientlightingctrls.md) supplies six
-target bits. Isolated bench mode uses a shared six-zone engine for turn and
-blind intents. Blind warnings target only the corresponding instrument panel
-(IPFL / IPFR). Each panel requires its own fresh OEM baseline (1500 ms).
-Door baselines are independent of warning eligibility. Invalid/disabled
+target bits. The v8 setting `blindScope` selects panels (0), front doors
+(1), panels and front doors (2), or panels and both doors (3) on each
+warning side. New configurations default to 2 with output disabled and
+100%/40% day/night levels. Older records migrate to panels only, retaining
+saved brightness. Each zone independently requires a fresh OEM baseline
+(1500 ms). Missing zones are skipped. Invalid/disabled
 templates and rapid OEM streaming relinquish ownership.
 
 A new genuine OEM frame addressing an owned region supersedes its software
@@ -141,8 +143,10 @@ warning may delay lower effects. Equal-priority incompatible groups rotate
 fairly. Never free-run the scoped engine or replay expired events. DBC
 brightness is an absolute 0..100 percentage for scoped output; unknown
 day/night uses the lower configured value. Normal firmware retains legacy turn output semantics while no scoped
-warning or release is active. During blind warning/release, only scoped blind
-output is allowed.
+warning or release is active. During a warning, only the opposite side can show an enabled
+turn effect (BODY 0x3E2 left, 0x3E3 right). The warning takes priority even
+if a baseline is missing. Release uses per-zone OEM values before legacy
+turn output resumes.
 No hardware validation of candidate target routing, physical color restoration,
 or timing has been performed. The v7 configuration introduces explicit normal-output opt-in.
 Diagnostics distinguish warning zones, compatible baseline zones, enqueued
@@ -157,8 +161,8 @@ Both diagnostics are available in normal firmware. Blind ambient output may be
 explicitly enabled on a valid configured profile with supported standard BODY
 control topology; setup, profile errors and unsupported topology inhibit output.
 Automatic fog has an independent default-off opt-in on the configured standard
-BODY topology for closed-course testing; do not enable on public roads. Only
-experimental scoped turn/AP require P4_LIGHTING_ISOLATED_BENCH. The flag does
+BODY topology for closed-course testing; do not enable on public roads. Standalone
+scoped turn effects require P4_LIGHTING_ISOLATED_BENCH. The flag does
 not verify physical isolation. Candidate blind routing remains supplemental and
 unvalidated on hardware.
 Manual/OEM lighting takes precedence over the simulated automatic fog request.

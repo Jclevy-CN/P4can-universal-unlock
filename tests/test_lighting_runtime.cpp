@@ -286,9 +286,16 @@ int main(){
  LightingConfig legacy;legacy.version=1;legacy.fogSec=6;legacy.ambient=1;legacy.preset=4;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&legacy),18));
  lightingSettingsLoad();auto migrated=lightingConfigSnapshot();
- assert(lightingConfigOk&&migrated.version==7&&migrated.ambient&&migrated.preset==4);
- assert(!migrated.blind&&migrated.blindNight==60);
+ assert(lightingConfigOk&&migrated.version==8&&migrated.ambient&&migrated.preset==4);
+ assert(!migrated.blind&&migrated.blindNight==40&&migrated.blindScope==BLIND_PANELS);
  server.args={{"blind","1"}};httpFfLightingUpdate();assert(server.status==200&&lightingAmbientConfig.blind);
+ // v7 may contain arbitrary data in retired bytes. Never opt existing users into doors.
+ reset();LightingConfig old;old.version=7;old.blind=1;old.blindScope=255;old.blindNight=60;
+ assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&old),sizeof(old)));
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.blindScope==0&&lightingAmbientConfig.blindNight==60&&lightingAmbientConfig.blind);
+ server.args={{"blindScope","3"}};httpFfLightingUpdate();assert(server.status==200);
+ lightingSettingsLoad();assert(lightingAmbientConfig.blindScope==3);
+ for(auto bad:{"4","-1","2x"}){server.args={{"blindScope",bad}};httpFfLightingUpdate();assert(server.status==400&&lightingAmbientConfig.blindScope==3);}
  // Previously enabled AP lighting must stay inactive after upgrade.
  reset();LightingConfig ambientCfg;ambientCfg.reserved[0]=ambientCfg.reserved[1]=1;
  assert(lightingConfigSave(ambientCfg));lightingSettingsLoad();
@@ -318,7 +325,7 @@ int main(){
  // V2 migration ignores retired slots, all new fog permissions OFF.
  reset();LightingConfig v2;v2.version=2;v2.fogSec=6;v2.reserved[0]=1;v2.reserved[3]=4;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v2),30));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==7&&!lightingAmbientConfig.reserved[0]&&!lightingAmbientConfig.reserved[3]);
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==8&&!lightingAmbientConfig.reserved[0]&&!lightingAmbientConfig.reserved[3]);
  assert(!lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==40&&lightingAmbientConfig.fogAutoCount==5);
  server.args={{"fogAuto","1"},{"fogDecelX10","50"},{"fogAutoCount","30"},{"fogCooldown","10"}};
  httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.fogAuto);
@@ -330,7 +337,7 @@ int main(){
  // V3 monitor permission is not carried into new live-output permission.
  reset();LightingConfig v3;v3.version=3;v3.fogSec=6;v3.fogAutoCount=6;v3.blind=1;v3.blindColor=4;v3.blindNight=40;v3.fogAuto=1;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v3),36));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==7&&!lightingAmbientConfig.blind&&
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==8&&!lightingAmbientConfig.blind&&
    lightingAmbientConfig.blindColor==4&&lightingAmbientConfig.blindNight==40&&!lightingAmbientConfig.fogAuto);
  bodyProfileSupported=false;server.args={{"blind","1"}};httpFfLightingUpdate();assert(server.status==409&&!lightingAmbientConfig.blind);
  bodyProfileSupported=true;httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.blind);
@@ -340,21 +347,21 @@ int main(){
  // v4 retains existing blind permission while clearing legacy fog-monitor permission.
  reset();LightingConfig v4;v4.version=4;v4.fogSec=6;v4.fogAutoCount=6;v4.blind=1;v4.fogAuto=1;v4.fogMinKph=55;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v4),36));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==7&&lightingAmbientConfig.blind&&
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==8&&lightingAmbientConfig.blind&&
    !lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==55);
  bodyProfileSupported=false;server.args={{"fogAuto","1"}};httpFfLightingUpdate();assert(server.status==409);
  bodyProfileSupported=true;httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.fogAuto);
  // v5 keeps manual seconds and converts automatic cycles without losing permission.
  reset();LightingConfig v5;v5.version=5;v5.fogSec=9;v5.fogAutoCount=4;v5.fogAuto=1;v5.blind=1;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v5),36));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==7&&lightingAmbientConfig.fogAuto&&lightingAmbientConfig.blind&&lightingFogSec==9&&lightingAmbientConfig.fogAutoCount==20);
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==8&&lightingAmbientConfig.fogAuto&&lightingAmbientConfig.blind&&lightingFogSec==9&&lightingAmbientConfig.fogAutoCount==20);
  server.args={{"fogSec","3"},{"fogAutoSec","2"}};httpFfLightingUpdate();assert(server.status==200&&lightingFogSec==3&&lightingAmbientConfig.fogAutoCount==10);
  server.args={{"fogCount","75"},{"fogSec","3"}};httpFfLightingUpdate();assert(server.status==400);
  server.args={{"fogCount","76"}};httpFfLightingUpdate();assert(server.status==400);
  // v6 manual count migrates back to whole seconds, rounded up and clamped.
  reset();LightingConfig v6;v6.version=6;v6.fogSec=17;v6.fogAutoCount=13;v6.fogAuto=1;v6.fogCooldown=2;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v6),36));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==7&&lightingFogSec==4&&lightingAmbientConfig.fogAutoCount==13&&lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogCooldown==2);
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==8&&lightingFogSec==4&&lightingAmbientConfig.fogAutoCount==13&&lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogCooldown==2);
  auto manualCfg=lightingConfigSnapshot();manualCfg.fog=1;manualCfg.fogSec=2;assert(lightingConfigSave(manualCfg));
  fogTemplate();lightingStrobeFireFog(lightingState.strobe);assert(lightingState.strobe.fogEdges==20);
  lightingService();assert(lightingState.strobe.fogOn);
@@ -364,7 +371,7 @@ int main(){
  assert(!lightingState.strobe.fogEdges&&!lightingState.strobe.fogOn);
  // Read-only 39B decoder: physical routes are separate, checksum/counter
  // continuity and both SNA values cannot produce a valid warning.
- reset();LightingConfig integrated;integrated.blind=1;integrated.fogAuto=1;assert(lightingConfigSave(integrated));
+ reset();LightingConfig integrated;integrated.blind=1;integrated.blindScope=BLIND_PANELS;integrated.blindNight=60;integrated.fogAuto=1;assert(lightingConfigSave(integrated));
  for(int i=0;i<3;i++){now+=50;blindFrame(1,0,i,P4_BODY);lightingService();}
  assert(lightingAutomation.blind[P4_BODY].frames==3&&!lightingBlindFreshPure(lightingAutomation.blind[P4_PARTY],now));
  now+=50;blindFrame(1,0,0,P4_PARTY,false);
@@ -393,7 +400,7 @@ int main(){
    assert(lightingAmbientZonesPure(d)==zones&&(d[5]&7)==7&&(d[6]&0xfe)==0xfe);
  }
  // Run the actual production service with a compatible full OEM template.
- // No message (including restore) may target the rear doors.
+ // Panel-only mode must not target doors, including during release.
  reset();assert(lightingConfigSave(integrated));
  uint8_t k=0;
  auto scopedTick=[&](uint8_t left,uint8_t right,uint8_t zones=0x3f,uint8_t level=80,uint8_t mode=0x0a){
@@ -454,9 +461,8 @@ int main(){
  lightingZoneObserve(zones,leftBase,100);lightingZoneObserve(zones,rightBase,200);
  LightingAmbientIntent layers[2]={{LightingAmbientOwner::Blind,0x11,255,0,0,60,false},
     {LightingAmbientOwner::Turn,0x33,0,255,0,70,false}};
- // Even an old door + panel intent is constrained to the panel.
- auto plan=lightingZonePlan(zones,layers,205);assert(plan.zones==0x10&&plan.owner==LightingAmbientOwner::Blind&&plan.frame[4]==60);
- layers[0].zones=0x10;
+ // A combined door + panel warning wins over the overlapping turn.
+ auto plan=lightingZonePlan(zones,layers,205);assert(plan.zones==0x11&&plan.owner==LightingAmbientOwner::Blind&&plan.frame[4]==60);
  layers[1].zones=0x22;
  assert(lightingZoneAccept(zones,plan));
  plan=lightingZonePlan(zones,layers,210);assert(plan.zones==0x22&&plan.owner==LightingAmbientOwner::Turn);
@@ -464,14 +470,31 @@ int main(){
  layers[0]={};layers[1]={};plan=lightingZonePlan(zones,layers,230);
  auto checkRestore=[&](const LightingAmbientZonePlan &p){
    assert(p.owner==LightingAmbientOwner::None);
-   assert((p.zones==0x10&&p.frame[1]==17&&p.frame[4]==35)||(p.zones==0x22&&p.frame[1]==80&&p.frame[4]==70));
+   assert((p.zones==0x11&&p.frame[1]==17&&p.frame[4]==35)||(p.zones==0x22&&p.frame[1]==80&&p.frame[4]==70));
  };
  checkRestore(plan);uint8_t firstRestore=plan.zones;assert(lightingZoneAccept(zones,plan));
  plan=lightingZonePlan(zones,layers,240);checkRestore(plan);assert(plan.zones!=firstRestore);
  // Race: newer OEM observation must invalidate this prepared plan.
  lightingZoneObserve(zones,plan.zones==0x11?leftBase:rightBase,241);assert(!lightingZoneAccept(zones,plan));
- // A turn effect can use non-warning zones during a blind warning.
- if(lightingBenchOutput){
+ // All scopes on the actual runtime, with release against a disjoint OEM update.
+ const uint8_t leftMasks[]={0x10,0x01,0x11,0x15};
+ for(uint8_t scope=0;scope<4;scope++){
+   reset();LightingConfig cfg;assert(cfg.blindScope==2&&!cfg.blind&&cfg.blindNight==40);
+   cfg.blind=1;cfg.blindScope=scope;assert(lightingConfigSave(cfg));k=0;
+   const uint8_t left=leftMasks[scope],right=left<<1;
+   scopedTick(1,0);scopedTick(1,0);scopedTick(1,0);
+   assert(lightingAmbientZonesPure(sent.back().data)==left&&sent.back().data[4]==40);
+   scopedTick(0,2);assert(lightingAmbientZonesPure(sent.back().data)==right);
+   scopedTick(1,2);assert(lightingAmbientZonesPure(sent.back().data)==(left|right));
+   scopedTick(0,0,right);assert(lightingAmbientZonesPure(sent.back().data)==left&&sent.back().data[4]==80);
+   assert(!lightingState.ambBlindAppliedZones);
+ }
+ reset();LightingConfig partial;partial.blind=1;assert(lightingConfigSave(partial));k=0;
+ scopedTick(1,0,0x10);scopedTick(1,0,0x10);scopedTick(1,0,0x10);
+ assert(lightingState.ambBlindAppliedZones==0x10);
+ scopedTick(1,0,1);assert(lightingState.ambBlindAppliedZones==0x11);
+ // A turn effect can use only the opposite side during a blind warning.
+ {
    reset();auto all=integrated;all.ambient=1;assert(lightingConfigSave(all));k=0;
    apSample(1);scopedTick(0,0);scopedTick(0,0);
    apSample(3);lightingService();scopedTick(0,0);
@@ -479,11 +502,15 @@ int main(){
    scopedTick(1,0);assert(lightingState.ambBlindAppliedZones==0x10);
    scopedTick(1,0,0x22);assert(lightingState.ambBlindAppliedZones==0x10);
    // lower-priority effect gets only other zones; original left warning not refreshed.
-   now+=50;uint8_t turnData[7]={0x10};lightingObserve(P4_BODY,0x3e2,7,turnData,canTxBarrierState.epoch,now);
+   now+=50;uint8_t turnData[7]={0x10};lightingObserve(P4_BODY,0x3e3,7,turnData,canTxBarrierState.epoch,now);
+   lightingObserve(P4_BODY,0x3e2,7,turnData,canTxBarrierState.epoch,now);
+   assert(lightingScopedTurnZones(lightingState,now,0x11)==0x2a);
+   assert(lightingScopedTurnZones(lightingState,now,0x22)==0x15);
+   assert(!lightingScopedTurnZones(lightingState,now,0x33));
    scopedTick(1,0,0x22);
    assert(lightingState.ambBlindAppliedZones==0x10);
    assert(lightingZoneOwnerMask(lightingState.ambZones,LightingAmbientOwner::Turn)!=0);
-   assert(!(lightingAmbientZonesPure(sent.back().data)&0x10));
+   assert(lightingAmbientZonesPure(sent.back().data)==0x2a);
    n=sent.size();now+=20;ambientScopedCar();now+=5;lightingService();
    assert(sent.size()==n&&!lightingState.ambBlindAppliedZones);
  }
