@@ -2,5 +2,17 @@
   "repository": "https://github.com/kl79613/P4Can-automatic-shifting",
   "commit": "c61c90dd40153b62271e524bcd354a75900e9749",
   "core_files_unmodified": false,
-  "adaptations": "Local core and runtime changes include Juniper protocol restrictions, brake prearm, read-only Park diagnostics, versioned configuration, application TX barrier, recovery handling and UI integration."
+  "adaptations": "Lite wraps the Prerealease engine with physical brake, source and retry checks. Runtime retains transactional settings, captured RX epochs, stalk priority, per-lamp validation and recovery interlocks.",
+  "integration_base": {
+    "repository": "https://github.com/06066060606060/P4can-universal-unlock",
+    "branch": "Prerealease",
+    "commit": "f7fdb74800cd13c2bec50c92ab95668939f71cfa",
+    "unmodified_files": [
+      "gear_hint_display_pure.h",
+      "gear_hint_v12_live_pure.h",
+      "gear_hint_v12_raw_pure.h",
+      "gear_shift_policy_pure.h",
+      "gear_shift_pure.h"
+    ]
+  }
 }

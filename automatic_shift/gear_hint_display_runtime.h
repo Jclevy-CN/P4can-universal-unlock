@@ -33,6 +33,11 @@ struct BrakeLightObserver {
     lamp.valid=dlc>0&&data&&(data[0]&3u)<=1u;
     if(lamp.valid)lamp.status=data[0]&3u;
   }
+  bool bothValid(uint32_t now)const{
+    for(const auto &lamp:lamps)
+      if(!lamp.seen||!lamp.valid||uint32_t(now-lamp.ms)>=1000u)return false;
+    return true;
+  }
   int value(uint32_t now)const{
     int status=-1;
     for(const auto &lamp:lamps){

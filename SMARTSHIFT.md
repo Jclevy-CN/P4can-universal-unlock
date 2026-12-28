@@ -8,6 +8,14 @@ Commit: c61c90dd40153b62271e524bcd354a75900e9749 (MIT, LICENSE retained).
 The portable core, runtime adapters and local regression tests are in
 `automatic_shift/`.
 
+The five pure headers match [Prerealease f7fdb74](https://github.com/06066060606060/P4can-universal-unlock/tree/f7fdb74800cd13c2bec50c92ab95668939f71cfa/automatic_shift).
+Production calls the upstream engine through `gear_shift_lite.h`. Lite keeps
+its physical speed routing, settings and manual priority. Every P-origin
+repeat requires fresh inputs, a valid template and brake evidence. While
+waiting for the initial lamp transition, two valid but conflicting lamp
+reports may converge within 300 ms of the pedal edge. Disagreement cannot
+authorize output. A timed-out transition requires a new press.
+
 The service observes the three physical buses and runs on its own 10ms task.
 V12 evaluates radar distances; V13/V14 uses the 0x255 + 0x12B candidate pair.
 Optional independent confirmations cover D/R manual steering, Park steering and
@@ -22,8 +30,7 @@ is unavailable on this profile. The status exposes the saved `protocol`,
 
 Requests copy fresh, validated BODY templates: V12 0x229 or V13/V14 0x678.
 Preserve source brake, speed, accelerator, doors, seatbelt, template sample count,
-cooldown and final confirmation gates. One physical brake press permits at most
-one request. Disable/re-enable and CAN recovery retain the consumed brake epoch.
+cooldown and final confirmation gates. The default limit is one shift per press, including its confirmation burst. Disable/re-enable and CAN recovery retain the consumed brake epoch.
 The final application TX mutex serializes execution with recovery/configuration.
 Observers/templates and candidate trackers are invalidated on recovery. Passive
 mode, administrative hold, unavailable controllers and unsupported BODY-A /
@@ -77,7 +84,7 @@ V12 brake-triggered request and maintenance/recovery/configuration interlocks.
 The standalone demo simulates configuration and status; it does not change gears.
 
 Upstream reports testing primarily on a 2021 radar-equipped Model Y (V12).
-This port has not been compiled as full firmware, flashed or tested on a vehicle.
+Host and firmware builds do not validate physical vehicle behavior.
 Model 3 and Juniper execution remain unverified; host results do not prove ECU
 acceptance or correct vehicle movement.
 
@@ -89,7 +96,7 @@ an uncertain request is never replayed. Existing diagnostic fields are retained
 for compatibility, not permission to bypass the gate.
 
 ### Lite.4.1 持久化启用状态
-有效且与车型、协议、物理车速来源兼容的 NVS 记录（含旧版迁移记录）
+有效且与车型、协议、物理车速来源兼容的当前版本 NVS 记录
 可以恢复用户保存的启用状态。首次安装、读取失败、配置损坏、不兼容车型
 或依赖已停用制动绕过的旧配置保持关闭。恢复的仅是用户许可，不是历史
 动作、观测、模板或制动周期；所有既有实时门控不变。

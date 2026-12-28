@@ -1,4 +1,4 @@
-#include "../gear_shift_pure.h"
+#include "../gear_shift_lite.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -55,7 +55,7 @@ int main() {
   cfg.obstacleThresholdCm=500; assert(!gearshift::configValid(cfg)); ++checks;
   cfg.obstacleThresholdCm=100; assert(gearshift::configValid(cfg)); ++checks;
   Decision decision{true,Target::Reverse,"TEST"};
-  SafetyInputs in=safe(); ExecutionEngine engine; TemplateObserver templates; fill229(templates.v12,1000);
+  SafetyInputs in=safe(); LiteExecutionEngine engine; TemplateObserver templates; fill229(templates.v12,1000);
   {
     Config automatic=cfg; automatic.protocol=Protocol::Auto;
     auto restricted=engine.service(1000,true,in,automatic,decision,templates,Protocol::V13V14);
@@ -91,7 +91,7 @@ int main() {
   auto suppressed=engine.service(1030,true,in,cfg,decision,templates);
   assert(!suppressed.send); ++checks;
 
-  in.gear=4; decision.target=Target::Reverse; ExecutionEngine timeout; TemplateObserver late=templates; fill229(late.v12,1000);
+  in.gear=4; decision.target=Target::Reverse; LiteExecutionEngine timeout; TemplateObserver late=templates; fill229(late.v12,1000);
   sent=timeout.service(1000,true,in,cfg,decision,late); assert(sent.send); ++checks;
   auto timedOut=timeout.service(1000+kConfirmTimeoutMs+1,true,in,cfg,decision,late);
   assert(timedOut.reason==Deny::ConfirmTimeout); ++checks;
@@ -103,7 +103,7 @@ int main() {
   auto rearmed=timeout.service(4002,true,in,cfg,decision,late);
   assert(rearmed.send && rearmed.target==Target::Reverse); ++checks;
 
-  ExecutionEngine chain; in.gear=4; decision.target=Target::Reverse;
+  LiteExecutionEngine chain; in.gear=4; decision.target=Target::Reverse;
   sent=chain.service(1000,true,in,cfg,decision,templates); assert(sent.send); ++checks;
   in.gear=2; done=chain.service(1010,true,in,cfg,decision,templates); assert(done.reason==Deny::ConfirmedSameGear); ++checks;
   decision.target=Target::Drive;
@@ -144,7 +144,7 @@ int main() {
   in.speedCentiKph=1001;
   assert(safetyDeny(in,cfg)==Deny::HardSpeedCut);++checks;
   { // Missing lamp blocks the initial P request; valid feedback permits bounded repeats.
-    ExecutionEngine one;TemplateObserver t;auto sample=safe();auto active=active229();
+    LiteExecutionEngine one;TemplateObserver t;auto sample=safe();auto active=active229();
     fill229(t.v12,7000);Decision target{true,Target::Drive,"TEST"};sample.brakeLamp=-1;
     assert(!one.service(7000,true,sample,active,target,t).send);++checks;
     sample.brakeLamp=1;assert(one.service(7000,true,sample,active,target,t).send);++checks;
@@ -152,44 +152,52 @@ int main() {
     for(uint32_t now=7010;now<7090;now+=10) { auto repeat=one.service(now,true,sample,active,Decision{},t); assert(repeat.send == (now%20==0)); }
     ++checks;
   }
-  {ExecutionEngine denied;TemplateObserver t;auto sample=safe();auto active=active229();
+  {LiteExecutionEngine denied;TemplateObserver t;auto sample=safe();auto active=active229();
     active.brakeBypass=true;sample.driverBrake=0;sample.brakeEpochValid=false;
     fill229(t.v12,7000);Decision target{true,Target::Drive,"TEST"};
     assert(!denied.service(7000,true,sample,active,target,t).send);++checks;
   }
   // Both wire protocols repeat only P-origin actions, with existing safety gates.
   for(int protocol=0;protocol<2;++protocol) {
-    ExecutionEngine burst; TemplateObserver t; auto s=safe(); auto c=active229();
+    LiteExecutionEngine burst; TemplateObserver t; auto s=safe(); auto c=active229();
     c.protocol=protocol?Protocol::V13V14:Protocol::V12;
     Decision d{true,Target::Drive,"TEST"};
     if(protocol) fill678(t.v13V14,9000); else fill229(t.v12,9000);
-    auto first=burst.service(9000,true,s,c,d,t); assert(first.send);
+    ExecutionEngine upstream;
+    auto compare=[&](uint32_t now, const Decision &candidate){
+      const auto ref=upstream.service(now,true,s,c,candidate,t);
+      const auto actual=burst.service(now,true,s,c,candidate,t);
+      assert(ref.send==actual.send && ref.reason==actual.reason && ref.canId==actual.canId &&
+             ref.dlc==actual.dlc && ref.target==actual.target && !memcmp(ref.data,actual.data,ref.dlc));
+      return actual;
+    };
+    auto first=compare(9000,d); assert(first.send);
     s.brakeEdge=false;
-    assert(!burst.service(9019,true,s,c,{},t).send);
+    assert(!compare(9019,{}).send);
     for(unsigned n=1;n<=kParkMaxBursts;++n) {
       uint32_t now=9000+n*kParkBurstIntervalMs;
       if(protocol) fill678(t.v13V14,now); else fill229(t.v12,now);
-      auto again=burst.service(now,true,s,c,{},t);
+      auto again=compare(now,{});
       assert(again.send && again.canId==first.canId && again.target==Target::Drive);
       assert(protocol ? again.data[0]==sum8(again.data+1,6,0x7E) :
           validTemplate229(again.data,again.dlc));
     }
-    assert(!burst.service(10020,true,s,c,{},t).send);
-    auto timeout=burst.service(10500,true,s,c,{},t);
+    assert(!compare(10020,{}).send);
+    auto timeout=compare(10500,{});
     assert(!timeout.send && timeout.reason==Deny::ConfirmTimeout);
-    ExecutionEngine confirmed; s=safe();
+    LiteExecutionEngine confirmed; s=safe();
     if(protocol) fill678(t.v13V14,11000); else fill229(t.v12,11000);
     assert(confirmed.service(11000,true,s,c,d,t).send);
     s.gear=4; auto done=confirmed.service(11020,true,s,c,{},t);
     assert(!done.send && done.reason==Deny::ConfirmedSameGear);
-    ExecutionEngine dr; s=safe(); s.gear=2;
+    LiteExecutionEngine dr; s=safe(); s.gear=2;
     if(protocol) fill678(t.v13V14,12000); else fill229(t.v12,12000);
     assert(dr.service(12000,true,s,c,d,t).send);
     s.brakeEdge=false; assert(!dr.service(12020,true,s,c,{},t).send);
     ++checks;
   }
   for(int scenario=0;scenario<5;++scenario) {
-    ExecutionEngine pending; TemplateObserver t; auto s=safe(); auto c=active229();
+    LiteExecutionEngine pending; TemplateObserver t; auto s=safe(); auto c=active229();
     fill229(t.v12,13000); Decision d{true,Target::Drive,"TEST"};
     assert(pending.service(13000,true,s,c,d,t).send); s.brakeEdge=false;
     if(scenario==0) s.leftFront=1;
@@ -202,7 +210,7 @@ int main() {
   }
   // Pending P retry is cancelled on invalid physical brake/speed evidence.
   for(int scenario=0;scenario<4;++scenario){
-    ExecutionEngine pending;TemplateObserver t;auto sample=safe();sample.brakeLamp=1;
+    LiteExecutionEngine pending;TemplateObserver t;auto sample=safe();sample.brakeLamp=1;
     auto active=active229();fill229(t.v12,7000);
     Decision target{true,Target::Drive,"TEST"};
     assert(pending.service(7000,true,sample,active,target,t).send);
@@ -215,14 +223,14 @@ int main() {
     assert(pending.state.state==ExecutionState::Failed);++checks;
   }
   // Gear changes revoke the candidate; pending confirmation must still finish.
-  ExecutionEngine confirmWithoutCandidate;in=safe();fill229(templates.v12,5000);
+  LiteExecutionEngine confirmWithoutCandidate;in=safe();fill229(templates.v12,5000);
   assert(confirmWithoutCandidate.service(5000,true,in,cfg,decision,templates).send);++checks;
   in.gear=static_cast<int>(decision.target);
   auto confirmed=confirmWithoutCandidate.service(5010,true,in,cfg,Decision{},templates);
   assert(confirmed.reason==Deny::ConfirmedSameGear&&confirmWithoutCandidate.state.confirmations==1);++checks;
   // Brake-held manual steering may trigger after the press edge. It still
   // consumes the same brake epoch and cannot issue a second request.
-  {ExecutionEngine heldAuthorize;TemplateObserver templatesHeld;in=safe();cfg=active229();
+  {LiteExecutionEngine heldAuthorize;TemplateObserver templatesHeld;in=safe();cfg=active229();
     fill229(templatesHeld.v12,6000);in.brakeEdge=false;
     Decision heldDecision{true,Target::Reverse,"DR_STEERING",true};
     auto sent=heldAuthorize.service(6000,true,in,cfg,heldDecision,templatesHeld);
@@ -231,7 +239,7 @@ int main() {
     assert(!repeat.send&&repeat.reason==Deny::WaitConfirm);++checks;
   }
   // A failed final gate cannot execute later during the same held pedal.
-  {ExecutionEngine held;TemplateObserver missing;in=safe();cfg=active229();
+  {LiteExecutionEngine held;TemplateObserver missing;in=safe();cfg=active229();
     auto denied=held.service(6000,true,in,cfg,decision,missing);
     assert(!denied.send&&denied.reason==Deny::TemplateMissing);++checks;
     fill229(missing.v12,6010);in.brakeEdge=false;
@@ -241,7 +249,7 @@ int main() {
     assert(held.service(6020,true,in,cfg,decision,missing).send);++checks;
   }
   // The normal successful-action cooldown follows the user's 1000ms input.
-  {ExecutionEngine smooth;in=safe();cfg=active229();fill229(templates.v12,7000);
+  {LiteExecutionEngine smooth;in=safe();cfg=active229();fill229(templates.v12,7000);
     assert(smooth.service(7000,true,in,cfg,decision,templates).send);++checks;
     in.gear=static_cast<int>(decision.target);
     smooth.service(7010,true,in,cfg,{},templates);
@@ -261,7 +269,8 @@ int main() {
            loaded.scrollEnabled&&loaded.scrollBrakeAuth&&loaded.scrollLP==1&&loaded.scrollLN==2&&
            loaded.scrollRP==3&&loaded.scrollRN==4&&loaded.pressParkMode==2&&
            loaded.parkSideThresholdCm==75&&loaded.parkRearDeltaCm==350);++checks;
-    uint8_t small[22]={};assert(serializeConfig(old,small)==0 && small[0]==0);++checks;
+    Config extended=old;extended.hasV4Extension=true;
+    uint8_t small[kConfigV5Size]={};assert(serializeConfig(extended,small)==0 && small[0]==0);++checks;
 
     uint8_t legacy4[kConfigV4Size]={};memcpy(legacy4,bytes,24);legacy4[0]=4;
     legacy4[24]=1;legacy4[25]=2;legacy4[26]=3;legacy4[27]=0;

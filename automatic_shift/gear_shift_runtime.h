@@ -1,6 +1,6 @@
 #pragma once
 #include "../config_transaction.h"
-#include "gear_shift_policy_pure.h"
+#include "gear_shift_lite.h"
 #include "gear_hint_display_runtime.h"
 // Application provides the native three-controller CAN transport.
 
@@ -30,7 +30,7 @@ struct GearShiftBarrierGuard {
  ~GearShiftBarrierGuard(){if(held)xSemaphoreGive(canTxBarrierMutex);}
 };
 static gearshift::Config gearShiftConfig;
-static gearshift::ExecutionEngine gearShiftEngine;
+static gearshift::LiteExecutionEngine gearShiftEngine;
 static portMUX_TYPE gearShiftMux = portMUX_INITIALIZER_UNLOCKED;
 static bool gearShiftConfigReadOk = true;
 static bool gearShiftConfigWriteOk = true;
@@ -192,9 +192,10 @@ struct ParkBrakeLightSync {
   int initialLamp = -1;
   bool armed = false;
   bool fired = false;
+  bool requirePair = false;
   void reset() {
     activeEpoch = 0; pressStartMs = 0; initialLamp = -1;
-    armed = false; fired = false;
+    armed = false; fired = false; requirePair = false;
   }
 };
 static ParkBrakeLightSync gearShiftParkBrakeSync;
@@ -514,8 +515,26 @@ static inline void gearShiftServiceTick() {
   safety.brakeEpoch = gearShiftBrakeEpochTracker.epoch();
   safety.brakeEpochValid = gearShiftBrakeEpochTracker.armed(brakePressed);
   safety.brakeLamp = brakeLightCopy.value(now);
+  const bool bothValid = brakeLightCopy.bothValid(now);
+  const bool conflict = bothValid && safety.brakeLamp<0;
+  // Aging one report out cannot resolve a previously observed conflict.
+  if (safety.brakeEdge) gearShiftParkBrakeSync.requirePair = false;
+  if (gearShiftParkBrakeSync.requirePair && !bothValid) safety.brakeLamp = -1;
   liveInputs.brakeLamp = safety.brakeLamp;
 
+  // Opposite BODY lamp reports can straddle the same pedal edge. Keep
+  // waiting for agreement within this press, never send on disagreement.
+  const bool waitingExpired = gearShiftParkBrakeSync.armed &&
+      uint32_t(now-gearShiftParkBrakeSync.pressStartMs)>=gearhintv12live::kFreshMs;
+  const bool lostHold = gearShiftParkBrakeSync.armed &&
+      gearShiftParkBrakeSync.initialLamp==1 && safety.brakeLamp!=1;
+  if (!safety.brakeEdge && (waitingExpired || lostHold))
+    gearShiftParkBrakeSync.reset();
+  if (!profileAvailable || !safety.speedValid ||
+      (safety.brakeLamp<0 && !conflict)) {
+    gearShiftParkBrakeSync.reset();
+    if (liveInputs.gear==1) safety.brakeEdge=false;
+  }
   // Park requests wait for the real brake-light state. A pedal edge only
   // arms the synchronizer; it never sends a request before the hydraulic
   // lamp is observed (or after a bounded AutoHold dwell).
@@ -529,12 +548,11 @@ static inline void gearShiftServiceTick() {
       safety.brakeEdge = false;
     } else if (brakePressed && gearShiftParkBrakeSync.armed &&
                !gearShiftParkBrakeSync.fired &&
-               safety.brakeEpoch == gearShiftParkBrakeSync.activeEpoch &&
-               uint32_t(now-gearShiftParkBrakeSync.pressStartMs)<gearhintv12live::kFreshMs) {
+               safety.brakeEpoch == gearShiftParkBrakeSync.activeEpoch) {
       bool trigger = false;
       if (gearShiftParkBrakeSync.initialLamp <= 0) {
         if (safety.brakeLamp == 1) trigger = true;
-      } else if (safety.brakeLamp == 1 && static_cast<uint32_t>(now - gearShiftParkBrakeSync.pressStartMs) >= 150) {
+      } else if (static_cast<uint32_t>(now - gearShiftParkBrakeSync.pressStartMs) >= 150) {
         trigger = true;
       }
       if (trigger) {
@@ -545,11 +563,8 @@ static inline void gearShiftServiceTick() {
   } else {
     gearShiftParkBrakeSync.reset();
   }
-  if (!brakePressed || !profileAvailable || !safety.speedValid || safety.brakeLamp < 0 ||
-      (gearShiftParkBrakeSync.armed &&
-       ((gearShiftParkBrakeSync.initialLamp==1 && safety.brakeLamp!=1) ||
-        uint32_t(now-gearShiftParkBrakeSync.pressStartMs)>=gearhintv12live::kFreshMs)))
-    gearShiftParkBrakeSync.reset();
+  if (gearShiftParkBrakeSync.armed && conflict) gearShiftParkBrakeSync.requirePair=true;
+  if (!brakePressed) gearShiftParkBrakeSync.reset();
 
   if (cfg.scrollEnabled && cfg.scrollBrakeAuth) {
     if (brakePressed) gearScrollAuthorized = true;

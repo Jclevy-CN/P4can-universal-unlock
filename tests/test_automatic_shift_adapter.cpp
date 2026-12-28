@@ -132,7 +132,26 @@ int main(){
  assert(sent==0); // pedal alone is not independent lamp evidence
  // Independent simulated lamp transition; original one-shot and recovery checks remain.
  f.lampSeen=true;f.lamp=true;tick(f);assert(sent==0);
- f.lamp=false;f.brake=0x2f;for(int i=0;i<10;i++)tick(f);f.brake=0xcf;tick(f);f.lamp=true;tick(f);assert(sent==1&&last.can_id==0x229&&last.can_dlc==3);
+ f.lamp=false;f.brake=0x2f;for(int i=0;i<10;i++)tick(f);f.brake=0xcf;tick(f);
+ // Two BODY reports can cross a service tick. Neither a mismatch nor a
+ // missing lamp can authorize TX. Agreement within this press can.
+ uint8_t rightLamp[8]={};
+ gearHintDisplayObserveRaw(P4_BODY,0x3e3,8,false,false,rightLamp,canTxBarrierState.epoch,f.now);
+ f.lamp=true;
+ for(int i=0;i<8;i++){tick(f);assert(sent==0);}
+ assert(!gearShiftParkBrakeSync.armed);
+ rightLamp[0]=1;
+ gearHintDisplayObserveRaw(P4_BODY,0x3e3,8,false,false,rightLamp,canTxBarrierState.epoch,f.now);
+ tick(f);assert(sent==0); // agreement after the deadline cannot revive a request
+ rightLamp[0]=0;
+ gearHintDisplayObserveRaw(P4_BODY,0x3e3,8,false,false,rightLamp,canTxBarrierState.epoch,f.now);
+ f.lamp=false;f.brake=0x2f;for(int i=0;i<10;i++)tick(f);
+ f.brake=0xcf;tick(f);
+ gearHintDisplayObserveRaw(P4_BODY,0x3e3,8,false,false,rightLamp,canTxBarrierState.epoch,f.now);
+ f.lamp=true;tick(f);assert(sent==0&&gearShiftParkBrakeSync.armed);
+ rightLamp[0]=1;
+ gearHintDisplayObserveRaw(P4_BODY,0x3e3,8,false,false,rightLamp,canTxBarrierState.epoch,f.now);
+ tick(f);assert(sent==1&&last.can_id==0x229&&last.can_dlc==3);
  f.gear=4;for(int i=0;i<10;i++)tick(f);assert(sent==1&&gearShiftEngine.state.confirmations==1);
  cfg.enabled=false;assert(gearShiftConfigSave(cfg));cfg.enabled=true;assert(gearShiftConfigSave(cfg));for(int i=0;i<10;i++)tick(f);assert(sent==1);
  barrierHeld=true;gearShiftInvalidateInputs();barrierHeld=false;for(int i=0;i<10;i++)tick(f);assert(sent==1);

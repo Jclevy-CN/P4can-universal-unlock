@@ -73,7 +73,7 @@ struct Config {
   // 0 = off, 1 = single click, 2 = hold for about 0.6 s.
   uint8_t pressParkMode = 0;
   uint8_t maxSpeedKph = 8, hardCutSpeedKph = 10;
-  uint8_t speedBus = 1;               // physical bus: BODY=0, CHASSIS=1, PARTY=2
+  uint8_t speedBus = 2;               // physical bus: BODY=0, CHASSIS=1, PARTY=2
   uint16_t cooldownMs = 200;
   uint16_t parkConfirmDeg = 15;
   uint16_t driveReverseConfirmDeg = 30;
@@ -451,14 +451,6 @@ class ExecutionEngine {
  public:
   EngineState state;
   void reset() { state = {}; }
-  // Preserve the consumed brake epoch; an interrupted pending action must
-  // not silently resume after a configuration or transport transition.
-  void cancelPending(uint32_t now) {
-    if (state.state != ExecutionState::WaitConfirm) return;
-    state.state = ExecutionState::Failed;
-    state.resultMs = now; state.lastAttemptMs = now;
-    if (state.failures != UINT32_MAX) ++state.failures;
-  }
 
   Action service(uint32_t now, bool profileAvailable, const SafetyInputs &in,
                  const Config &cfg, const Decision &decision,
@@ -466,11 +458,10 @@ class ExecutionEngine {
     if (!cfg.enabled) {
       // Preserve the consumed-brake state. Toggling the feature switch off/on
       // must not grant another request during the same physical brake press.
-      cancelPending(now);
       return {};
     }
     if (state.state == ExecutionState::Disabled) state.state = ExecutionState::Idle;
-    if (!profileAvailable || !configValid(cfg)) { cancelPending(now); return {Deny::ProfileUnavailable}; }
+    if (!profileAvailable || !configValid(cfg)) return {Deny::ProfileUnavailable};
     if (state.state == ExecutionState::WaitConfirm) {
       if (in.gear == static_cast<int>(state.target)) {
         state.state = ExecutionState::Confirmed;
@@ -490,17 +481,6 @@ class ExecutionEngine {
         state.lastAttemptMs = now;
         if (state.failures != UINT32_MAX) ++state.failures;
         return {Deny::ConfirmTimeout};
-      }
-      // Recheck all execution gates before each pending P-origin request.
-      Config strict = cfg; strict.brakeBypass = false;
-      Decision held; held.authorizeDuringBrakeHold = true;
-      const Deny guard = safetyDeny(in, strict, held);
-      const bool fresh = state.lastCanId == 0x229 ? templateReady(templates.v12, now) :
-          state.lastCanId == 0x678 && templateReady(templates.v13V14, now);
-      if (guard != Deny::NoCandidate || in.gear != state.fromGear || !fresh ||
-          (state.fromGear == 1 && in.brakeLamp != 1)) {
-        cancelPending(now);
-        return {guard != Deny::NoCandidate ? guard : !fresh ? Deny::TemplateStale : Deny::BrakeInvalid};
       }
       if (state.fromGear == 1 && state.burstCount < kParkMaxBursts &&
           static_cast<uint32_t>(now - state.lastBurstMs) >= kParkBurstIntervalMs) {
@@ -522,7 +502,7 @@ class ExecutionEngine {
       return {Deny::WaitConfirm};
     }
     if (state.state == ExecutionState::Confirmed) {
-      const uint8_t limit = cfg.shiftLimit ? cfg.shiftLimit : 1u;
+      const uint8_t limit = (cfg.brakeBypass || decision.pressAuthorized) ? 0 : cfg.shiftLimit;
       if (in.brakeEpoch == state.brakeEpoch && limit != 0 &&
           state.epochShifts >= limit) return {Deny::BrakeActionUsed};
       if (state.lastAttemptMs &&
@@ -533,7 +513,7 @@ class ExecutionEngine {
     } else if (state.state == ExecutionState::Failed) {
       // A timeout/TX failure never retries under the same brake press. A new
       // brake edge is required before another candidate can arm.
-      if (in.brakeEpoch == state.brakeEpoch)
+      if (in.brakeEpoch == state.brakeEpoch && !decision.pressAuthorized)
         return {Deny::StateFailed};
       if (state.lastAttemptMs &&
           static_cast<uint32_t>(now - state.lastAttemptMs) <
@@ -543,15 +523,9 @@ class ExecutionEngine {
     }
 
     if (!decision.valid || decision.target == Target::None) return {Deny::NoCandidate};
-    // All active paths share the physical brake gate; stored optional
-    // gesture/bypass preferences cannot waive missing safety evidence.
-    Config strict = cfg; strict.brakeBypass = false;
-    Decision gated=decision;gated.scrollAuthorized=false;gated.pressAuthorized=false;
-    if(decision.pressAuthorized && (in.speedCentiKph>10||in.speedCentiKph< -10))return {Deny::Moving};
-    const Deny safety = safetyDeny(in, strict, gated);
+    const Deny safety = safetyDeny(in, cfg, decision);
     if (safety != Deny::NoCandidate) return {safety};
     if (in.gear == static_cast<int>(decision.target)) return {Deny::ConfirmedSameGear};
-    if (in.gear == 1 && in.brakeLamp != 1) return {Deny::BrakeInvalid};
 
     const bool v12Ready = templateReady(templates.v12, now);
     const bool v13Ready = templateReady(templates.v13V14, now);
