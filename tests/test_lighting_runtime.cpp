@@ -325,13 +325,19 @@ int main(){
  reset();LightingConfig v2;v2.version=2;v2.fogSec=6;v2.reserved[0]=1;v2.reserved[3]=4;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v2),30));
  lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==9&&!lightingAmbientConfig.reserved[0]&&!lightingAmbientConfig.reserved[3]);
- assert(!lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==40&&lightingAmbientConfig.fogAutoCount==5);
+ assert(!lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==10&&lightingAmbientConfig.fogDecelX10==20&&lightingAmbientConfig.fogWindow==2&&lightingAmbientConfig.fogAutoCount==5);
  server.args={{"fogAuto","1"},{"fogDecelX10","50"},{"fogAutoCount","30"},{"fogCooldown","10"}};
  httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.fogAuto);
  server.args={{"fogAutoCount","31"}};httpFfLightingUpdate();assert(server.status==400&&lightingAmbientConfig.fogAutoCount==30);
  server.args={{"fogMinKph","30"}};httpFfLightingUpdate();assert(server.status==200);
  lightingSettingsLoad();assert(lightingAmbientConfig.fogMinKph==30&&lightingAmbientConfig.fogAutoCount==30);
- server.args={{"fogMinKph","29"}};httpFfLightingUpdate();assert(server.status==400);
+ server.args={{"fogMinKph","10"},{"fogDecelX10","20"},{"fogWindow","1"}};
+ httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();
+ assert(lightingAmbientConfig.fogMinKph==10&&lightingAmbientConfig.fogDecelX10==20&&lightingAmbientConfig.fogWindow==1);
+ for(const auto &key:{"fogMinKph","fogDecelX10","fogWindow"}){
+   server.args={{key,!strcmp(key,"fogMinKph")?"9":!strcmp(key,"fogDecelX10")?"19":"0"}};
+   httpFfLightingUpdate();assert(server.status==400);
+ }
  server.args={{"fogWindow","5x"}};httpFfLightingUpdate();assert(server.status==400);
  // V3 monitor permission is not carried into new live-output permission.
  reset();LightingConfig v3;v3.version=3;v3.fogSec=6;v3.fogAutoCount=6;v3.blind=1;v3.blindColor=4;v3.blindNight=40;v3.fogAuto=1;
@@ -551,7 +557,25 @@ int main(){
    n=sent.size();now+=20;ambientScopedCar();now+=5;lightingService();
    assert(sent.size()==n&&!lightingState.ambBlindAppliedZones);
  }
- // A 30 km/h start qualifies at the new minimum without a door or pedal input.
+ // Check the actual default and shortest window using 20 ms speed samples.
+ assert(integrated.fogMinKph==10&&integrated.fogDecelX10==20&&integrated.fogWindow==2);
+ for(int ticks:{1,2})for(int scenario:{0,1,2}){
+   reset();auto cfg=integrated;cfg.fogWindow=ticks;assert(lightingConfigSave(cfg));
+   const int start=scenario==1?992:1000;
+   const int drop=72*ticks-(scenario==2?8:0);
+   for(int i=0;i<=5*ticks;++i){
+     now=100+20*i;fresh();fogTemplate();speedFrame(start-drop*i/(5*ticks),i);lightingService();
+     if(i<5*ticks)assert(sent.empty());
+   }
+   assert(lightingAutomation.decel.hasRate);
+   assert(lightingAutomation.decel.events==(scenario==0?1u:0u));
+   assert(sent.size()==(scenario==0?1u:0u));
+ }
+ // Preserve previous explicit settings in the longer-window regression suite.
+ integrated.fogMinKph=40;integrated.fogDecelX10=50;integrated.fogWindow=5;
+ reset();assert(lightingConfigSave(integrated));lightingSettingsLoad();
+ assert(lightingAmbientConfig.fogMinKph==40&&lightingAmbientConfig.fogDecelX10==50&&lightingAmbientConfig.fogWindow==5);
+ // A configured start speed of 30 km/h remains valid.
  assert(integrated.fogAutoCount==5);
  for(int speed:{3000,2900}){
    reset();auto low=integrated;low.fogMinKph=30;assert(lightingConfigSave(low));gear118Raw=4;

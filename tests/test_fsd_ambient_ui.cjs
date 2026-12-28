@@ -12,7 +12,14 @@ const render=context.renderAmbientSettings,el=id=>elements.get(id);
 const base={configOk:true,blindDecoderSupported:true,blindAmbientSupported:false,blind:true,fogAutoSupported:true,fogAutoOutputSupported:false,fogAuto:true,fogAutoRateValid:true,fogAutoDecelX10:56,fogAutoEvents:1,ambientTemplate:true};
 render(base,false);
 assert.equal(String(el('lightingFogAutoCount').value),'5');
-assert.equal(String(el('lightingFogMinKph').value),'40');
+for(const [id,def,first] of [['lightingFogMinKph',10,10],['lightingFogDecel',20,20],['lightingFogWindow',2,1]]){
+  assert.equal(String(el(id).value),String(def));
+  const options=html.split('id="'+id+'"')[1].split('</select>')[0];
+  assert.equal(options.match(/<option value="(\d+)"/)[1],String(first));
+  assert(options.includes('<option value="'+def+'" selected>'));
+}
+render({...base,fogMinKph:40,fogDecelX10:50,fogWindow:5},false);
+assert.deepEqual(['lightingFogMinKph','lightingFogDecel','lightingFogWindow'].map(id=>Number(el(id).value)),[40,50,5]);
 assert(html.includes('<option value="30">30 km/h</option>')&&html.includes('剩余上限 30 次'));
 assert(!el('lightingBlind').disabled&&el('lightingBlindStatus').textContent.includes('只读监测'));
 render({...base,blind:false},false);assert(el('lightingBlind').disabled);

@@ -393,8 +393,8 @@ static void httpFfLightingUpdate() {
   AmbientField fields[]={
     {"blindColor",&next.blindColor,1,7},{"blindDay",&next.blindDay,0,100},
     {"blindNight",&next.blindNight,0,100},{"blindScope",&next.blindScope,0,BLIND_FULL_SIDE},
-    {"fogMinKph",&next.fogMinKph,30,120},{"fogDecelX10",&next.fogDecelX10,40,80},
-    {"fogWindow",&next.fogWindow,3,8},{"fogAutoCount",&next.fogAutoCount,1,LIGHTING_FOG_AUTO_MAX_COUNT},{"fogCooldown",&next.fogCooldown,1,60}};
+    {"fogMinKph",&next.fogMinKph,FOG_MIN_KPH,120},{"fogDecelX10",&next.fogDecelX10,FOG_MIN_DECEL_X10,80},
+    {"fogWindow",&next.fogWindow,FOG_MIN_WINDOW,8},{"fogAutoCount",&next.fogAutoCount,1,LIGHTING_FOG_AUTO_MAX_COUNT},{"fogCooldown",&next.fogCooldown,1,60}};
   for(const auto &f:fields)if(server.hasArg(f.name)){
     const long n=ffLightStrictDecimal(server.arg(f.name));
     if(n<f.min||n>f.max){server.send(400,"application/json","{\"error\":\"invalid-ambient-setting\"}");return;}

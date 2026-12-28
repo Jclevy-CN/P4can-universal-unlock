@@ -122,7 +122,7 @@ scoped turn effects require P4_LIGHTING_ISOLATED_BENCH. The flag does
 not verify physical isolation. Candidate blind routing remains supplemental and
 unvalidated on hardware.
 Manual/OEM lighting takes precedence over the simulated automatic fog request.
-Manual rear fog retains the original 2–15 second setting, gesture and time backstop. Automatic fog alone uses per-event 1–30 complete cycles (default 5), with a minimum starting speed selectable from 30 to 120 km/h (default 40). The remaining automatic queue saturates at 30 cycles while retaining phase. Distinct deceleration episodes may append at the configured 1–60 s cooldown (default 10 s); an ongoing episode cannot repeatedly append. Automatic has no fixed total duration; a no-progress watchdog and bounded OFF attempt remain. Enqueued edges are not physical lamp feedback.
+Manual rear fog retains the original 2–15 second setting, gesture and time backstop. Automatic fog alone uses per-event 1–30 complete cycles (default 5), with a minimum starting speed selectable from 10 to 120 km/h (default 10). The threshold ranges from 2.0 to 8.0 m/s² (default 2.0), and the observation window from 100 to 800 ms (default 200 ms). Valid saved values survive upgrades. The remaining automatic queue saturates at 30 cycles while retaining phase. Distinct deceleration episodes may append at the configured 1–60 s cooldown (default 10 s); an ongoing episode cannot repeatedly append. Automatic has no fixed total duration; a no-progress watchdog and bounded OFF attempt remain. Enqueued edges are not physical lamp feedback.
 No road-use compliance or physical lamp acceptance is established.
 
 The atomically committed lighting record grows from 18-byte v1 and 30-byte v2
