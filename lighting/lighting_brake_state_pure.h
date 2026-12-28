@@ -35,25 +35,70 @@ static inline void lightingBrakeObserveEsp(LightingBrakeSample &s,const uint8_t 
   s.valid=s.pedal==LightingPedalState::Applied||s.pedal==LightingPedalState::Released;
 }
 static inline void lightingBrakeObserveIbst(LightingBrakeSample &s,const uint8_t *d,uint8_t n,uint32_t now){
-  if(!d||n!=5){s={};return;}
-  s={};s.ms=now;memcpy(s.data,d,5);
+  if(!d||(n!=3&&n!=5)){s={};return;}
+  s={};s.ms=now;memcpy(s.data,d,n);
   s.pedal=lightingPedalEnum(d[2]&3u);
   s.valid=s.pedal==LightingPedalState::Applied||s.pedal==LightingPedalState::Released;
 }
+// ESP32-P4-3Can v1.2.2 hard-brake profile. The pressure proxy is a
+// raw threshold (30 + 38), not a measured pressure in calibrated units.
+struct LightingBrakeContext {
+  uint32_t accelMs=0, lampMs[2]={}, lastHardMs=0;
+  int16_t accelX100=0;
+  uint8_t accelCounter=0;
+  bool accelValid=false, lampOn[2]={}, holding=false;
+};
+static inline void lightingObserveAcceleration(LightingBrakeContext &c,
+    const uint8_t *d,uint8_t n,uint32_t now){
+  if(!d||n!=8){c.accelValid=false;return;}
+  unsigned sum=0x19u;
+  for(unsigned i=1;i<8;i++)sum+=d[i];
+  if(uint8_t(sum)!=d[0]||((d[2]>>5)&7u)!=4u){c.accelValid=false;return;}
+  const uint8_t counter=d[1]&15u;
+  // DI_systemStatus signed 12-bit longitudinal acceleration, 0.01 m/s².
+  const int raw=(int(d[7])<<4)|(d[6]>>4);
+  const int value=raw>=2048?raw-4096:raw;
+  if(c.accelMs&&counter==c.accelCounter&&uint32_t(now-c.accelMs)<=300u){
+    if(value!=c.accelX100)c.accelValid=false;
+    return;
+  }
+  c.accelCounter=counter;c.accelMs=now;c.accelX100=int16_t(value);
+  c.accelValid=value!=-2048;
+}
+static inline bool lightingBodyBrakeLamp(const LightingBrakeContext &c,uint32_t now){
+  bool on=false;
+  for(unsigned i=0;i<2;++i){
+    if(!c.lampMs[i]||uint32_t(now-c.lampMs[i])>300u)continue;
+    if(!c.lampOn[i])return false;
+    on=true;
+  }
+  return on;
+}
 struct LightingBrakeDecision {
   bool valid=false, pressed=false, requested=false;
+  bool espApplied=false, ibstApplied=false, hardTrigger=false;
 };
 static inline LightingBrakeDecision lightingBrakeDecisionPure(const LightingBrakeSample &esp,
     const LightingBrakeSample &ibst,uint32_t now,uint8_t mode,bool contextFresh,
-    uint8_t gear,int32_t speedX100){
+    uint8_t gear,int32_t speedX100,const LightingBrakeContext &ctx=LightingBrakeContext{}){
   LightingBrakeDecision out;
-  const uint32_t delta=esp.ms-ibst.ms;
-  const uint32_t distance=delta<=0x7fffffffu?delta:0u-delta;
-  out.valid=lightingBrakeSampleFresh(esp,now)&&lightingBrakeSampleFresh(ibst,now)&&
-    distance<=150u&&esp.pedal==ibst.pedal;
-  out.pressed=out.valid&&esp.pedal==LightingPedalState::Applied;
-  // Only add a request to a verified existing OEM brake lamp indication.
-  // Only the light-press mode is supported.
-  out.requested=mode==1u&&contextFresh&&gear==4u&&speedX100>800&&out.pressed&&esp.oemLamp;
+  const bool espFresh=lightingBrakeSampleFresh(esp,now);
+  const bool ibstFresh=lightingBrakeSampleFresh(ibst,now);
+  out.valid=espFresh||ibstFresh;
+  out.espApplied=espFresh&&esp.pedal==LightingPedalState::Applied;
+  out.ibstApplied=ibstFresh&&ibst.pedal==LightingPedalState::Applied;
+  out.pressed=out.espApplied||out.ibstApplied;
+  if(!contextFresh||gear!=4u||!out.valid)return out;
+  if(mode==1u){
+    // Keep independent OEM lamp confirmation even on IBST-only vehicles.
+    const bool lamp=(espFresh&&esp.oemLamp)||lightingBodyBrakeLamp(ctx,now);
+    out.requested=speedX100>800&&out.pressed&&lamp;
+  }else if(mode==2u&&speedX100>=800){
+    const bool decel=ctx.accelValid&&uint32_t(now-ctx.accelMs)<=300u&&ctx.accelX100<=-450;
+    const bool pressure=out.espApplied&&esp.data[5]>=68u&&esp.data[5]!=0xffu;
+    out.hardTrigger=out.pressed&&speedX100>=3500&&(decel||pressure);
+    // Rolling hold, including a valid release. Lost input cancels immediately.
+    out.requested=out.hardTrigger||(ctx.holding&&uint32_t(now-ctx.lastHardMs)<1200u);
+  }
   return out;
 }

@@ -51,10 +51,22 @@ advance per accepted frame. Native driver PUSH and normal blinker work take
 priority. The reference limits top-ups to eight trains per dark episode, spaced
 300 ms apart, and ignores its own PUSH echoes for 700 ms.
 
-Dynamic Brake Light offers Off / Light press / Hard press. It uses the reference
-CHASSIS 0x145 (DLC8) and 0x39D (DLC5) pedal decoders and original state machine,
-with fresh gear D and speed >8 km/h. Sensor samples expire after 300 ms;
-gear/speed expire after 500 ms. It raises only BODY 0x3E9 d2 bit6. On release,
+Dynamic Brake Light defaults to Off. A valid applied CHASSIS 0x145 (ESP,
+8 bytes) **or** 0x39D (IBST, 3 or 5 bytes) counts even when the other source
+reports release. Samples expire after 300 ms. D and speed must be fresh
+within 500 ms. The vehicle decides how to render BODY 0x3E9 d2 bit6.
+
+- Light press requires >8 km/h and fresh native lamp evidence from ESP
+  or the BODY lamp reports. Conflicting BODY reports cannot confirm the lamp.
+- Hard press follows the [ESP32-P4-3Can v1.2.2 hard profile](https://github.com/Jclevy-CN/ESP32-P4-3Can/blob/64c3880d38a65f7ccebf5f839ae69baa0e96a803/features/mod_drive_aux.h#L138).
+  At >=35 km/h an applied pedal must coincide with longitudinal acceleration
+  <= -4.5 m/s² (0x118) or an applied ESP sample with byte 5 in 68..254.
+  This pressure proxy is not independently calibrated. Each qualifying tick
+  renews a 1200 ms hold, including after a valid release. Below 8 km/h,
+  outside D or without valid drive context or any valid pedal, it cancels.
+  This is supplemental test functionality. Physical response is unverified.
+
+On release,
 the original received brake bit is restored; the vehicle's own request is preserved.
 Hazard and headlight requests in d0 are never changed. Body templates expire
 after 1500 ms; stalk templates after 200 ms. Both require valid checksums.
@@ -253,7 +265,7 @@ stale reports, transport trouble, profile switch or AP loss end the session.
 This is not equivalence to the former unconditional forced-beam behavior.
 The course flag identifies the engineering build, not a route or safety check.
 
-Dynamic brake uses complete ESP and IBST driver-apply enumerations, fresh
+Historically, dynamic brake used complete ESP and IBST driver-apply enumerations, fresh
 samples, agreement and an independent native brake-lamp signal. No output
 on invalid input, startup, disagreement, stale data or ineligible drive state.
 Hard-press mode stays saved for compatibility but is not calibrated and
@@ -266,12 +278,8 @@ This is not a guarantee about OEM or already-enqueued traffic, wire timing
 or physical acknowledgement. Manual fog behavior and SmartShift configuration
 are outside this change. Host tests do not substitute for vehicle acceptance.
 
-## 4.15: light-press dynamic brake only
+## Lighting configuration v9
 
-The supported dynamic brake settings are OFF (0) and light press (1). The
-old mode 2 is normalized to OFF at load without reformatting the existing
-transaction record; the next successful settings save persists the normalized
-value. New mode 2 API or configuration requests are rejected. The existing
-light-press input validation, native brake-lamp evidence, gear/speed gate,
-and release behavior are unchanged. The old hard-press decode and calibration
-placeholder are removed. Historical sections above document prior versions.
+Earlier saved mode 2 values migrate to Off. The new hard profile requires
+explicit selection. The lighting stats API reports ESP and IBST application,
+hard trigger and request state independently of physical lamp acknowledgement.

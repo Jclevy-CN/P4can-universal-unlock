@@ -18,9 +18,9 @@ header = read('index_html.h')
 assert gzip.decompress(bytes.fromhex(''.join(re.findall(r'0x([0-9A-F]{2})',header)))) == html.encode()
 assert 'index_html_zh.h' not in header
 brake_select=re.search(r'<select[^>]+id="lightingBrake"[^>]*>(.*?)</select>',html,re.S)
-assert brake_select and re.findall(r'<option value="(\d+)">',brake_select[1])==['0','1']
+assert brake_select and re.findall(r'<option value="(\d+)">',brake_select[1])==['0','1','2']
 assert 'dynamicBrakeDeepCalibrated' not in html
-assert '深踩模式' not in html
+assert '深踩' in brake_select[1] and '[1,2].includes(Number(s?.dynamicBrakeMode))' in html
 
 assert 'fsd-lite' in ino
 assert not re.search(r'\b(?:seatControlTask|sruTask|eapNrLoad|sruLoad|dcasLoad|r79CfgLoad|summonCfgLoad|seatLoad|hcEchoLoad)\b',ino)

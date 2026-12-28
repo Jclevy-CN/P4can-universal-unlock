@@ -27,6 +27,7 @@ struct LightingRuntime {
   LightingAp1PushPure train={};
   LightingBrakeSample brake[2]={};
   LightingBrakeDecision brakeDecision={};
+  LightingBrakeContext brakeContext={};
   uint8_t prevPush=0, beam5=0, beamD4=0, beam6=3, beam6Right=3;
   uint32_t carPushMs=0, beam5Ms=0, beam6Ms=0;
   // AP 强制远光在线诊断，字段名与 Lx 固件 /api/lighting 对齐：
@@ -168,7 +169,7 @@ static inline LightingAmbientBlindSample lightingAmbientBlindSnapshot(uint32_t n
 }
 // Canonical byte-only schema; older individual keys are read-only migration inputs.
 struct LightingConfig {
-  uint8_t version=8, permission=0, brakeMode=0, high=0, fog=0,
+  uint8_t version=9, permission=0, brakeMode=0, high=0, fog=0,
       highSec=6, fogSec=6, highTrig=0, fogTrig=1, half=70, share=50,
       ambient=0, preset=5, mode=0, hi=255, lo=0, rate=100, color2=0;
   uint8_t blind=0, blindColor=5, blindDay=100, blindNight=40;
@@ -184,7 +185,7 @@ static bool lightingAmbTmpPrevEnabled=false;
 static uint8_t lightingAmbTmpActive=0u;
 static uint32_t lightingAmbTmpUntil=0u;
 static bool lightingConfigValid(const LightingConfig &c){
-  return c.version==8&&c.permission<=1&&c.brakeMode<=1&&c.high<=1&&c.fog<=1&&
+  return c.version==9&&c.permission<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
     (c.highSec==0||(c.highSec>=LIGHTING_SEC_MIN&&c.highSec<=LIGHTING_SEC_MAX))&&
     c.fogSec>=LIGHTING_SEC_MIN&&c.fogSec<=LIGHTING_SEC_MAX&&c.highTrig<=LIGHTING_HIGH_TRIG_MAX&&
     c.fogTrig<=1&&c.half>=LIGHTING_HIGH_HALF_MIN_MS&&c.half<=LIGHTING_HIGH_HALF_MAX_MS&&
@@ -223,15 +224,13 @@ static void lightingConfigApplyLocked(const LightingConfig &c){
 static void lightingSettingsLoad(){
   LightingConfig c;size_t n=0;
   const auto state=configtxn::load("features",lightingConfigKeys,reinterpret_cast<uint8_t*>(&c),sizeof(c),n);
-  // Removed mode 2 was inactive in 4.14. Map it to OFF on load, never
-  // silently enable light-press output. Other fields and the v7 layout stay intact.
-  // v8 reuses a retired byte. Never reinterpret old AP settings as door permission.
-  if(state==configtxn::Result::Valid&&c.version<=7u){
-    c.blindScope=BLIND_PANELS;
-    if(c.version==7u&&n==sizeof(c))c.version=8;
+  // v9 is the first record that can explicitly opt into the new hard mode.
+  if(state==configtxn::Result::Valid&&c.version<9u){
+    if(c.brakeMode==2u)c.brakeMode=0u;
+    if(c.version<=7u)c.blindScope=BLIND_PANELS;
+    if((c.version==7u||c.version==8u)&&n==sizeof(c))c.version=9;
   }
   memset(c.reserved,0,sizeof(c.reserved));
-  if(state==configtxn::Result::Valid&&c.brakeMode==2u)c.brakeMode=0u;
   // v1-v5 stored manual seconds; v6 stored complete cycles for both.
   // v7 restores manual seconds, keeping automatic count and saved permissions.
   if(state==configtxn::Result::Valid&&((n==18u&&c.version==1u)||(n==30u&&c.version==2u)||(n==36u&&c.version>=3u&&c.version<=6u))){
@@ -241,7 +240,7 @@ static void lightingSettingsLoad(){
     if(oldUnits){
       if(oldVersion==6u){const uint8_t seconds=uint8_t((c.fogSec+4u)/5u);c.fogSec=seconds<2u?2u:seconds;}
       else if(oldVersion>=3u)c.fogAutoCount=uint8_t(c.fogAutoCount*5u);
-      c.version=8;n=sizeof(c);
+      c.version=9;n=sizeof(c);
       if(lightingConfigValid(c)){if(oldVersion<4u)c.blind=0;if(oldVersion<5u)c.fogAuto=0;}
     }
   }
@@ -283,6 +282,15 @@ static bool lightingConfigSave(const LightingConfig &candidate){
   const auto prior=lightingState;
   lightingConfigOk=ok;
   lightingConfigApplyLocked(ok?candidate:LightingConfig{});
+  // Saving clears the hold and pedal samples. Keep only what is needed
+  // to return an outstanding dynamic request to the current OEM template.
+  if(ok&&prior.dynSent&&prior.body.valid&&prior.epoch==canTxBarrierState.epoch&&
+     uint32_t(millis()-prior.body.ms)<=1500u){
+    lightingState.epoch=prior.epoch;
+    lightingState.body=prior.body;
+    lightingState.dynSent=true;
+    lightingState.lastBodyAttempt=prior.lastBodyAttempt;
+  }
   if(prior.ambApplied||prior.ambScopedActive){
     auto &next=lightingState;
     next.epoch=prior.epoch;
@@ -381,6 +389,12 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
       lightingDecelObservePure(lightingAutomation.decel,data,dlc,ms,lightingConfigOk&&c.fogAuto,
           c.fogMinKph,c.fogDecelX10,c.fogWindow,c.fogCooldown);
     }
+  }
+  if(bus==P4_CHASSIS&&id==0x118u)lightingObserveAcceleration(s.brakeContext,data,dlc,ms);
+  if(bus==P4_BODY&&(id==0x3e2u||id==0x3e3u)){
+    const unsigned side=id==0x3e2u?0u:1u;
+    s.brakeContext.lampMs[side]=ms;
+    s.brakeContext.lampOn[side]=dlc>=1u&&(data[0]&3u)==1u;
   }
   if(bus==P4_CHASSIS&&id==0x145u)lightingBrakeObserveEsp(s.brake[0],data,dlc,ms);
   if(bus==P4_CHASSIS&&id==0x39du)lightingBrakeObserveIbst(s.brake[1],data,dlc,ms);
@@ -679,7 +693,9 @@ static void lightingService(){
       if(!wasSpent&&s.train.spent)s.rearmFailCount++;
     }
     const bool driveFresh=lightingBlindAmbientSupported()&&gearMs!=0u&&uint32_t(now-gearMs)<=500u&&speedValid;
-    s.brakeDecision=lightingBrakeDecisionPure(s.brake[0],s.brake[1],now,lightingBrakeMode,driveFresh,gear,driveFresh?speed:0);
+    s.brakeDecision=lightingBrakeDecisionPure(s.brake[0],s.brake[1],now,lightingBrakeMode,driveFresh,gear,driveFresh?speed:0,s.brakeContext);
+    if(s.brakeDecision.hardTrigger)s.brakeContext.lastHardMs=now;
+    s.brakeContext.holding=lightingBrakeMode==2u&&s.brakeDecision.requested;
     requested=s.brakeDecision.requested;
     // Automatic fog uses the existing single strobe owner, but never a
     // manual run's edge quota or duration. A read-only event is consumed once
@@ -781,7 +797,7 @@ static void lightingService(){
     const bool beamStillAllowed=base&&lightingPermission&&apNow&&s.apInputKind==uint8_t(input)&&
       lightingApInputFresh(s,checkNow)&&!lightingStrobeOwns249(s.strobe)&&s.run.running;
     const auto brakeNow=lightingBrakeDecisionPure(s.brake[0],s.brake[1],checkNow,lightingBrakeMode,
-      lightingBlindAmbientSupported()&&finalGearMs!=0u&&uint32_t(checkNow-finalGearMs)<=500u&&finalSpeedValid,finalGear,finalSpeed);
+      lightingBlindAmbientSupported()&&finalGearMs!=0u&&uint32_t(checkNow-finalGearMs)<=500u&&finalSpeedValid,finalGear,finalSpeed,s.brakeContext);
     if(!base||(bodyBeam&&!beamStillAllowed)||(requested!=brakeNow.requested))bodySend=false;
     portEXIT_CRITICAL(&lightingSettingsMux);
   }

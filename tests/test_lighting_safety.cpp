@@ -32,8 +32,28 @@ int main(){
  lightingBrakeObserveEsp(esp,e,8,350);assert(esp.ms==100);
  assert(!lightingBrakeDecisionPure(esp,ibst,401,1,true,4,1000).requested);
  b[2]=3;lightingBrakeObserveIbst(ibst,b,5,200);assert(!ibst.valid);
- b[2]=1;lightingBrakeObserveIbst(ibst,b,5,200);assert(!lightingBrakeDecisionPure(esp,ibst,200,1,true,4,1000).requested);
- b[2]=2;lightingBrakeObserveIbst(ibst,b,5,300);assert(!lightingBrakeDecisionPure(esp,ibst,300,1,true,4,1000).requested);
+ b[2]=1;lightingBrakeObserveIbst(ibst,b,5,200);assert(lightingBrakeDecisionPure(esp,ibst,200,1,true,4,1000).requested);
+ b[2]=2;lightingBrakeObserveIbst(ibst,b,5,300);assert(lightingBrakeDecisionPure(esp,ibst,300,1,true,4,1000).requested);
  lightingBrakeObserveIbst(ibst,b,4,300);assert(!ibst.valid);
  e[0]^=1;lightingBrakeObserveEsp(esp,e,8,350);assert(!esp.valid);
+ // Either source, including short IBST frames, may report an applied pedal.
+ lightingBrakeObserveIbst(ibst,b,3,400);
+ LightingBrakeContext ctx;
+ assert(!lightingBrakeDecisionPure(esp,ibst,400,1,true,4,2000,ctx).requested);
+ ctx.lampOn[0]=true;ctx.lampMs[0]=400;
+ assert(lightingBrakeDecisionPure(esp,ibst,400,1,true,4,2000,ctx).requested);
+ ctx.accelValid=true;ctx.accelMs=400;ctx.accelX100=-449;
+ assert(!lightingBrakeDecisionPure(esp,ibst,400,2,true,4,3500,ctx).requested);
+ ctx.accelX100=-450;
+ assert(!lightingBrakeDecisionPure(esp,ibst,400,2,true,4,3499,ctx).requested);
+ assert(lightingBrakeDecisionPure(esp,ibst,400,2,true,4,3500,ctx).requested);
+ ibst.ms=701;
+ assert(!lightingBrakeDecisionPure(esp,ibst,701,2,true,4,3500,ctx).requested);
+ ctx.holding=true;ctx.lastHardMs=0xffffff80u;
+ ibst.ms=ctx.lastHardMs+1199u;ibst.pedal=LightingPedalState::Released;
+ assert(lightingBrakeDecisionPure(esp,ibst,ibst.ms,2,true,4,800,ctx).requested);
+ assert(!lightingBrakeDecisionPure(esp,ibst,ibst.ms+1,2,true,4,800,ctx).requested);
+ assert(!lightingBrakeDecisionPure(esp,ibst,ibst.ms,2,true,4,799,ctx).requested);
+ assert(!lightingBrakeDecisionPure(esp,ibst,ibst.ms,2,true,2,4000,ctx).requested);
+ assert(!lightingBrakeDecisionPure(esp,ibst,ibst.ms,2,false,4,4000,ctx).requested);
 }

@@ -134,7 +134,7 @@ int main(){
  now+=20;body();fresh();gear118Raw=2;pedal(true,false);lightingService();assert(!lightingState.brakeDecision.requested&&(sent.back().data[2]&0x40)==0);
  now+=20;body();fresh();gear118Raw=4;pedal(true,false);lightingService();assert(lightingState.brakeDecision.requested);
  now+=301;fresh();body();lightingService();assert(!lightingState.brakeDecision.requested&&(sent.back().data[2]&0x40)==0);
- reset();assert(!lightingSettingsSave(false,2));body();pedal(true,true);lightingService();assert(sent.empty());
+ reset();assert(lightingSettingsSave(false,2));body();pedal(true,true);lightingService();assert(sent.empty());
  n=sent.size();passive=true;now+=20;lightingService();assert(sent.size()==n);passive=false;ready=false;lightingService();assert(sent.size()==n);ready=true;
  canTxBarrierState.epoch++;lightingService();assert(sent.size()==n&&!lightingState.body.valid);
  reset();lightingSettingsSave(true,0);body();beamFeedback();stalk(0);stalk(2);txSuccess=false;lightingService();
@@ -267,26 +267,67 @@ int main(){
    assert(lightingBrakeMode==(mode==1?1:0));
  }
 
- // Retired deep-press mode: load old v7 and v1 records as OFF, retain
- // other settings; never accept mode 2 in a new save or API request.
- for(uint8_t version:{1,7}){
+ // Earlier modes never opt in to the new hard-press behavior.
+ for(uint8_t version:{1,7,8}){
    reset();LightingConfig old;old.version=version;old.brakeMode=2;old.permission=1;old.high=1;old.fog=1;
    const size_t size=version==1?18:sizeof(old);
    assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&old),size));
    lightingSettingsLoad();assert(lightingConfigOk&&lightingBrakeMode==0&&lightingPermission&&lightingHighStrobePermission&&lightingRearFogPermission);
    const auto before=blobs;
-   server.args={{"dynamicBrakeMode","2"},{"rearFogStrobe","0"}};httpFfLightingUpdate();
+   server.args={{"dynamicBrakeMode","3"},{"rearFogStrobe","0"}};httpFfLightingUpdate();
    assert(server.status==400&&blobs==before&&lightingRearFogPermission);
+   server.args={{"dynamicBrakeMode","2"}};httpFfLightingUpdate();assert(server.status==200);
+   lightingSettingsLoad();assert(lightingBrakeMode==2&&lightingRearFogPermission);
    httpFfLightingStats();assert(server.status==200);
    assert(lightingSettingsSave(true,1,true,true));lightingSettingsLoad();assert(lightingBrakeMode==1);
  }
+
+ // Applied ESP alone, with an invalid pressure sentinel excluded.
+ auto espOnly=[&](uint8_t pressure){
+   uint8_t e[8]={0,uint8_t(++brakeCounter&15u),0x20,0x40,0,pressure};
+   unsigned sum=0x46u;for(int i=1;i<8;i++)sum+=e[i];e[0]=uint8_t(sum);
+   lightingObserve(P4_CHASSIS,0x145,8,e,3,now);
+ };
+ reset();assert(lightingSettingsSave(false,2));body();espOnly(67);lightingService();assert(sent.empty());
+ now+=20;espOnly(255);lightingService();assert(sent.empty());
+ now+=20;espOnly(68);lightingService();assert(sent.size()==1&&(sent.back().data[2]&0x40));
+ now+=200;fresh();body();espOnly(68);lightingService();assert(lightingState.brakeDecision.hardTrigger);
+ for(int i=0;i<6;++i){
+   now+=200;fresh();body();pedal(false,false);lightingService();
+   assert(lightingState.brakeDecision.requested==(i<5));
+   assert(bool(sent.back().data[2]&0x40)==(i<5));
+ }
+ reset();assert(lightingSettingsSave(false,1));body();espOnly(0);lightingService();
+ assert(lightingState.brakeDecision.requested);
+ assert(lightingSettingsSave(false,0));now+=20;fresh();lightingService();
+ assert(sent.size()==2&&!(sent.back().data[2]&0x40)&&!lightingState.dynSent);
+ // IBST-only light mode needs native lamp feedback. Hard mode can use acceleration.
+ uint8_t ib[3]={0,0,2},lamp[1]={1};
+ reset();assert(lightingSettingsSave(false,1));body();
+ lightingObserve(P4_CHASSIS,0x39d,3,ib,3,now);lightingService();assert(sent.empty());
+ lightingObserve(P4_BODY,0x3e2,1,lamp,3,now);lightingService();assert(sent.size()==1);
+ reset();assert(lightingSettingsSave(false,2));body();
+ lightingObserve(P4_CHASSIS,0x39d,3,ib,3,now);
+ auto acceleration=[&](int value,uint8_t counter,bool corrupt){
+   const unsigned raw=unsigned(value)&4095u;
+   uint8_t d[8]={0,counter,0x80,0,0,0,uint8_t(raw<<4),uint8_t(raw>>4)};
+   unsigned sum=0x19u;for(int i=1;i<8;i++)sum+=d[i];d[0]=uint8_t(sum)^corrupt;
+   lightingObserve(P4_CHASSIS,0x118,8,d,3,now);
+ };
+ acceleration(-2048,1,false);lightingService();assert(sent.empty());
+ acceleration(-450,2,true);lightingService();assert(sent.empty());
+ acceleration(-450,3,false);lightingService();assert(sent.size()==1&&(sent.back().data[2]&0x40));
+ now+=301;fresh();body();lightingService();assert(!lightingState.brakeDecision.requested&&!(sent.back().data[2]&0x40));
+ reset();assert(lightingSettingsSave(false,2));body();espOnly(68);lightingService();
+ now+=20;fresh();gear118Raw=2;body();lightingService();assert(!lightingState.brakeContext.holding);
+ now+=20;fresh();gear118Raw=4;body();pedal(false,false);lightingService();assert(!lightingState.brakeDecision.requested);
 
  // Canonical v1 migration keeps existing settings; all new permissions OFF.
  reset();
  LightingConfig legacy;legacy.version=1;legacy.fogSec=6;legacy.ambient=1;legacy.preset=4;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&legacy),18));
  lightingSettingsLoad();auto migrated=lightingConfigSnapshot();
- assert(lightingConfigOk&&migrated.version==8&&migrated.ambient&&migrated.preset==4);
+ assert(lightingConfigOk&&migrated.version==9&&migrated.ambient&&migrated.preset==4);
  assert(!migrated.blind&&migrated.blindNight==40&&migrated.blindScope==BLIND_PANELS);
  server.args={{"blind","1"}};httpFfLightingUpdate();assert(server.status==200&&lightingAmbientConfig.blind);
  // v7 may contain arbitrary data in retired bytes. Never opt existing users into doors.
@@ -325,7 +366,7 @@ int main(){
  // V2 migration ignores retired slots, all new fog permissions OFF.
  reset();LightingConfig v2;v2.version=2;v2.fogSec=6;v2.reserved[0]=1;v2.reserved[3]=4;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v2),30));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==8&&!lightingAmbientConfig.reserved[0]&&!lightingAmbientConfig.reserved[3]);
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==9&&!lightingAmbientConfig.reserved[0]&&!lightingAmbientConfig.reserved[3]);
  assert(!lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==40&&lightingAmbientConfig.fogAutoCount==5);
  server.args={{"fogAuto","1"},{"fogDecelX10","50"},{"fogAutoCount","30"},{"fogCooldown","10"}};
  httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.fogAuto);
@@ -337,7 +378,7 @@ int main(){
  // V3 monitor permission is not carried into new live-output permission.
  reset();LightingConfig v3;v3.version=3;v3.fogSec=6;v3.fogAutoCount=6;v3.blind=1;v3.blindColor=4;v3.blindNight=40;v3.fogAuto=1;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v3),36));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==8&&!lightingAmbientConfig.blind&&
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==9&&!lightingAmbientConfig.blind&&
    lightingAmbientConfig.blindColor==4&&lightingAmbientConfig.blindNight==40&&!lightingAmbientConfig.fogAuto);
  bodyProfileSupported=false;server.args={{"blind","1"}};httpFfLightingUpdate();assert(server.status==409&&!lightingAmbientConfig.blind);
  bodyProfileSupported=true;httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.blind);
@@ -347,21 +388,21 @@ int main(){
  // v4 retains existing blind permission while clearing legacy fog-monitor permission.
  reset();LightingConfig v4;v4.version=4;v4.fogSec=6;v4.fogAutoCount=6;v4.blind=1;v4.fogAuto=1;v4.fogMinKph=55;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v4),36));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==8&&lightingAmbientConfig.blind&&
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==9&&lightingAmbientConfig.blind&&
    !lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==55);
  bodyProfileSupported=false;server.args={{"fogAuto","1"}};httpFfLightingUpdate();assert(server.status==409);
  bodyProfileSupported=true;httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.fogAuto);
  // v5 keeps manual seconds and converts automatic cycles without losing permission.
  reset();LightingConfig v5;v5.version=5;v5.fogSec=9;v5.fogAutoCount=4;v5.fogAuto=1;v5.blind=1;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v5),36));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==8&&lightingAmbientConfig.fogAuto&&lightingAmbientConfig.blind&&lightingFogSec==9&&lightingAmbientConfig.fogAutoCount==20);
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==9&&lightingAmbientConfig.fogAuto&&lightingAmbientConfig.blind&&lightingFogSec==9&&lightingAmbientConfig.fogAutoCount==20);
  server.args={{"fogSec","3"},{"fogAutoSec","2"}};httpFfLightingUpdate();assert(server.status==200&&lightingFogSec==3&&lightingAmbientConfig.fogAutoCount==10);
  server.args={{"fogCount","75"},{"fogSec","3"}};httpFfLightingUpdate();assert(server.status==400);
  server.args={{"fogCount","76"}};httpFfLightingUpdate();assert(server.status==400);
  // v6 manual count migrates back to whole seconds, rounded up and clamped.
  reset();LightingConfig v6;v6.version=6;v6.fogSec=17;v6.fogAutoCount=13;v6.fogAuto=1;v6.fogCooldown=2;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v6),36));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==8&&lightingFogSec==4&&lightingAmbientConfig.fogAutoCount==13&&lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogCooldown==2);
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==9&&lightingFogSec==4&&lightingAmbientConfig.fogAutoCount==13&&lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogCooldown==2);
  auto manualCfg=lightingConfigSnapshot();manualCfg.fog=1;manualCfg.fogSec=2;assert(lightingConfigSave(manualCfg));
  fogTemplate();lightingStrobeFireFog(lightingState.strobe);assert(lightingState.strobe.fogEdges==20);
  lightingService();assert(lightingState.strobe.fogOn);
