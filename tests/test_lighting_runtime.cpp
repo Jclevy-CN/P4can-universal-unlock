@@ -5,7 +5,7 @@
 #include <string>
 #include <map>
 using portMUX_TYPE=int;using esp_err_t=int;
-constexpr int portMUX_INITIALIZER_UNLOCKED=0,pdTRUE=1,ESP_OK=0;
+constexpr int portMUX_INITIALIZER_UNLOCKED=0,pdTRUE=1,ESP_OK=0,ESP_ERR_TIMEOUT=0x107;
 constexpr uint8_t P4_BODY=0,P4_CHASSIS=1,P4_PARTY=2,STALK_IDLE=0;
 #define pdMS_TO_TICKS(x) (x)
 int canTxBarrierMutex=1,stateMux=0,nagCtxMux=0,blinkAMux=0;bool held=false,ready=true,passive=false,canTxAdministrativeHold=false,admission=true;
@@ -21,7 +21,17 @@ uint8_t p4CanBusB(){return 1;}bool twaiNonSummonAdmissionOpen(){return admission
 void vTaskDelay(int){}
 struct CanFrame{uint32_t can_id=0;uint8_t can_dlc=0,bus=0,data[8]={};};
 std::vector<CanFrame> sent;bool txSuccess=true;
-int p4CanSendFrame(const CanFrame*f){assert(held);sent.push_back(*f);return txSuccess?0:-1;}
+int ambientError=ESP_OK;
+void (*onAmbientSend)()=nullptr;
+int p4CanSendFrame(const CanFrame*f){
+ assert(held);
+ sent.push_back(*f);
+ if(f->can_id==0x679){
+   if(onAmbientSend)onAmbientSend();
+   if(ambientError!=ESP_OK)return ambientError;
+ }
+ return txSuccess?0:-1;
+}
 bool writeOk=true;
 volatile bool eapNrPriorityHold=false;
 std::map<std::string,uint32_t> nvs;
@@ -485,6 +495,44 @@ int main(){
  reset();assert(lightingConfigSave(integrated));k=0;
  scopedTick(0,1,0x20);scopedTick(0,1,0x20);scopedTick(0,1,0x20);scopedExpect(0x20,false,0x20);
  for(const auto &frame:sent)if(frame.can_id==0x679)assert(!(lightingAmbientZonesPure(frame.data)&0x0f));
+ // Only a transient queue timeout can retry. Re-evaluate the live warning
+ // and OEM window, and commit ownership only after successful enqueue.
+ enum RetryCase { Recover, QueueStillFull, WarningCleared, WindowExpired, PermanentError };
+ for(auto scenario:{Recover,QueueStillFull,WarningCleared,WindowExpired,PermanentError}){
+   reset();assert(lightingConfigSave(integrated));k=0;
+   scopedTick(1,0);scopedTick(1,0);
+   ambientError=scenario==PermanentError?-1:ESP_ERR_TIMEOUT;
+   scopedTick(1,0);
+   assert(sent.size()==1&&!lightingState.ambApplied&&!lightingState.ambLastValid);
+   assert(!lightingState.ambPreparedValid);
+   if(scenario==WarningCleared)blindFrame(0,0,k++);
+   if(scenario!=QueueStillFull)ambientError=ESP_OK;
+   now+=scenario==WindowExpired?10:5;
+   lightingService();
+   const bool retried=scenario==Recover||scenario==QueueStillFull;
+   assert(sent.size()==(retried?2u:1u));
+   if(scenario==Recover){
+     scopedExpect(0x10,false,0x10);
+     assert(lightingState.ambLastMs==now);
+   }else assert(!lightingState.ambLastValid&&!lightingState.ambApplied);
+   ambientError=ESP_OK;
+   now+=2;lightingService();
+   assert(sent.size()==(retried?2u:1u));
+   scopedTick(1,0);scopedExpect(0x10,false,0x10);
+ }
+ // While both panels are being enqueued, OEM refreshes only the right.
+ // Retain the left warning and use the new right baseline on later release.
+ reset();assert(lightingConfigSave(integrated));k=0;
+ scopedTick(1,1);scopedTick(1,1);
+ onAmbientSend=[](){ambientScopedCar(0x20,35);};
+ scopedTick(1,1);
+ onAmbientSend=nullptr;
+ assert(lightingState.ambBlindAppliedZones==0x10);
+ assert(lightingZoneReadyMask(lightingState.ambZones,now)==0x3f);
+ assert(lightingBlindRequestedZones(canTxBarrierState.epoch,now)==0x30);
+ scopedTick(1,1,0x01);scopedExpect(0x20,false,0x30);
+ scopedTick(1,0,0x01);
+ assert(lightingAmbientZonesPure(sent.back().data)==0x20&&sent.back().data[4]==35);
  // OEM stops streaming: no free-run, ownership expires in bounded time.
  reset();assert(lightingConfigSave(integrated));k=0;
  scopedTick(0,1);scopedTick(0,1);scopedTick(0,1);scopedExpect(0x20,false,0x20);

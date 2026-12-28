@@ -6,7 +6,7 @@
 static constexpr uint32_t LIGHTING_ZONE_BASELINE_MS=1500u;
 struct LightingZoneBaseline {
   uint8_t frame[7]={},sent[7]={};
-  uint32_t ms=0;
+  uint32_t ms=0, originalSeq=0;
   bool valid=false;
   LightingAmbientOwner owner=LightingAmbientOwner::None;
 };
@@ -62,6 +62,7 @@ static inline void lightingZoneObserve(LightingAmbientZoneEngine &e,const uint8_
     auto &z=e.zone[i];
     if(z.owner!=LightingAmbientOwner::None)++e.relinquished;
     z.owner=LightingAmbientOwner::None;z.valid=valid;z.ms=now;
+    z.originalSeq=e.originalSeq;
     memcpy(z.frame,f,7);
   }
 }
@@ -124,10 +125,17 @@ static inline LightingAmbientZonePlan lightingZonePlan(LightingAmbientZoneEngine
   return p;
 }
 static inline bool lightingZoneAccept(LightingAmbientZoneEngine &e,const LightingAmbientZonePlan &p){
-  if(p.originalSeq!=e.originalSeq)return false;
+  bool complete=true;
   for(uint8_t i=0;i<6;i++)if(p.zones&(1u<<i)){
-    auto &z=e.zone[i];z.owner=p.owner;memcpy(z.sent,p.frame,7);
+    auto &z=e.zone[i];
+    if(!z.valid||int32_t(z.originalSeq-p.originalSeq)>0){
+      complete=false;
+      continue;
+    }
+    z.owner=p.owner;
+    memcpy(z.sent,p.frame,7);
   }
+  if(!complete)return false;
   // Round-robin within equal priority when OEM metadata makes groups
   // incompatible; never rotate a lower-priority effect ahead of a warning.
   const uint8_t old=e.cursor;
