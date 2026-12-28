@@ -186,16 +186,21 @@ static inline bool gearShiftPressParkRequest(const gearshift::Config &cfg,
   return true;
 }
 
+// Bounds only how long contradictory left/right samples may persist.
+// A fresh OFF report while the pedal is held is not a conflict.
+static constexpr uint32_t kParkLampConflictMs = 300;
 struct ParkBrakeLightSync {
+  uint32_t conflictStartMs = 0;
   uint32_t activeEpoch = 0;
   uint32_t pressStartMs = 0;
   int initialLamp = -1;
   bool armed = false;
   bool fired = false;
   bool requirePair = false;
+  bool conflicting = false;
   void reset() {
-    activeEpoch = 0; pressStartMs = 0; initialLamp = -1;
-    armed = false; fired = false; requirePair = false;
+    conflictStartMs = 0; activeEpoch = 0; pressStartMs = 0; initialLamp = -1;
+    armed = false; fired = false; requirePair = false; conflicting = false;
   }
 };
 static ParkBrakeLightSync gearShiftParkBrakeSync;
@@ -518,20 +523,24 @@ static inline void gearShiftServiceTick() {
   const bool bothValid = brakeLightCopy.bothValid(now);
   const bool conflict = bothValid && safety.brakeLamp<0;
   // Aging one report out cannot resolve a previously observed conflict.
-  if (safety.brakeEdge) gearShiftParkBrakeSync.requirePair = false;
+  if (safety.brakeEdge) gearShiftParkBrakeSync.reset();
   if (gearShiftParkBrakeSync.requirePair && !bothValid) safety.brakeLamp = -1;
   liveInputs.brakeLamp = safety.brakeLamp;
 
-  // Opposite BODY lamp reports can straddle the same pedal edge. Keep
-  // waiting for agreement within this press, never send on disagreement.
-  const bool waitingExpired = gearShiftParkBrakeSync.armed &&
-      uint32_t(now-gearShiftParkBrakeSync.pressStartMs)>=gearhintv12live::kFreshMs;
+  // As in Prerealease, a continuously valid pedal press can outlast
+  // individual CAN samples. Only contradictory lamp reports start a timer.
+  const bool conflictExpired = gearShiftParkBrakeSync.armed &&
+      gearShiftParkBrakeSync.conflicting && !gearShiftParkBrakeSync.fired &&
+      uint32_t(now-gearShiftParkBrakeSync.conflictStartMs)>=kParkLampConflictMs;
   const bool lostHold = gearShiftParkBrakeSync.armed &&
       gearShiftParkBrakeSync.initialLamp==1 && safety.brakeLamp!=1;
-  if (!safety.brakeEdge && (waitingExpired || lostHold))
+  if (!safety.brakeEdge && (conflictExpired || lostHold))
     gearShiftParkBrakeSync.reset();
+  gearshift::Decision heldBrake;
+  heldBrake.authorizeDuringBrakeHold = true;
   if (!profileAvailable || !safety.speedValid ||
-      (safety.brakeLamp<0 && !conflict)) {
+      (safety.brakeLamp<0 && !conflict) ||
+      (liveInputs.gear==1 && !gearshift::safetyReady(safety,cfg,heldBrake))) {
     gearShiftParkBrakeSync.reset();
     if (liveInputs.gear==1) safety.brakeEdge=false;
   }
@@ -563,7 +572,12 @@ static inline void gearShiftServiceTick() {
   } else {
     gearShiftParkBrakeSync.reset();
   }
-  if (gearShiftParkBrakeSync.armed && conflict) gearShiftParkBrakeSync.requirePair=true;
+  if (!conflict) gearShiftParkBrakeSync.conflicting=false;
+  if (gearShiftParkBrakeSync.armed && conflict && !gearShiftParkBrakeSync.conflicting) {
+    gearShiftParkBrakeSync.conflicting=true;
+    gearShiftParkBrakeSync.conflictStartMs=now;
+    gearShiftParkBrakeSync.requirePair=true;
+  }
   if (!brakePressed) gearShiftParkBrakeSync.reset();
 
   if (cfg.scrollEnabled && cfg.scrollBrakeAuth) {

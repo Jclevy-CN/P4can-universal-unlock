@@ -133,12 +133,25 @@ int main(){
  // Independent simulated lamp transition; original one-shot and recovery checks remain.
  f.lampSeen=true;f.lamp=true;tick(f);assert(sent==0);
  f.lamp=false;f.brake=0x2f;for(int i=0;i<10;i++)tick(f);f.brake=0xcf;tick(f);
+ // A stale pedal/speed, release or stale lamp cannot be revived by a late ON.
+ for(int invalid=0;invalid<4;++invalid){
+   assert(gearShiftParkBrakeSync.armed);
+   if(invalid==0)f.skip=Brake;
+   if(invalid==1)f.skip=Speed;
+   if(invalid==2)f.brake=0x2f;
+   if(invalid==3)f.lampSeen=false;
+   for(int i=0;i<27;++i){tick(f);assert(sent==0);}
+   assert(!gearShiftParkBrakeSync.armed);
+   f.lampSeen=true;f.lamp=true;f.skip=-1;tick(f);assert(sent==0);
+   f.lamp=false;f.brake=0x2f;for(int i=0;i<15;++i)tick(f);
+   f.brake=0xcf;tick(f);assert(sent==0);
+ }
  // Two BODY reports can cross a service tick. Neither a mismatch nor a
  // missing lamp can authorize TX. Agreement within this press can.
  uint8_t rightLamp[8]={};
  gearHintDisplayObserveRaw(P4_BODY,0x3e3,8,false,false,rightLamp,canTxBarrierState.epoch,f.now);
  f.lamp=true;
- for(int i=0;i<8;i++){tick(f);assert(sent==0);}
+ for(int i=0;i<9;i++){tick(f);assert(sent==0);}
  assert(!gearShiftParkBrakeSync.armed);
  rightLamp[0]=1;
  gearHintDisplayObserveRaw(P4_BODY,0x3e3,8,false,false,rightLamp,canTxBarrierState.epoch,f.now);
@@ -147,6 +160,8 @@ int main(){
  gearHintDisplayObserveRaw(P4_BODY,0x3e3,8,false,false,rightLamp,canTxBarrierState.epoch,f.now);
  f.lamp=false;f.brake=0x2f;for(int i=0;i<10;i++)tick(f);
  f.brake=0xcf;tick(f);
+ // Fresh OFF samples are valid for the same pedal press, even after 400 ms.
+ for(int i=0;i<10;i++){tick(f);assert(sent==0&&gearShiftParkBrakeSync.armed);}
  gearHintDisplayObserveRaw(P4_BODY,0x3e3,8,false,false,rightLamp,canTxBarrierState.epoch,f.now);
  f.lamp=true;tick(f);assert(sent==0&&gearShiftParkBrakeSync.armed);
  rightLamp[0]=1;

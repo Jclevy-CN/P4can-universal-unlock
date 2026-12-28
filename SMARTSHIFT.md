@@ -11,10 +11,14 @@ The portable core, runtime adapters and local regression tests are in
 The five pure headers match [Prerealease f7fdb74](https://github.com/06066060606060/P4can-universal-unlock/tree/f7fdb74800cd13c2bec50c92ab95668939f71cfa/automatic_shift).
 Production calls the upstream engine through `gear_shift_lite.h`. Lite keeps
 its physical speed routing, settings and manual priority. Every P-origin
-repeat requires fresh inputs, a valid template and brake evidence. While
-waiting for the initial lamp transition, two valid but conflicting lamp
-reports may converge within 300 ms of the pedal edge. Disagreement cannot
-authorize output. A timed-out transition requires a new press.
+repeat requires fresh inputs, a valid template and brake evidence. A continuously valid pedal press can wait for a fresh lamp
+transition without a separate pedal-to-lamp deadline. Signal age is measured
+from each observation. Only contradictory left/right reports start a separate
+300 ms conflict timer. Stale inputs, loss of brake authorization or unresolved
+conflict cancel the wait. Run `python3 tests/compare_smartshift_runtime.py`
+with the pinned upstream Git object available for the offline V12 comparison.
+This uses 40 ms samples and a mock transport. The door-open and pedal-release
+cases intentionally stop pending requests earlier than the reference.
 
 The service observes the three physical buses and runs on its own 10ms task.
 V12 evaluates radar distances; V13/V14 uses the 0x255 + 0x12B candidate pair.
