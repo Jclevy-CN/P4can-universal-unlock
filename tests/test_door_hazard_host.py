@@ -108,6 +108,25 @@ int main(){
  // An uncertain control result must not retry; only simulate runtime state.
  closed();doorHzRt.waitingFeedback=true;doorHzRt.commandMs=clk-800;doorHzRt.expectOn=true;
  doorHazardTick(clk);assert(!doorHzRt.waitingFeedback&&!doorHzRt.autoOwned&&sends==0);
+ // A non-identical reflected press within the upstream 400 ms guard must not
+ // cancel ownership or the in-flight operation. A later manual press does.
+ doorHzRt={};bodySwitchArbiter={};clk=3000;closed();
+ observe(doorhazard::ID_SWITCH_L,0);observe(doorhazard::ID_DOOR_L,0x21);
+ doorHazardTick(clk);assert(doorHzRt.pulsePressed&&doorHzRt.waitingFeedback);
+ uint8_t reflected[8]={8,1};clk+=100;
+ doorHazardObserve(P4_BODY,doorhazard::ID_SWITCH_L,reflected,8,clk,1);
+ assert(doorHzRt.pulsePressed&&doorHzRt.waitingFeedback&&doorHzRt.userBlocks==0);
+ clk=3400;doorHazardObserve(P4_BODY,doorhazard::ID_SWITCH_L,reflected,8,clk,1);
+ assert(!doorHzRt.pulsePressed&&!doorHzRt.waitingFeedback&&doorHzRt.userBlocks==1);
+ // A busy shared switch arbiter is a deferral, not a TX failure or handoff.
+ doorHzRt={};bodySwitchArbiter={};clk=5000;closed();
+ observe(doorhazard::ID_LIGHTING,0x10);observe(doorhazard::ID_SWITCH_L,0);
+ doorHzRt.autoOwned=true;doorHzRt.autoOnMs=4000;doorHzRt.allClosedMs=4500;
+ bodySwitchArbiter.epoch=1;bodySwitchArbiter.attempted=true;bodySwitchArbiter.lastAttemptMs=clk;
+ unsigned before=sends;doorHazardTick(clk);
+ assert(sends==before&&doorHzRt.autoOwned&&doorHzRt.closeLatch&&doorHzRt.wantToggle&&!doorHzRt.handoffRequired);
+ clk+=10;doorHazardTick(clk);
+ assert(sends==before+1&&doorHzRt.waitingFeedback&&doorHzRt.pulsePressed&&!doorHzRt.handoffRequired);
  server.args={{"enabled","0"}};httpDoorHazardUpdate();assert(server.status==200&&!doorHzCfg.enabled);
  doorHazardConfigLoad();assert(!doorHzCfg.enabled);nvs.clear();doorHazardConfigLoad();assert(!doorHzCfg.enabled);
  puts("PASS door hazard: config, invalid API, write/read failure, unsupported profile, stale observations, reset, manual priority and uncertain feedback");

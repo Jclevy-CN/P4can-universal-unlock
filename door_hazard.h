@@ -59,6 +59,9 @@ static constexpr uint32_t WANT_TIMEOUT_MS  = 6000u;  // 等不到窗口就放弃
 static constexpr uint32_t USER_SUPPRESS_MS = 4000u;  // 车主手动操作后静默
 static constexpr uint32_t DOOR_SETTLE_MS   = 400u;   // 全门关闭确认
 static constexpr uint32_t ECHO_WINDOW_MS   = 30u;
+// Match upstream: the car can continue reporting our press beyond the exact
+// echo window. A real manual press during this guard cannot be distinguished.
+static constexpr uint32_t SELF_PRESS_GUARD_MS = 400u;
 static constexpr uint32_t CLOSE_RETRY_MAX_MS = 120000u;  // 关灯最多重试 2 分钟
 static constexpr uint32_t AUTO_ON_MAX_MS     = 300000u;  // 自动点亮兜底：5 分钟必熄
 // 「一直闪」模式不因关门熄灭，但也不能真的永远亮着（忘记关就耗电 + 扰民），
@@ -117,6 +120,8 @@ struct Runtime {
   uint32_t selfSentMs = 0;
   uint8_t selfData[8] = {};
   uint8_t selfDlc = 8;
+  bool selfPressSeen = false;
+  uint32_t selfPressMs = 0;
   // 诊断
   uint32_t txOk = 0;
   uint32_t txFail = 0;
@@ -294,10 +299,12 @@ static inline bool doorHazardHoldSatisfied(uint32_t now) {
 }
 
 // 发一帧 0x3C2 MUX0：press=true 置 bit3，press=false 清 bit3；bit2 一律清零。
-static bool doorHazardSendPulse(uint32_t now, bool press) {
+static bool doorHazardSendPulse(uint32_t now, bool press, bool *deferred = nullptr) {
   auto &rt = doorHzRt;
+  if (deferred) *deferred = false;
   if (!doorHazardBusOk() || !rt.tplValid || rt.tplDlc != 8u ||
       (uint32_t)(now - rt.tplMs) > doorhazard::WINDOW_MS) {
+    if (deferred) *deferred = true;
     rt.skips++;
     return false;
   }
@@ -311,6 +318,7 @@ static bool doorHazardSendPulse(uint32_t now, bool press) {
   else       out.data[0] &= (uint8_t)~doorhazard::D0_BIT_HAZARD;
 
   if(!bodySwitchAdmit(bodySwitchArbiter,canTxBarrierState.epoch,now,0u,press,out.data[0]&3u)){
+    if (deferred) *deferred = true;
     rt.skips++;return false;
   }
   const esp_err_t res = p4CanSendFrame(&out);
@@ -324,6 +332,7 @@ static bool doorHazardSendPulse(uint32_t now, bool press) {
   rt.selfSentMs = now ? now : 1u;
   rt.selfDlc = out.can_dlc;
   memcpy(rt.selfData, out.data, out.can_dlc);
+  if (press) { rt.selfPressSeen = true; rt.selfPressMs = now; }
   return true;
 }
 
@@ -403,8 +412,9 @@ static void doorHazardObserve(uint8_t bus, uint16_t id, const uint8_t *d, uint8_
     }
     // 车主自己在按双闪（bit3 为 1 且不是我们发的）→ 让位，别反抢开关。
     if ((d[0] & doorhazard::D0_BIT_HAZARD) != 0u) {
-      // A non-identical pressed frame can be a real manual action, even
-      // immediately after our own request. Never suppress it on a timer.
+      // Upstream treats a short post-press interval as our reflected state.
+      // This also masks a genuine manual press during the same interval.
+      if (rt.selfPressSeen && uint32_t(now - rt.selfPressMs) < doorhazard::SELF_PRESS_GUARD_MS) return;
       bodySwitchDoorCancel(bodySwitchArbiter);
       rt.tplValid = false;
       rt.userSuppressUntil = now + doorhazard::USER_SUPPRESS_MS;
@@ -620,7 +630,8 @@ static void doorHazardTick(uint32_t now) {
     doorHazardInvalidateLocked();
     return;
   }
-  if (doorHazardSendPulse(now, true)) {
+  bool deferred = false;
+  if (doorHazardSendPulse(now, true, &deferred)) {
     rt.pulsePressed = true;
     rt.waitingFeedback = true;
     rt.commandMs = now;
@@ -628,7 +639,7 @@ static void doorHazardTick(uint32_t now) {
     rt.tries++;
     // 冷却从释放算起（释放分支会重写 lastPulseMs），这里只防重复触发
     rt.lastPulseMs = now;
-  } else {
+  } else if (!deferred) {
     // A failed enqueue never becomes an unbounded retry request.
     doorHazardInvalidateLocked();
   }
