@@ -82,6 +82,9 @@ static String ffLightingConfigJson() {
   const bool diagEpoch=lightingAutomation.epoch==lightingState.epoch;
   const bool blindFresh=diagEpoch&&lightingBlindFreshPure(blindParty,ambNow);
   const auto ambConfig=lightingAmbientConfig;
+  const auto sunlight=lightingAmbientBlindSnapshot(ambNow);
+  const auto solar=lightingAutomation.solar;
+  const auto blindLevel=lightingAmbientBlindLevel(sunlight,ambConfig.blindDay,ambConfig.blindNight);
   const uint8_t blindWarningZones=lightingAmbientBlindZonesPure(blindFresh,blindParty.left,blindParty.right,ambConfig.blindScope);
   const uint8_t blindEnqueuedZones=lightingState.ambBlindAppliedZones;
   const uint8_t zoneReady=lightingZoneReadyMask(lightingState.ambZones,ambNow);
@@ -186,7 +189,10 @@ static String ffLightingConfigJson() {
   j += ",\"blindChassisRx\":"; j += String((unsigned long)blindChassis.frames);
   j += ",\"blindRejected\":"; j += String((unsigned long)blindParty.rejected);
   j += ",\"blindChecksumOk\":"; j += blindParty.checksumOk ? "true" : "false";
-  j += ",\"blindDayKnown\":false";
+  j += ",\"blindDayKnown\":"; j += sunlight.dayKnown ? "true" : "false";
+  j += ",\"blindDaytime\":"; j += sunlight.dayKnown ? (sunlight.daytime ? "true" : "false") : "null";
+  j += ",\"blindSolarRx\":"; j += String((unsigned long)solar.frames);
+  j += ",\"blindSelectedLevel\":"; j += String((unsigned)blindLevel);
   j += ",\"fogAutoSupported\":true";
   j += ",\"fogAutoOutputSupported\":"; j += lightingAutoFogOutputSupported() ? "true" : "false";
   j += ",\"fogAutoRunning\":"; j += autoFogRunning ? "true" : "false";

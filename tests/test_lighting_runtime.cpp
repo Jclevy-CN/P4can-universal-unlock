@@ -412,6 +412,45 @@ int main(){
    now+=295;blindFrame(left,right,k++&15);ambientScopedCar(zones,level,mode);
    now+=5;lightingService();
  };
+ // Solar position selects only the blind brightness, never the warning itself.
+ {
+   LightingSolarObservation sample;
+   uint8_t solar[8]={0,0,0,0xfb}; // bits 2:1 = 01; surrounding bits set
+   lightingSolarObservePure(sample,solar,8,0xfffffff0u);
+   assert(lightingSolarKnownPure(sample,0xfffffff0u+LIGHTING_SOLAR_MAX_AGE_MS));
+   assert(!lightingSolarKnownPure(sample,0xfffffff0u+LIGHTING_SOLAR_MAX_AGE_MS+1));
+   LightingConfig levels=integrated;levels.blindDay=30;levels.blindNight=90;
+   assert(lightingConfigSave(levels));
+   auto observeSun=[&](uint8_t bus,uint8_t value,uint8_t length=8){
+     solar[3]=value;lightingObserve(bus,0x2d3,length,solar,canTxBarrierState.epoch,now);
+   };
+   observeSun(P4_PARTY,0);observeSun(P4_BODY,0);
+   assert(!lightingAmbientBlindSnapshot(now).dayKnown&&!lightingAutomation.solar.frames);
+   observeSun(P4_CHASSIS,0xfb);
+   assert(lightingAmbientBlindSnapshot(now).daytime&&sent.empty());
+   scopedTick(1,0);scopedTick(1,0);scopedTick(1,0);
+   assert(!sent.empty()&&sent.back().data[4]==30);
+   observeSun(P4_CHASSIS,0xf9);
+   scopedTick(1,0);assert(sent.back().data[4]==90);
+   httpFfLightingStats();
+   assert(server.body.find("\"blindDayKnown\":true")!=std::string::npos&&
+          server.body.find("\"blindDaytime\":false")!=std::string::npos&&
+          server.body.find("\"blindSelectedLevel\":90")!=std::string::npos);
+   observeSun(P4_CHASSIS,4);
+   scopedTick(1,0);assert(!lightingAmbientBlindSnapshot(now).dayKnown&&sent.back().data[4]==30);
+   observeSun(P4_CHASSIS,6);assert(!lightingAmbientBlindSnapshot(now).dayKnown);
+   observeSun(P4_CHASSIS,0,7);assert(!lightingAmbientBlindSnapshot(now).dayKnown);
+   observeSun(P4_CHASSIS,2);
+   const uint32_t observed=now;
+   now+=100;assert(lightingConfigSave(levels));
+   assert(lightingAmbientBlindSnapshot(now).daytime&&lightingAutomation.solar.ms==observed);
+   now=observed+LIGHTING_SOLAR_MAX_AGE_MS+1;
+   lightingService();assert(!lightingAmbientBlindSnapshot(now).dayKnown);
+   httpFfLightingStats();assert(server.body.find("\"blindDaytime\":null")!=std::string::npos);
+   observeSun(P4_CHASSIS,2);assert(lightingAmbientBlindSnapshot(now).daytime);
+   ++canTxBarrierState.epoch;lightingService();assert(!lightingAmbientBlindSnapshot(now).dayKnown);
+   reset();assert(lightingConfigSave(integrated));k=0;
+ }
  auto scopedExpect=[&](uint8_t zones,bool restore,uint8_t owned){
    assert(!sent.empty()&&sent.back().can_id==0x679);
    auto &f=sent.back();

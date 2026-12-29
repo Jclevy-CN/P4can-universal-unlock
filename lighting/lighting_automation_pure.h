@@ -3,6 +3,23 @@
 #include "../tesla_can_fields_pure.h"
 #include "../runtime_gate_pure.h"
 
+// joshwardell/model3dbc Model3CAN.dbc: ChassisBus UI_solarData,
+// UI_isSunUp = 25|2@1+. This is solar position, not ambient illuminance.
+static constexpr uint32_t LIGHTING_SOLAR_MAX_AGE_MS = 30000u;
+struct LightingSolarObservation {
+  uint32_t frames=0, ms=0;
+  uint8_t state=3;
+};
+static inline void lightingSolarObservePure(LightingSolarObservation &s,
+    const uint8_t *data,uint8_t dlc,uint32_t now){
+  if(s.frames!=UINT32_MAX)++s.frames;
+  s.ms=now;
+  s.state=data&&dlc==8u?uint8_t((data[3]>>1)&3u):3u;
+}
+static inline bool lightingSolarKnownPure(const LightingSolarObservation &s,uint32_t now){
+  return s.frames&&s.state<=1u&&uint32_t(now-s.ms)<=LIGHTING_SOLAR_MAX_AGE_MS;
+}
+
 // Source-specific read-only observation. DBC: opendbc/tesla_model3_party.dbc
 // DAS_status (923), 8 bytes, little-endian, counter bits 52..55.
 // The checksum candidate is the project's existing additive DAS convention.

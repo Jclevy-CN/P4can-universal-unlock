@@ -169,7 +169,7 @@ static inline LightingAmbientOwner lightingAmbientChoose(bool blocked,
 }
 
 // The adapter must supply a verified, current warning (not a configuration
-// bit or turn signal). Unknown day/night always uses the lower night level.
+// bit or turn signal). Unknown day/night always uses the lower configured level.
 struct LightingAmbientBlindSample {
   bool valid=false, warning=false, dayKnown=false, daytime=false;
   uint32_t observedMs=0;
@@ -180,7 +180,8 @@ static inline bool lightingAmbientBlindActive(const LightingAmbientBlindSample &
 }
 static inline uint8_t lightingAmbientBlindLevel(const LightingAmbientBlindSample &s,
     uint8_t day, uint8_t night){
-  return (s.dayKnown&&s.daytime)?day:(night<day?night:day);
+  if(!s.dayKnown)return night<day?night:day;
+  return s.daytime?day:night;
 }
 
 

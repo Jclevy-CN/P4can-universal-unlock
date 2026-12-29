@@ -47,3 +47,8 @@ render({...base,blindAmbientSupported:true,blindSignalFresh:true,blindWarning:tr
   blindWarningZones:17,blindEnqueuedZones:16,blindScopedTemplate:false},false);
 assert(el('lightingBlindStatus').textContent.includes('部分区域'));
 assert(el('lightingBlindScope').disabled);
+for(const [known,day,label,level] of [[true,true,'白天',30],[true,false,'夜间',90],[false,null,'昼夜未知',30]]){
+  render({...base,blindDayKnown:known,blindDaytime:day,blindSolarRx:7,blindSelectedLevel:level},false);
+  const text=el('lightingBlindDiagnostic').textContent;
+  assert(text.includes('0x2D3 接收 7 帧')&&text.includes(label)&&text.includes('选用亮度 '+level+'%'));
+}

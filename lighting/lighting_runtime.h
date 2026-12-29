@@ -109,12 +109,15 @@ static bool lightingAutoFogOutputSupported(){
 struct LightingAutomationDiagnostics {
   uint32_t epoch=0;
   LightingBlindObservation blind[3]={};
+  LightingSolarObservation solar={};
   LightingDecelState decel={};
 };
 static LightingAutomationDiagnostics lightingAutomation;
 static inline LightingAmbientBlindSample lightingAmbientBlindSnapshot(uint32_t now){
   const auto &s=lightingAutomation.blind[P4_PARTY];
-  return {lightingBlindFreshPure(s,now),lightingBlindWarningPure(s,now),false,false,s.ms};
+  const auto &sun=lightingAutomation.solar;
+  const bool known=lightingAutomation.epoch==lightingState.epoch&&lightingSolarKnownPure(sun,now);
+  return {lightingBlindFreshPure(s,now),lightingBlindWarningPure(s,now),known,known&&sun.state==1u,s.ms};
 }
 // Canonical byte-only schema; older individual keys are read-only migration inputs.
 // Persist speed in km/h, deceleration in tenths of m/s² and window in 100 ms ticks.
@@ -232,8 +235,16 @@ static bool lightingConfigSave(const LightingConfig &candidate){
   const bool ok=configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&candidate),sizeof(candidate));
   portENTER_CRITICAL(&lightingSettingsMux);
   const auto prior=lightingState;
+  const auto solarBeforeSave=lightingAutomation.solar;
+  const bool keepSolar=ok&&prior.epoch==canTxBarrierState.epoch&&
+    lightingAutomation.epoch==prior.epoch&&lightingSolarKnownPure(solarBeforeSave,millis());
   lightingConfigOk=ok;
   lightingConfigApplyLocked(ok?candidate:LightingConfig{});
+  // Changing brightness does not change solar position or renew its timestamp.
+  if(keepSolar){
+    lightingState.epoch=lightingAutomation.epoch=prior.epoch;
+    lightingAutomation.solar=solarBeforeSave;
+  }
   // Saving clears the hold and pedal samples. Keep only what is needed
   // to return an outstanding dynamic request to the current OEM template.
   if(ok&&prior.dynSent&&prior.body.valid&&prior.epoch==canTxBarrierState.epoch&&
@@ -335,6 +346,7 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
     }
   }
   if(lightingAutomation.epoch==epoch){
+    if(id==0x2d3u&&bus==P4_CHASSIS)lightingSolarObservePure(lightingAutomation.solar,data,dlc,ms);
     if(id==0x39bu&&bus<3u)lightingBlindObservePure(lightingAutomation.blind[bus],data,dlc,ms);
     if(id==0x257u&&bus==P4_PARTY){
       const auto &c=lightingAmbientConfig;
@@ -584,6 +596,10 @@ static void lightingService(){
   auto &s=lightingState;
   if(s.epoch!=epoch){s=LightingRuntime{};s.epoch=epoch;s.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);}
   const bool diagnosticEpoch=lightingAutomation.epoch==epoch;
+  // Retire expired values so a full millis() wrap cannot revive a stopped stream.
+  auto &solar=lightingAutomation.solar;
+  const uint32_t solarNow=millis();
+  if(solar.state<=1u&&uint32_t(solarNow-solar.ms)>LIGHTING_SOLAR_MAX_AGE_MS)solar.state=3u;
   const bool decelEvent=diagnosticEpoch&&lightingDecelConsume(lightingAutomation.decel,now);
   if(!transport){s=LightingRuntime{};s.epoch=epoch;s.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);}
   else if(!lightingConfigOk){
@@ -719,6 +735,11 @@ static void lightingService(){
         const uint8_t allowed=s.ambZonePlan.owner==LightingAmbientOwner::Blind?latest:
           lightingScopedTurnZones(s,checkNow,latest);
         safe=safe&&(s.ambZonePlan.zones&allowed)==s.ambZonePlan.zones;
+        if(s.ambZonePlan.owner==LightingAmbientOwner::Blind){
+          const auto &cfg=lightingAmbientConfig;
+          const auto level=lightingAmbientBlindLevel(lightingAmbientBlindSnapshot(checkNow),cfg.blindDay,cfg.blindNight);
+          safe=safe&&(s.ambZonePlan.frame[4]&0x7fu)==level;
+        }
       }
       if(!safe){ambSend=false;s.ambPreparedValid=false;s.ambScopedPrepared=false;}
     }

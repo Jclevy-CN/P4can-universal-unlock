@@ -1268,7 +1268,10 @@ function renderAmbientSettings(s,busy){
     bd.textContent=!s?'PARTY 左 / 右：—':
       'PARTY 左 '+side(s.blindLeft)+' / 右 '+side(s.blindRight)+' · '+(s.blindSignalFresh?'有效':'未确认')+
       ' · RX '+String(s.blindPartyRx??0)+' / 拒绝 '+String(s.blindRejected??0)+
-      ' · BODY '+String(s.blindBodyRx??0)+' / CHASSIS '+String(s.blindChassisRx??0)+' · 昼夜未知，采用较低亮度';
+      ' · BODY '+String(s.blindBodyRx??0)+' / CHASSIS '+String(s.blindChassisRx??0)+
+      ' · 0x2D3 接收 '+String(s.blindSolarRx??0)+' 帧 · '+
+      (s.blindDayKnown===true?(s.blindDaytime?'白天':'夜间'):'昼夜未知，采用较低亮度')+
+      (Number.isFinite(s.blindSelectedLevel)?' · 选用亮度 '+s.blindSelectedLevel+'%':'');
   }
   const fog=$('lightingFogAutoStatus');if(fog){
     if(!ready)fog.textContent='控制器不可用';

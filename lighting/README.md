@@ -98,7 +98,12 @@ OEM frame; if OEM refreshes all regions each time, the highest-priority
 warning may delay lower effects. Equal-priority incompatible groups rotate
 fairly. Never free-run the scoped engine or replay expired events. DBC
 brightness is an absolute 0..100 percentage for scoped output; unknown
-day/night uses the lower configured value. Normal firmware retains legacy turn output semantics while no scoped
+day/night uses the lower configured value. The only source is CHASSIS
+0x2D3 (UI_solarData, DLC 8), UI_isSunUp at bit 25, length 2 Intel.
+0 selects night, 1 selects day. Reserved/SNA, missing or expired samples
+select the fallback. The 30 s timeout is provisional pending vehicle captures.
+This follows sunrise/sunset and cannot detect tunnels or garages.
+Normal firmware retains legacy turn output semantics while no scoped
 warning or release is active. During a warning, only the opposite side can show an enabled
 turn effect (BODY 0x3E2 left, 0x3E3 right). The warning takes priority even
 if a baseline is missing. Release uses per-zone OEM values before legacy
