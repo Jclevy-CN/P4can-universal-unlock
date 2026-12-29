@@ -94,8 +94,7 @@ static String ffLightingConfigJson() {
   const uint8_t turnEnqueued=lightingZoneOwnerMask(lightingState.ambZones,LightingAmbientOwner::Turn);
   const bool scopedEngine=lightingState.ambScopedActive;
   const uint32_t zoneRelinquished=lightingState.ambZones.relinquished,zoneExpired=lightingState.ambZones.expired;
-  const bool decelFresh=diagEpoch&&lightingDecelFresh(lightingAutomation.decel,ambNow);
-  const bool decelRateValid=decelFresh&&lightingAutomation.decel.hasRate;
+  const bool decelRateValid=diagEpoch&&lightingDecelFresh(lightingAutomation.decel,ambNow);
   const int32_t decelRate=lightingAutomation.decel.decelX10;
   const uint32_t decelEvents=lightingAutomation.decel.events;
   const uint32_t decelRejected=lightingAutomation.decel.rejected;

@@ -113,10 +113,16 @@ or timing has been performed. The v7 configuration introduces explicit normal-ou
 Diagnostics distinguish warning zones, compatible baseline zones, enqueued
 ownership by effect, relinquished and expired regions (not lamp feedback).
 
-Rapid-deceleration diagnostics use the candidate PARTY speed signal (0x257)
-and consecutive, time-bounded samples, with plausibility checks, cooldown
-and rearm. The speed frame is checked using openDBC Tesla DI_speed additive checksum (byte 0). The Model Y hardware mapping and physical lamp behavior remain unvalidated. The design
-includes brake and regenerative deceleration without requiring pedal input.
+Rapid-deceleration detection uses the existing CHASSIS 0x118 acceleration mapping
+(signed 12-bit at bit 52, 0.01 m/s²) in D. Only consecutive valid frames
+at or beyond the negative threshold for the full confirmation period qualify.
+Counter discontinuities or gaps over 50 ms restart confirmation. PARTY 0x257
+only qualifies starting speed and must stay fresh (200 ms). Both frames
+require an additive checksum. Pedal input is optional. The bit mapping follows this project's brake
+decoder and ESP32-P4-3Can core/vehicle_state.h. The reviewed openDBC
+tesla_model3_party.dbc and model3dbc Model3CAN.dbc omit this field.
+Verify sign, scale and routing on recorded vehicle data before enabling.
+Physical lamp behavior remains unvalidated.
 
 Both diagnostics are available in normal firmware. Blind ambient output may be
 explicitly enabled on a valid configured profile with supported standard BODY
@@ -127,7 +133,7 @@ scoped turn effects require P4_LIGHTING_ISOLATED_BENCH. The flag does
 not verify physical isolation. Candidate blind routing remains supplemental and
 unvalidated on hardware.
 Manual/OEM lighting takes precedence over the simulated automatic fog request.
-Manual rear fog retains the original 2–15 second setting, gesture and time backstop. Automatic fog alone uses per-event 1–30 complete cycles (default 5), with a minimum starting speed selectable from 10 to 120 km/h (default 10). The threshold ranges from 2.0 to 8.0 m/s² (default 2.0), and the observation window from 100 to 800 ms (default 200 ms). Valid saved values survive upgrades. The remaining automatic queue saturates at 30 cycles while retaining phase. Distinct deceleration episodes may append at the configured 1–60 s cooldown (default 10 s); an ongoing episode cannot repeatedly append. Automatic has no fixed total duration; a no-progress watchdog and bounded OFF attempt remain. Enqueued edges are not physical lamp feedback.
+Manual rear fog retains the original 2–15 second setting, gesture and time backstop. Automatic fog alone uses per-event 1–30 complete cycles (default 5), with a minimum starting speed selectable from 10 to 120 km/h (default 10). The threshold ranges from 2.0 to 8.0 m/s² (default 2.0), and the continuous confirmation period from 100 to 800 ms (default 200 ms). Valid saved values survive upgrades. The remaining automatic queue saturates at 30 cycles while retaining phase. Distinct deceleration episodes may append at the configured 1–60 s cooldown (default 10 s); an ongoing episode cannot repeatedly append. Automatic has no fixed total duration; a no-progress watchdog and bounded OFF attempt remain. Enqueued edges are not physical lamp feedback.
 No road-use compliance or physical lamp acceptance is established.
 
 The atomically committed lighting record grows from 18-byte v1 and 30-byte v2

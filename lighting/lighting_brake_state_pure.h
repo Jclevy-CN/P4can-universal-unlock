@@ -48,16 +48,22 @@ struct LightingBrakeContext {
   uint8_t accelCounter=0;
   bool accelValid=false, lampOn[2]={}, holding=false;
 };
-static inline void lightingObserveAcceleration(LightingBrakeContext &c,
-    const uint8_t *d,uint8_t n,uint32_t now){
-  if(!d||n!=8){c.accelValid=false;return;}
+static inline bool lightingDecodeDriveAccelPure(const uint8_t *d,uint8_t n,int16_t &value){
+  if(!d||n!=8)return false;
   unsigned sum=0x19u;
   for(unsigned i=1;i<8;i++)sum+=d[i];
-  if(uint8_t(sum)!=d[0]||((d[2]>>5)&7u)!=4u){c.accelValid=false;return;}
-  const uint8_t counter=d[1]&15u;
+  if(uint8_t(sum)!=d[0]||((d[2]>>5)&7u)!=4u)return false;
   // DI_systemStatus signed 12-bit longitudinal acceleration, 0.01 m/s².
+  // Preserve the unavailable code (-2048) for caller-specific counter handling.
   const int raw=(int(d[7])<<4)|(d[6]>>4);
-  const int value=raw>=2048?raw-4096:raw;
+  value=int16_t(raw>=2048?raw-4096:raw);
+  return true;
+}
+static inline void lightingObserveAcceleration(LightingBrakeContext &c,
+    const uint8_t *d,uint8_t n,uint32_t now){
+  int16_t value=0;
+  if(!lightingDecodeDriveAccelPure(d,n,value)){c.accelValid=false;return;}
+  const uint8_t counter=d[1]&15u;
   if(c.accelMs&&counter==c.accelCounter&&uint32_t(now-c.accelMs)<=300u){
     if(value!=c.accelX100)c.accelValid=false;
     return;

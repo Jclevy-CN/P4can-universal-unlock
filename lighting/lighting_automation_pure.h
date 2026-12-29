@@ -1,5 +1,6 @@
 #pragma once
 #include <stdint.h>
+#include "lighting_brake_state_pure.h"
 #include "../tesla_can_fields_pure.h"
 #include "../runtime_gate_pure.h"
 
@@ -51,27 +52,32 @@ static inline bool lightingBlindWarningPure(const LightingBlindObservation &s,ui
   return lightingBlindFreshPure(s,now)&&(s.left==1u||s.left==2u||s.right==1u||s.right==2u);
 }
 
-// Fixed-point, bounded window. Input speed is centi-km/h; acceleration is
-// tenths of m/s^2. Separate raw counter continuity from downsampling; a repeated
-// sample never advances timing or makes an event. No extrapolation.
-struct LightingDecelPoint {uint32_t ms=0;int32_t speed=0;};
+// PARTY speed qualifies the start of an episode. Only CHASSIS DI_systemStatus
+// advances confirmation and rearm. Neither stream can refresh the other.
+static constexpr uint32_t LIGHTING_ACCEL_MAX_AGE_MS=50u;
 struct LightingDecelState {
-  LightingDecelPoint points[64]={};
-  uint8_t count=0,next=0,counter=0;
+  uint8_t counter=0,accelCounter=0;
   bool hasRaw=false,hasRate=false,latched=false,triggered=false,pending=false;
-  bool quiet=false;
+  bool quiet=false,confirming=false;
   bool gapInWindow=false,coalesced=false;
-  uint32_t gapMs=0;
+  uint32_t gapMs=0,accelMs=0,startMs=0;
   int32_t coalescedSpeed=0;
-  uint32_t rawMs=0,lastPointMs=0,triggerMs=0,quietMs=0,events=0,rejected=0;
+  uint32_t rawMs=0,triggerMs=0,quietMs=0,events=0,rejected=0;
   int32_t rawSpeed=0,decelX10=0;
+  int16_t accelX100=0;
 };
+static inline void lightingDecelBreakConfirmation(LightingDecelState &s){
+  s.confirming=false;s.pending=false;s.quiet=false;
+}
 static inline void lightingDecelClearSamples(LightingDecelState &s){
-  s.gapInWindow=false;s.coalesced=false;
-  s.count=0;s.next=0;s.hasRaw=false;s.hasRate=false;s.pending=false;s.quiet=false;s.decelX10=0;
+  s.gapInWindow=false;s.coalesced=false;s.hasRaw=false;
+  lightingDecelBreakConfirmation(s);
+}
+static inline bool lightingDecelSpeedFresh(const LightingDecelState &s,uint32_t now){
+  return s.hasRaw&&uint32_t(now-s.rawMs)<=200u;
 }
 static inline bool lightingDecelFresh(const LightingDecelState &s,uint32_t now){
-  return s.hasRaw&&uint32_t(now-s.rawMs)<=200u;
+  return lightingDecelSpeedFresh(s,now)&&s.hasRate&&uint32_t(now-s.accelMs)<=LIGHTING_ACCEL_MAX_AGE_MS;
 }
 // openDBC Tesla DI_speed checksum is byte 0, additive CAN ID and
 // payload excluding that byte. Physical Model Y variant acceptance is pending.
@@ -80,9 +86,8 @@ static inline uint8_t lightingSpeedChecksumPure(const uint8_t *data){
   for(uint8_t i=1;i<8;++i)sum+=data[i];
   return uint8_t(sum);
 }
-static inline void lightingDecelObservePure(LightingDecelState &s,
-    const uint8_t *data,uint8_t dlc,uint32_t now,bool enabled,
-    uint8_t minKph,uint8_t thresholdX10,uint8_t window100ms,uint8_t cooldownSec){
+static inline void lightingDecelSpeedPure(LightingDecelState &s,
+    const uint8_t *data,uint8_t dlc,uint32_t now,uint8_t window100ms){
   uint16_t raw=0;
   if(!data||dlc!=8u||!nagDecodePartySpeedRawPure(data,dlc,raw)||data[0]!=lightingSpeedChecksumPure(data)){
     ++s.rejected;lightingDecelClearSamples(s);return;
@@ -97,7 +102,7 @@ static inline void lightingDecelObservePure(LightingDecelState &s,
     if(!step&&speed==(s.coalesced?s.coalescedSpeed:s.rawSpeed)&&dt<=200u)return;
     // A queue drain can timestamp two frames in one millisecond. Track only
     // the second counter for continuity. Never invent elapsed time, refresh
-    // freshness, or use its speed as a derivative endpoint.
+    // freshness, or replace the starting speed.
     if(!dt&&step==1u&&!s.coalesced){
       s.counter=counter;s.coalesced=true;s.coalescedSpeed=speed;return;
     }
@@ -117,26 +122,41 @@ static inline void lightingDecelObservePure(LightingDecelState &s,
   }
   s.coalesced=false;
   s.hasRaw=true;s.counter=counter;s.rawMs=now;s.rawSpeed=speed;
-  if(s.count&&uint32_t(now-s.lastPointMs)<20u)return;
-  s.points[s.next]={now,speed};s.next=(s.next+1u)%64u;
-  if(s.count<64u)++s.count;
-  s.lastPointMs=now;s.hasRate=false;
-  LightingDecelPoint older={};bool found=false;
-  // At least three intervening samples, with an actual elapsed window.
-  for(uint8_t i=3;i<s.count;++i){
-    const auto &p=s.points[(s.next+64u-1u-i)%64u];
-    const uint32_t age=now-p.ms;
-    if(age>=window){if(age<=window+200u){older=p;found=true;}break;}
+}
+static inline void lightingDecelAccelPure(LightingDecelState &s,
+    const uint8_t *data,uint8_t dlc,uint32_t now,bool enabled,
+    uint8_t minKph,uint8_t thresholdX10,uint8_t window100ms,uint8_t cooldownSec){
+  int16_t accel=0;
+  if(!lightingDecodeDriveAccelPure(data,dlc,accel)||accel==-2048){
+    if(!data||dlc!=8u||((data[2]>>5)&7u)==4u)++s.rejected;
+    s.hasRate=false;lightingDecelBreakConfirmation(s);return;
   }
-  if(!found)return;
-  s.decelX10=int32_t((int64_t(older.speed-speed)*10000)/(360*int64_t(now-older.ms)));
-  s.hasRate=true;
-  if(s.decelX10<thresholdX10/2){
+  const uint8_t counter=data[1]&15u;
+  if(s.hasRate){
+    const uint32_t dt=now-s.accelMs;
+    const uint8_t step=uint8_t((counter+16u-s.accelCounter)&15u);
+    if(!step&&accel==s.accelX100&&dt<=LIGHTING_ACCEL_MAX_AGE_MS)return;
+    if(step!=1u||dt>LIGHTING_ACCEL_MAX_AGE_MS){
+      ++s.rejected;lightingDecelBreakConfirmation(s);
+      if(!step){s.hasRate=false;return;}
+    }
+  }
+  s.hasRate=true;s.accelMs=now;s.accelCounter=counter;s.accelX100=accel;
+  const int32_t decel=-int32_t(accel);
+  s.decelX10=decel/10;
+  if(!enabled||!lightingDecelSpeedFresh(s,now)){lightingDecelBreakConfirmation(s);return;}
+  const uint32_t window=uint32_t(window100ms)*100u;
+  if(decel<int32_t(thresholdX10)*5){
     if(!s.quiet){s.quiet=true;s.quietMs=now;}
     if(uint32_t(now-s.quietMs)>=window)s.latched=false;
   }else s.quiet=false;
-  if(!enabled){s.pending=false;return;}
-  if(s.decelX10<thresholdX10||older.speed<int32_t(minKph)*100||s.latched)return;
+  if(decel<int32_t(thresholdX10)*10||s.latched){s.confirming=false;return;}
+  if(!s.confirming){
+    if(s.rawSpeed<int32_t(minKph)*100)return;
+    s.confirming=true;s.startMs=now;
+  }
+  if(uint32_t(now-s.startMs)<window)return;
+  s.confirming=false;
   // Consume the entire episode even during cooldown. Never issue a delayed
   // event merely because the cooldown expired during an ongoing deceleration.
   s.latched=true;

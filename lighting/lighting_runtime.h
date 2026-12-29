@@ -350,7 +350,10 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
     if(id==0x39bu&&bus<3u)lightingBlindObservePure(lightingAutomation.blind[bus],data,dlc,ms);
     if(id==0x257u&&bus==P4_PARTY){
       const auto &c=lightingAmbientConfig;
-      lightingDecelObservePure(lightingAutomation.decel,data,dlc,ms,lightingConfigOk&&c.fogAuto,
+      lightingDecelSpeedPure(lightingAutomation.decel,data,dlc,ms,c.fogWindow);
+    }else if(id==0x118u&&bus==P4_CHASSIS){
+      const auto &c=lightingAmbientConfig;
+      lightingDecelAccelPure(lightingAutomation.decel,data,dlc,ms,lightingConfigOk&&c.fogAuto,
           c.fogMinKph,c.fogDecelX10,c.fogWindow,c.fogCooldown);
     }
   }
