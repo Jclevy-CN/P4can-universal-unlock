@@ -629,7 +629,7 @@ static void doorHazardTick(uint32_t now) {
   const uint32_t autoMax = doorHazardForever()
       ? doorhazard::FOREVER_MAX_MS
       : doorhazard::AUTO_ON_MAX_MS;
-  if (rt.autoOwned &&
+  if ((doorHzCfg.holdSec == 0u || doorHazardForever()) && rt.autoOwned &&
       (uint32_t)(now - rt.autoOnMs) >= autoMax && !rt.closeLatch) {
     rt.closeLatch = true;
     rt.closeLatchMs = now;

@@ -143,6 +143,15 @@ int main(){
    locked=false;doorHazardTick(clk);
    assert(sends==before+1&&doorHzRt.waitingFeedback&&doorHzRt.autoOwned);
  }
+ for(unsigned sec:{301u,600u}){
+   doorHzCfg.holdSec=sec;
+   for(unsigned age:{300000u,sec*1000u-1,sec*1000u}){
+     owned(10000);doorHzRt.autoOnMs=clk-age;
+     observe(doorhazard::ID_DOOR_L,0x21);doorHzRt.prevAnyOpen=true;
+     doorHazardTick(clk);assert(doorHzRt.closeLatch==(age==sec*1000u));
+   }
+ }
+ doorHzCfg.holdSec=0;
  owned(20000);before=sends;locked=true;
  observe(doorhazard::ID_SWITCH_L,8);observe(doorhazard::ID_SWITCH_L,0);
  locked=false;doorHazardTick(clk);assert(!doorHzRt.autoOwned&&doorHzRt.userBlocks==1&&sends==before);

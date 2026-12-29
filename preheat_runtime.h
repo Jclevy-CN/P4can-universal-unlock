@@ -30,7 +30,7 @@ static portMUX_TYPE preheatMux = portMUX_INITIALIZER_UNLOCKED;
 // Hiding the tab must never silence a preheat that is already running, so the
 // engine reads preheatEnabled alone (preheatRuntimeTick). The engine stops only
 // through its own toggle or the auto-off target, and its flag is persisted
-// under PREHEAT_NVS_ENABLED_KEY independently of the menu flag.
+// with its target independently of the menu flag.
 static volatile bool preheatMenuEnabled = false;
 static volatile bool preheatEnabled = false;
 
@@ -229,6 +229,7 @@ static volatile uint32_t preheatLastEvalMs = 0;
 // dependency on the writer, matching the other feature runtimes.
 // ---------------------------------------------------------------------------
 struct PreheatRuntimeSnapshot {
+  bool offPersistPending;
   bool supported;
   bool enabled;
   int16_t targetCx10;
@@ -421,6 +422,20 @@ static bool preheatNvsWrite(const char *key, bool value) {
   return ok;
 }
 
+// One NVS scalar per transaction: format tag, target in tenths, enabled bit.
+// The legacy pair is read only when the new record does not exist.
+static constexpr const char *PREHEAT_STATE_KEY="stateV2";
+static constexpr int32_t PREHEAT_STATE_TAG=0x50480000;
+static bool preheatStoreState(bool enabled,int16_t target){
+  const int32_t packed=PREHEAT_STATE_TAG|(int32_t(target)<<1)|(enabled?1:0);
+  Preferences p;
+  if(!p.begin(PREHEAT_NVS_NAMESPACE,false))return false;
+  const bool ok=P4_CAN_DIAG_NVS_WRITE(3,p.putInt(PREHEAT_STATE_KEY,packed))==sizeof(packed)&&
+                p.getInt(PREHEAT_STATE_KEY,-1)==packed;
+  p.end();
+  return ok;
+}
+
 static void preheatMenuLoad() {
   // Startup owns creation, before the web/mapper/CAN task owners start.
   if (!preheatSettingsMutex) preheatSettingsMutex = xSemaphoreCreateMutex();
@@ -434,11 +449,17 @@ static void preheatMenuLoad() {
   int16_t target = PREHEAT_TARGET_DEFAULT_CX10;
   if (prefs.begin(PREHEAT_NVS_NAMESPACE, false)) {
     menu = prefs.getBool(PREHEAT_NVS_MENU_KEY, false);
-    enabled = prefs.getBool(PREHEAT_NVS_ENABLED_KEY, false);
-    // A value written by an older or newer build is clamped rather than
-    // trusted, so a bad blob can never arm an auto-shutoff that fires at once.
-    target = preheatClampTargetCx10(
-        prefs.getInt(PREHEAT_NVS_TARGET_KEY, PREHEAT_TARGET_DEFAULT_CX10));
+    if(prefs.isKey(PREHEAT_STATE_KEY)){
+      const int32_t packed=prefs.getInt(PREHEAT_STATE_KEY,-1);
+      const int32_t temp=(packed&0xffff)>>1;
+      if((packed&0xffff0000u)==PREHEAT_STATE_TAG&&temp==preheatClampTargetCx10(temp)){
+        target=int16_t(temp);
+        enabled=(packed&1)!=0;
+      }
+    }else{
+      enabled=prefs.getBool(PREHEAT_NVS_ENABLED_KEY,false);
+      target=preheatClampTargetCx10(prefs.getInt(PREHEAT_NVS_TARGET_KEY,PREHEAT_TARGET_DEFAULT_CX10));
+    }
     prefs.end();
   }
   // The two switches are read independently. `menu` only decides whether the
@@ -486,21 +507,32 @@ static inline void preheatSessionRestart() {
   portEXIT_CRITICAL(&preheatMux);
 }
 
-// Tab toggle: starts or stops the injection engine.
-// Caller owns preheatSettingsMutex across durable write, readback and RAM
-// publication. CAN auto-off cannot interleave between these three operations.
-static bool preheatSetEnabledLocked(bool enabled) {
-  if (canMaintenanceActive()) return false;
-  if (!preheatNvsWrite(PREHEAT_NVS_ENABLED_KEY, enabled)) return false;
-  preheatEnabled = enabled;
-  preheatAutoOffPersistPending = false;
-  preheatPersistAttempted = false;
-  if (!enabled) {
+// Caller holds preheatSettingsMutex. OFF cancels queued work before flash I/O.
+// If a combined OFF fails, retry OFF with the previously committed target.
+static bool preheatUpdateLocked(bool setEnabled,bool enabled,int16_t target) {
+  if(canMaintenanceActive())return false;
+  const bool stop=setEnabled&&!enabled;
+  if(stop){
+    preheatEnabled=false;
     canTxCancellationGenerationAdvance(&preheatTxGeneration);
     preheatRuntimeResetUnderTxBarrier();
+    preheatAutoOffPersistPending=true;
+    preheatPersistAttempted=false;
   }
-  if (enabled) preheatSessionRestart();
+  if(!preheatStoreState(enabled,target))return false;
+  preheatTargetCx10=target;
+  preheatEnabled=enabled;
+  preheatAutoOffPersistPending=false;
+  preheatPersistAttempted=false;
+  if(setEnabled&&enabled)preheatSessionRestart();
   return true;
+}
+static bool preheatSetEnabledLocked(bool enabled){
+  return preheatUpdateLocked(true,enabled,preheatTargetCx10);
+}
+static bool preheatSetBoth(bool enabled,int32_t target){
+  PreheatSettingsLock settings(portMAX_DELAY);
+  return settings.held&&preheatUpdateLocked(true,enabled,preheatClampTargetCx10(target));
 }
 
 static bool preheatSetEnabled(bool enabled) {
@@ -519,7 +551,7 @@ static void preheatSettingsService() {
       (uint32_t)(now - preheatPersistLastAttemptMs) < PREHEAT_PERSIST_RETRY_MS) return;
   preheatPersistAttempted = true;
   preheatPersistLastAttemptMs = now;
-  if (preheatNvsWrite(PREHEAT_NVS_ENABLED_KEY, false)) {
+  if (preheatStoreState(false,preheatTargetCx10)) {
     preheatAutoOffPersistPending = false;
     preheatPersistAttempted = false;
   }
@@ -537,7 +569,7 @@ static bool preheatSettingsQuiesceForMaintenance() {
   // A plain reboot/OTA preserves settings, so flush an auto-off that has not
   // reached the web owner yet. Reset callers may erase the namespace afterwards.
   if (preheatAutoOffPersistPending &&
-      !preheatNvsWrite(PREHEAT_NVS_ENABLED_KEY, false)) return false;
+      !preheatStoreState(false,preheatTargetCx10)) return false;
   preheatEnabled = false;
   preheatAutoOffPersistPending = false;
   preheatPersistAttempted = false;
@@ -570,16 +602,7 @@ static void togglePreheatEnabledFromButton() {
 // validates the range and answers 400 before this is reached.
 static bool preheatSetTargetCx10(int32_t value) {
   PreheatSettingsLock settings(portMAX_DELAY);
-  if (!settings.held || canMaintenanceActive()) return false;
-  const int16_t target = preheatClampTargetCx10(value);
-  Preferences prefs;
-  if (!prefs.begin(PREHEAT_NVS_NAMESPACE, false)) return false;
-  const bool ok =
-      P4_CAN_DIAG_NVS_WRITE(3, prefs.putInt(PREHEAT_NVS_TARGET_KEY, (int32_t)target)) == sizeof(int32_t) &&
-      prefs.getInt(PREHEAT_NVS_TARGET_KEY, -1) == (int32_t)target;
-  prefs.end();
-  if (ok) preheatTargetCx10 = target;
-  return ok;
+  return settings.held&&preheatUpdateLocked(false,preheatEnabled,preheatClampTargetCx10(value));
 }
 
 static inline uint32_t preheatAgeMs(uint32_t now, uint32_t stamp) {
@@ -593,6 +616,7 @@ static inline void preheatRuntimeSnapshot(uint32_t now,
                                           PreheatRuntimeSnapshot &out) {
   out = {};
   portENTER_CRITICAL(&preheatMux);
+  out.offPersistPending = preheatAutoOffPersistPending;
   out.enabled = preheatEnabled;
   out.targetCx10 = preheatTargetCx10;
   out.autoOffCount = preheatAutoOffCount;

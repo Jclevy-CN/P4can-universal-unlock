@@ -24,6 +24,12 @@ const dom = new JSDOM(read('zh-CN/dashboard_source.zh-CN.html'), {
       matchMedia: () => ({ matches: false, addEventListener() {} }),
       fetch: async url => {
         updates.push(String(url));
+        if(w.failSave&&String(url).startsWith(w.failSave))
+          return Response.json({error:'busy'},{status:503});
+        if(String(url)==='/api/smartshift/stats'){
+          requests.add(String(url));
+          return Response.json({ok:true,profileSupported:true,speedBusSupported:true,protocolSupported:true,configWriteOk:!w.shiftWriteFailed,config:{maxSpeedKph:4}});
+        }
         if(w.failLighting&&String(url).startsWith('/api/lighting/update?'))
           return Response.json({error:'save-failed-or-busy'},{status:503});
         if(w.failLightingRead&&String(url)==='/api/lighting/stats')
@@ -141,6 +147,41 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   w.releaseStats();await oldRead;
   assert.equal(sel.value,'sport');
   assert(!sel.disabled);
+  const field=id=>w.document.getElementById(id);
+  const speed=field('autoShift_maxKph');
+  const inputSpeed=async value=>{
+    speed.value=value;
+    speed.dispatchEvent(new w.Event('input'));
+    await w.updateSmartShift('maxKph');
+  };
+  await w.fetchSmartShift();
+  for(const bad of ['9','', '-1','2.5']){
+    const count=updates.length;
+    await inputSpeed(bad);
+    assert.equal(updates.length,count);
+    await w.fetchSmartShift();
+    assert.equal(speed.value,'4');
+    assert(!field('shiftSaveError').hidden);
+  }
+  w.failSave='/api/smartshift/update';w.shiftWriteFailed=true;
+  await inputSpeed('3');await w.fetchSmartShift();
+  assert.equal(speed.value,'4');
+  assert(field('shiftSaveError').textContent.includes('保存失败'));
+  assert(field('autoShiftHint').textContent.includes('暂停'));
+  w.failSave=null;w.shiftWriteFailed=false;
+  await inputSpeed('4');assert(field('shiftSaveError').hidden);
+  w.failSave='/api/door-hazard/update';
+  await w.setDoorHazard('hold=5');await w.fetchDoorHazard();
+  assert(field('doorSaveError').textContent.includes('保存失败'));
+  w.failSave=null;await w.setDoorHazard('hold=5');
+  assert(field('doorSaveError').hidden);
+  w.renderDoorHazard({ok:true,supported:true,holdSec:600});
+  assert.equal(field('doorHzHold').value,'600');
+  await w.fetchDoorHazard();
+  w.failSave='/api/s3xy/auto-enable';
+  const auto=field('s3AutoToggle');auto.checked=true;await auto.onchange({target:auto});
+  assert(!auto.checked&&!field('autoSaveError').hidden);
+  w.failSave=null;
   const saveError=w.document.getElementById('lightingSaveError');
   assert(saveError.hidden);
   w.failLighting=true;

@@ -38,7 +38,7 @@ static void s3xyDefaultName(uint8_t slot, char *out, size_t outLen);
 static void s3xyRegistrySaveSlot(uint8_t slot);
 static void s3xyRegistryClearSlotRuntime(uint8_t slot, bool keepClient);
 static void s3xyAutoLoadConfig();
-static void s3xyAutoSetEnabled(bool enabled, bool persist);
+static bool s3xyAutoSetEnabled(bool enabled, bool persist);
 static bool s3xyBluetoothMasterPersist(bool enabled);
 static bool s3xyBluetoothMasterIsEnabled();
 static bool s3xyRuntimeStopIsPending();

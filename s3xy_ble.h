@@ -803,7 +803,18 @@ static bool s3xyRegistrySetAction(uint8_t slot, const String &gesture, uint8_t a
   return true;
 }
 
-static void s3xyRegistrySetAutoConnect(uint8_t slot, bool enabled) {
+static bool s3xyPersistAuto(const char *ns,const char *key,bool enabled){
+  Preferences p;
+  if(!p.begin(ns,false))return false;
+  const bool ok=P4_CAN_DIAG_NVS_WRITE(2,p.putBool(key,enabled))==1&&p.getBool(key,!enabled)==enabled;
+  p.end();
+  return ok;
+}
+
+static bool s3xyRegistrySetAutoConnect(uint8_t slot, bool enabled) {
+  if(slot>=S3XY_MAX_DEVICES)return false;
+  const String key="c"+String(slot);
+  if(!s3xyPersistAuto("s3xyreg",key.c_str(),enabled))return false;
   const uint32_t now = millis();
   portENTER_CRITICAL(&s3xyMux);
   s3xyDevices[slot].autoConnect = enabled;
@@ -815,8 +826,8 @@ static void s3xyRegistrySetAutoConnect(uint8_t slot, bool enabled) {
     s3xyDevices[slot].nextAttemptMs = 0;
   }
   portEXIT_CRITICAL(&s3xyMux);
-  s3xyRegistrySaveSlot((uint8_t)slot);
   s3xyLogPush(S3XY_LOG_INFO, enabled ? "device auto-connect enabled" : "device auto-connect disabled", nullptr, 0, -127, (int8_t)slot);
+  return true;
 }
 
 // Called by the schema finalizer only after legacy BLE config/identity load.
@@ -1025,14 +1036,8 @@ static void s3xyAutoLoadConfig() {
   }
 }
 
-static void s3xyAutoSetEnabled(bool enabled, bool persist = true) {
-  if (persist) {
-    Preferences p;
-    if (p.begin("s3xy", false)) {
-      P4_CAN_DIAG_NVS_WRITE(2, p.putBool("auto", enabled));
-      p.end();
-    }
-  }
+static bool s3xyAutoSetEnabled(bool enabled, bool persist = true) {
+  if(persist&&!s3xyPersistAuto("s3xy","auto",enabled))return false;
   const uint32_t now = millis();
   portENTER_CRITICAL(&s3xyMux);
   s3xyAutoEnabled = enabled;
@@ -1047,6 +1052,7 @@ static void s3xyAutoSetEnabled(bool enabled, bool persist = true) {
     }
   }
   portEXIT_CRITICAL(&s3xyMux);
+  return true;
 }
 
 static bool s3xyBluetoothMasterPersist(bool enabled) {

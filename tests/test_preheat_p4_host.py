@@ -45,6 +45,7 @@ int xSemaphoreTake(SemaphoreHandle_t m,TickType_t){if(m->held)return 0;m->held=t
 void xSemaphoreGive(SemaphoreHandle_t m){assert(m->held);m->held=false;}
 bool twaiNonSummonAdmissionOpen(){return nonSummonAdmission;}
 struct Preferences{
+ bool isKey(const char*k){return nvs.count(k);}
  bool begin(const char*ns,bool){assert(criticalDepth==0);++nvsBeginCount;assert(std::string(ns)=="preheat");return nvsOpen;}
  void end(){}
  bool getBool(const char*k,bool d){bool value=nvs.count(k)?nvs[k]!=0:d;if(onReadBack){auto f=onReadBack;onReadBack=nullptr;f();}return value;}
@@ -84,7 +85,7 @@ int main(){
  preheatMenuLoad();assert(!preheatMenuEnabled&&!preheatEnabled);
 #ifdef PREHEAT_MAINTENANCE_REGRESSION
  maintenance=true;nvs.clear();togglePreheatEnabledFromButton();
- assert(!preheatEnabled&&!nvs.count("enabled") && "button arriving after reset may not recreate enabled NVS");
+ assert(!preheatEnabled&&!nvs.count("stateV2") && "button arriving after reset may not recreate enabled NVS");
  assert(!preheatSetEnabled(true) && "already-extracted owner work cannot persist during maintenance");
  return 0;
 #endif
@@ -96,44 +97,44 @@ int main(){
  // Auto-off must remain durable work after a failed write. Retry with a
  // bounded cadence, keep OFF across a clean reboot, and let explicit ON win.
  assert(preheatSetEnabled(true));preheatAvgValid=true;preheatAvgMs=nowMs;preheatPackAvgCx10=500;
- tickWithoutNvs();assert(!preheatEnabled&&preheatAutoOffPersistPending&&nvs["enabled"]==1);
+ tickWithoutNvs();assert(!preheatEnabled&&preheatAutoOffPersistPending&&(nvs["stateV2"]&1)==1);
  nvsWrite=false;preheatSettingsService();
  assert(preheatAutoOffPersistPending && "failed OFF save must retain retry work");
  unsigned retryBegins=nvsBeginCount;preheatSettingsService();assert(nvsBeginCount==retryBegins);
  nowMs+=999;preheatSettingsService();assert(nvsBeginCount==retryBegins);
- nvsWrite=true;++nowMs;preheatSettingsService();assert(!preheatAutoOffPersistPending&&nvs["enabled"]==0);
+ nvsWrite=true;++nowMs;preheatSettingsService();assert(!preheatAutoOffPersistPending&&(nvs["stateV2"]&1)==0);
  preheatMenuLoad();assert(!preheatEnabled);
  assert(preheatSetEnabled(true));preheatAvgMs=nowMs;tickWithoutNvs();nvsOpen=false;preheatSettingsService();assert(preheatAutoOffPersistPending);
- nvsOpen=true;preheatAvgValid=false;assert(preheatSetEnabled(true));nowMs+=1000;preheatSettingsService();assert(preheatEnabled&&nvs["enabled"]==1);
+ nvsOpen=true;preheatAvgValid=false;assert(preheatSetEnabled(true));nowMs+=1000;preheatSettingsService();assert(preheatEnabled&&(nvs["stateV2"]&1)==1);
  // Retry interval crosses uint32 rollover. Maintenance must flush immediately
  // despite backoff and must report failure while retaining outstanding work.
  nowMs=UINT32_MAX-500;preheatAvgMs=nowMs;preheatAvgValid=true;tickWithoutNvs();nvsWrite=false;preheatSettingsService();
  maintenance=true;assert(!preheatSettingsQuiesceForMaintenance()&&preheatAutoOffPersistPending);maintenance=false;
  nowMs=498;nvsWrite=true;retryBegins=nvsBeginCount;preheatSettingsService();assert(nvsBeginCount==retryBegins);
- nowMs=499;preheatSettingsService();assert(!preheatAutoOffPersistPending&&nvs["enabled"]==0);
+ nowMs=499;preheatSettingsService();assert(!preheatAutoOffPersistPending&&(nvs["stateV2"]&1)==0);
  nowMs=100000;p4CanLastRxMs[0]=nowMs;
  preheatEnabled=true;preheatAvgValid=true;preheatAvgMs=nowMs;preheatPackAvgCx10=500;
  onReadBack=[](){tickWithoutNvs();};(void)preheatSetEnabled(true);
- assert(preheatEnabled==(nvs["enabled"]!=0) && "settings commit must serialize against CAN auto-off");
- preheatRuntimeTick();assert(!preheatEnabled&&nvs["enabled"]==1);
- preheatSettingsService();assert(nvs["enabled"]==0);
+ assert(preheatEnabled==((nvs["stateV2"]&1)!=0) && "settings commit must serialize against CAN auto-off");
+ preheatRuntimeTick();assert(!preheatEnabled&&(nvs["stateV2"]&1)==1);
+ preheatSettingsService();assert((nvs["stateV2"]&1)==0);
  // A later explicit ON supersedes an already-deferred auto-off; it must not
  // be overwritten by the web owner after it returns durable success.
  assert(preheatSetEnabled(true));preheatRuntimeTick();assert(!preheatEnabled);
- preheatAvgValid=false;assert(preheatSetEnabled(true));preheatSettingsService();assert(preheatEnabled&&nvs["enabled"]==1);
+ preheatAvgValid=false;assert(preheatSetEnabled(true));preheatSettingsService();assert(preheatEnabled&&(nvs["stateV2"]&1)==1);
  for(bool menu:{false,true}){
   preheatAvgValid=true;preheatAvgMs=nowMs;preheatPackAvgCx10=500;
   onReadBack=[](){tickWithoutNvs();};assert(preheatMenuSetEnabled(menu));
-  assert(preheatEnabled&&nvs["enabled"]==1&&preheatMenuEnabled==menu);
-  preheatRuntimeTick();preheatSettingsService();assert(!preheatEnabled&&nvs["enabled"]==0);
+  assert(preheatEnabled&&(nvs["stateV2"]&1)==1&&preheatMenuEnabled==menu);
+  preheatRuntimeTick();preheatSettingsService();assert(!preheatEnabled&&(nvs["stateV2"]&1)==0);
   preheatAvgValid=false;assert(preheatSetEnabled(true));
  }
  onReadBack=[](){tickWithoutNvs();};assert(preheatSetTargetCx10(355));
- assert(preheatTargetCx10==nvs["target"]&&preheatEnabled==bool(nvs["enabled"]));
+ assert(preheatTargetCx10==((nvs["stateV2"]&65535)>>1)&&preheatEnabled==bool((nvs["stateV2"]&1)));
  preheatAvgValid=false;preheatEnabled=false;nvs.clear();
  assert(preheatSetEnabled(true));assert(preheatMenuSetEnabled(false));assert(preheatEnabled&&!preheatMenuEnabled);
  preheatEnabled=false;preheatMenuLoad();assert(preheatEnabled&&!preheatMenuEnabled);
- assert(preheatSetTargetCx10(355)&&preheatTargetCx10==355);nvsWrite=false;assert(!preheatSetEnabled(false)&&preheatEnabled);assert(!preheatSetTargetCx10(400)&&preheatTargetCx10==355);nvsWrite=true;
+ assert(preheatSetTargetCx10(355)&&preheatTargetCx10==355);nvsWrite=false;assert(!preheatSetEnabled(false)&&!preheatEnabled&&preheatAutoOffPersistPending);assert(!preheatSetTargetCx10(400)&&preheatTargetCx10==355);nvsWrite=true;
  nvsOpen=false;preheatMenuLoad();assert(!preheatEnabled&&!preheatMenuEnabled);nvsOpen=true;
  for(activeVehicleProfile=1;activeVehicleProfile<=5;++activeVehicleProfile){
   activeVehicleTopology=vehicleProfileDefaultTopology(activeVehicleProfile);assert(preheatProfileSupported());
@@ -159,12 +160,12 @@ int main(){
  actualServiceOrder();assert(gateRefreshed&&attempts==0);
  // Admission suppresses transmission alone: target auto-off must still run.
  preheatAvgValid=true;preheatAvgMs=nowMs;preheatPackAvgCx10=500;preheatRuntimeTick();assert(!preheatEnabled);
- preheatSettingsService();assert(nvs["enabled"]==0);
+ preheatSettingsService();assert((nvs["stateV2"]&1)==0);
  // A reboot arriving before the deferred write must preserve auto-off.
  preheatAvgValid=false;assert(preheatSetEnabled(true));preheatAvgValid=true;
- preheatAvgMs=nowMs;preheatPackAvgCx10=500;tickWithoutNvs();assert(!preheatEnabled&&nvs["enabled"]==1);
- maintenance=true;assert(preheatSettingsQuiesceForMaintenance());assert(nvs["enabled"]==0);nvs.clear();
- togglePreheatEnabledFromButton();assert(!preheatEnabled&&!nvs.count("enabled"));
+ preheatAvgMs=nowMs;preheatPackAvgCx10=500;tickWithoutNvs();assert(!preheatEnabled&&(nvs["stateV2"]&1)==1);
+ maintenance=true;assert(preheatSettingsQuiesceForMaintenance());assert((nvs["stateV2"]&1)==0);nvs.clear();
+ togglePreheatEnabledFromButton();assert(!preheatEnabled&&!nvs.count("stateV2"));
  assert(!preheatSetEnabled(true)&&!preheatMenuSetEnabled(true)&&!preheatSetTargetCx10(400));
  preheatSettingsService();assert(nvs.empty());maintenance=false;preheatMenuLoad();assert(!preheatEnabled);
  puts("PASS: production preheat physical BODY all five profiles, exact payloads, guards/cancel, menu independence/NVS/cadence/auto-off");

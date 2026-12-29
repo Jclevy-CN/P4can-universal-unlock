@@ -1,6 +1,7 @@
 #include "r79_timing_web.h"
 #pragma once
 #include "can_error_diag_macros.h"
+#include "config_transaction.h"
 #include <stdarg.h>
 #include <new>
 #include <stdlib.h>
@@ -2250,29 +2251,48 @@ static bool wifiApConfigValid(const String &ssid, const String &password, String
   return true;
 }
 
+// One versioned NVS value avoids mixing credentials after an interrupted
+// update. Legacy keys are a migration source only before the first commit.
+static constexpr const char *WIFI_AP_RECORD="apV1";
+static constexpr size_t WIFI_AP_SIZE=3+32+63+4;
 static void wifiApLoadConfig(String &ssid, String &password) {
   wifiApBuildDefaultSsid(ssid);
-  password = "12345678";
+  password="12345678";
   Preferences p;
-  if (p.begin("wifiap", true)) {
-    const String storedSsid = p.getString("ssid", "");
-    const String storedPass = p.getString("pass", "");
-    p.end();
-    String ignored;
-    if (wifiApConfigValid(storedSsid, storedPass, &ignored)) {
-      ssid = storedSsid;
-      password = storedPass;
+  if(!p.begin("wifiap",true))return;
+  String name,pass;
+  if(p.isKey(WIFI_AP_RECORD)){
+    uint8_t data[WIFI_AP_SIZE]={};
+    const bool valid=p.getBytesLength(WIFI_AP_RECORD)==sizeof(data)&&
+      p.getBytes(WIFI_AP_RECORD,data,sizeof(data))==sizeof(data)&&
+      data[0]==1&&data[1]<=32&&data[2]<=63&&
+      configtxn::get32(data+98)==configtxn::crc(data,98);
+    if(valid){
+      name.concat(reinterpret_cast<const char*>(data+3),data[1]);
+      pass.concat(reinterpret_cast<const char*>(data+35),data[2]);
     }
+  }else{
+    name=p.getString("ssid","");
+    pass=p.getString("pass","");
   }
+  p.end();
+  if(wifiApConfigValid(name,pass)){ssid=name;password=pass;}
 }
 
 static bool wifiApPersistConfig(const String &ssid, const String &password) {
+  if(!wifiApConfigValid(ssid,password))return false;
+  uint8_t data[WIFI_AP_SIZE]={1,uint8_t(ssid.length()),uint8_t(password.length())};
+  memcpy(data+3,ssid.c_str(),ssid.length());
+  memcpy(data+35,password.c_str(),password.length());
+  configtxn::put32(data+98,configtxn::crc(data,98));
   Preferences p;
-  if (!p.begin("wifiap", false)) return false;
-  const size_t a = P4_CAN_DIAG_NVS_WRITE(5, p.putString("ssid", ssid));
-  const size_t b = P4_CAN_DIAG_NVS_WRITE(5, p.putString("pass", password));
+  if(!p.begin("wifiap",false))return false;
+  uint8_t check[WIFI_AP_SIZE]={};
+  const bool ok=P4_CAN_DIAG_NVS_WRITE(5,p.putBytes(WIFI_AP_RECORD,data,sizeof(data)))==sizeof(data)&&
+    p.getBytesLength(WIFI_AP_RECORD)==sizeof(check)&&
+    p.getBytes(WIFI_AP_RECORD,check,sizeof(check))==sizeof(check)&&!memcmp(data,check,sizeof(data));
   p.end();
-  return a > 0 && b > 0;
+  return ok;
 }
 
 static bool wifiApStartOnce(const String &ssid, const String &password) {
@@ -2598,19 +2618,28 @@ static void httpS3xyDeviceAuto() {
     return;
   }
   const bool enabled = httpBoolValue(server.arg("enabled"), HttpBoolPolicy::LegacyAliases);
-  s3xyRegistrySetAutoConnect((uint8_t)slot, enabled);
+  if (!s3xyRegistrySetAutoConnect((uint8_t)slot, enabled)) {
+    server.send(500, "application/json", "{\"ok\":false,\"error\":\"Auto-connect setting not saved\"}");
+    return;
+  }
   server.send(200, "application/json", enabled ? "{\"ok\":true,\"autoConnect\":true}" : "{\"ok\":true,\"autoConnect\":false}");
 }
 
 static void httpS3xyAutoEnable() {
   if (!httpS3xyRequireBluetooth()) return;
-  s3xyAutoSetEnabled(true, true);
+  if (!s3xyAutoSetEnabled(true, true)) {
+    server.send(500, "application/json", "{\"ok\":false,\"error\":\"Auto-connect setting not saved\"}");
+    return;
+  }
   server.send(200, "application/json", "{\"ok\":true,\"autoEnabled\":true}");
 }
 
 static void httpS3xyAutoDisable() {
   if (!httpS3xyRequireBluetooth()) return;
-  s3xyAutoSetEnabled(false, true);
+  if (!s3xyAutoSetEnabled(false, true)) {
+    server.send(500, "application/json", "{\"ok\":false,\"error\":\"Auto-connect setting not saved\"}");
+    return;
+  }
   server.send(200, "application/json", "{\"ok\":true,\"autoEnabled\":false}");
 }
 
@@ -4388,8 +4417,9 @@ static void httpNagUpdate() {
   }
   if (server.hasArg("targetId")) {
     char* endptr;
-    long val = strtol(server.arg("targetId").c_str(), &endptr, 0);
-    if (*endptr == '\0' && val > 0 && val <= 0x7FF)
+    const String rawValue = server.arg("targetId");
+    long val = strtol(rawValue.c_str(), &endptr, 0);
+    if (endptr != rawValue.c_str() && *endptr == '\0' && val > 0 && val <= 0x7FF)
       nc.targetId = (uint16_t)val;
   }
   if (server.hasArg("hoRatePct")) {
@@ -4406,14 +4436,16 @@ static void httpNagUpdate() {
   }
   if (server.hasArg("apStateId")) {
     char* endptr;
-    long val = strtol(server.arg("apStateId").c_str(), &endptr, 0);
-    if (*endptr == '\0' && val > 0 && val <= 0x7FF)
+    const String rawValue = server.arg("apStateId");
+    long val = strtol(rawValue.c_str(), &endptr, 0);
+    if (endptr != rawValue.c_str() && *endptr == '\0' && val > 0 && val <= 0x7FF)
       nc.apStateId = (uint16_t)val;
   }
   if (server.hasArg("steeringId")) {
     char* endptr;
-    long val = strtol(server.arg("steeringId").c_str(), &endptr, 0);
-    if (*endptr == '\0' && val > 0 && val <= 0x7FF)
+    const String rawValue = server.arg("steeringId");
+    long val = strtol(rawValue.c_str(), &endptr, 0);
+    if (endptr != rawValue.c_str() && *endptr == '\0' && val > 0 && val <= 0x7FF)
       nc.steeringId = (uint16_t)val;
   }
   if (server.hasArg("count")) {
@@ -4425,14 +4457,16 @@ static void httpNagUpdate() {
       String k3 = "b3_" + String(i);
       if (server.hasArg(k2)) {
         char* endptr;
-        long val = strtol(server.arg(k2).c_str(), &endptr, 0);
-        if (*endptr == '\0' && val >= 0 && val <= 255)
+        const String rawValue = server.arg(k2);
+        long val = strtol(rawValue.c_str(), &endptr, 0);
+        if (endptr != rawValue.c_str() && *endptr == '\0' && val >= 0 && val <= 255)
           nc.torqueB2[i] = (uint8_t)val;
       }
       if (server.hasArg(k3)) {
         char* endptr;
-        long val = strtol(server.arg(k3).c_str(), &endptr, 0);
-        if (*endptr == '\0' && val >= 0 && val <= 255)
+        const String rawValue = server.arg(k3);
+        long val = strtol(rawValue.c_str(), &endptr, 0);
+        if (endptr != rawValue.c_str() && *endptr == '\0' && val >= 0 && val <= 255)
           nc.torqueB3[i] = (uint8_t)val;
       }
     }
@@ -4682,13 +4716,18 @@ static void httpDriverWindowLabOpen() {
 
 static String preheatStatsToJson() {
   PreheatRuntimeSnapshot s = {};
-  preheatRuntimeSnapshot((uint32_t)millis(), s);
+  {
+    PreheatSettingsLock lock(portMAX_DELAY);
+    if(!lock.held)return "{\"ok\":false}";
+    preheatRuntimeSnapshot((uint32_t)millis(), s);
+  }
 
   String j;
   j.reserve(1400);
   JsonWriterArduino jw(j);
   jw.boolean("ok", true);
   jw.boolean("supported", s.supported);
+  jw.boolean("offPersistPending", s.offPersistPending);
   jw.boolean("enabled", s.enabled);
   // Auto-off target, in tenths of a degree Celsius rendered with one decimal.
   // The tab posts it back as targetC, and reads targetReached from the same
@@ -4909,12 +4948,9 @@ static void httpPreheatSet() {
                 "{\"ok\":false,\"error\":\"preheat requires the Vehicle/Body CAN\"}");
     return;
   }
-  if (hasTarget && !preheatSetTargetCx10(targetCx10)) {
-    server.send(500, "application/json",
-                "{\"ok\":false,\"error\":\"Settings could not be saved\"}");
-    return;
-  }
-  if (hasEnabled && !preheatSetEnabled(enabled)) {
+  const bool saved = hasTarget && hasEnabled ? preheatSetBoth(enabled,targetCx10)
+      : hasTarget ? preheatSetTargetCx10(targetCx10) : preheatSetEnabled(enabled);
+  if (!saved) {
     server.send(500, "application/json",
                 "{\"ok\":false,\"error\":\"Settings could not be saved\"}");
     return;

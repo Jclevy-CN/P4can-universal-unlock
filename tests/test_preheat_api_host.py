@@ -35,7 +35,8 @@ for marker in ['static bool httpBoolArg(', 'static bool httpDecimalTenthsInRange
  code+='\n'+function(web,marker)+'\n'
 code+=r'''
 int main(){
- preheatMenuLoad();
+ nvs["enabled"]=1;nvs["target"]=320;preheatMenuLoad();
+ assert(preheatEnabled&&preheatTargetCx10==320);
  server.args={{"targetC","35.5"},{"enabled","1"}};httpPreheatSet();assert(server.status==200&&preheatEnabled&&preheatTargetCx10==355);
  assert(server.body.find("\"targetC\":35.5")!=std::string::npos);
  for(const char*v:{"19.9","50.1","35.55","35.","garbage","1e2",""," 35"}){
@@ -44,8 +45,20 @@ int main(){
  server.args.clear();httpPreheatSet();assert(server.status==400);
  server.args={{"enabled","garbage"}};httpPreheatSet();assert(server.status==400&&preheatEnabled);
  for(const char*v:{"20","20.0","20.1","49.9","50.0"}){server.args={{"targetC",v}};httpPreheatSet();assert(server.status==200);}
- nvsWrite=false;server.args={{"enabled","0"}};httpPreheatSet();assert(server.status==500&&preheatEnabled);nvsWrite=true;
- server.args={{"enabled","1"}};httpFeaturePreheat();assert(server.status==200&&preheatMenuEnabled&&preheatEnabled);
+ nvsWrite=false;server.args={{"enabled","0"}};httpPreheatSet();assert(server.status==500&&!preheatEnabled&&preheatAutoOffPersistPending);
+ httpPreheatStats();assert(server.body.find("\"offPersistPending\":true")!=std::string::npos);
+ nvsWrite=true;preheatSettingsService();assert(!preheatAutoOffPersistPending);
+ preheatMenuLoad();assert(!preheatEnabled&&preheatTargetCx10==500);
+ nvsWrite=false;server.args={{"enabled","1"},{"targetC","40"}};httpPreheatSet();
+ assert(server.status==500&&!preheatEnabled&&preheatTargetCx10==500);
+ nvsWrite=true;preheatMenuLoad();assert(!preheatEnabled&&preheatTargetCx10==500);
+ httpPreheatSet();assert(server.status==200&&preheatEnabled&&preheatTargetCx10==400);
+ preheatMenuLoad();assert(preheatEnabled&&preheatTargetCx10==400);
+ nvsWrite=false;server.args={{"enabled","0"},{"targetC","35"}};httpPreheatSet();
+ assert(server.status==500&&!preheatEnabled&&preheatTargetCx10==400);
+ nvsWrite=true;preheatSettingsService();preheatMenuLoad();
+ assert(!preheatEnabled&&preheatTargetCx10==400);
+ server.args={{"enabled","1"}};httpPreheatSet();httpFeaturePreheat();assert(server.status==200&&preheatMenuEnabled&&preheatEnabled);
  server.args={{"enabled","0"}};httpFeaturePreheat();assert(server.status==200&&!preheatMenuEnabled&&preheatEnabled);
  activeVehicleProfile=0;server.args={{"enabled","1"}};httpPreheatSet();assert(server.status==409);
  server.args={{"targetC","35.5"}};httpPreheatSet();assert(server.status==409);
@@ -95,7 +108,7 @@ run(reset)
 # Exercise the original S3XY enum/parser/profile gate, callback queue and owner
 # dispatch block, while reusing the real preheat runtime/persistence fixture.
 ble=(ROOT/'s3xy_ble.h').read_text()
-s3xy=code[:code.index('int main(){\n preheatMenuLoad();')]
+s3xy=code[:code.rindex('int main(){')]
 s3xy+=r'''
 #define S3XY_DIAGNOSTICS_ENABLED 0
 static uint8_t activeTurnSignalVariant=1;
@@ -128,9 +141,9 @@ int main(){
  assert(std::string(s3xyActionCode(13))=="battery_preheat"&&std::string(s3xyActionLabel(13))=="Battery Preheating");
  preheatEnabled=false;preheatMenuEnabled=false;activeVehicleProfile=1;activeVehicleTopology=1;
  s3xyRunMappedAction(0,13,"single");assert(s3xyPreheatActionPending==1&&!preheatEnabled);
- ownerDispatch();assert(s3xyPreheatActionPending==0&&preheatEnabled&&!preheatMenuEnabled&&nvs["enabled"]==1);
+ ownerDispatch();assert(s3xyPreheatActionPending==0&&preheatEnabled&&!preheatMenuEnabled&&(nvs["stateV2"]&1)==1);
  ownerDispatch();assert(preheatEnabled);
- s3xyRunMappedAction(0,13,"single");ownerDispatch();assert(!preheatEnabled&&nvs["enabled"]==0);
+ s3xyRunMappedAction(0,13,"single");ownerDispatch();assert(!preheatEnabled&&(nvs["stateV2"]&1)==0);
  s3xyRunMappedAction(0,13,"single");s3xyClearPendingActionsLocked(S3XY_PENDING_CAN_RECOVERY);ownerDispatch();assert(!preheatEnabled);
  maintenance=true;s3xyRunMappedAction(0,13,"single");assert(s3xyPreheatActionPending==0);
  s3xyPreheatActionPending=1;nvs.clear();ownerDispatch();assert(!preheatEnabled&&nvs.empty());maintenance=false;
