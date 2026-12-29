@@ -1,3 +1,10 @@
+# FSD Lite 4.23 - task monitoring and memory regression tests
+
+- Show lighting, shift and web task timing and stack headroom in memory diagnostics.
+- Split dashboard transport, polling and diagnostics into build-time modules.
+- Add recorder allocation failure recovery, task timing and UI memory stress checks.
+- Same REV3 layout and flash settings as 4.22. Offline and bench testing only.
+
 # FSD Lite 4.22 - blind warning and settings stability
 
 - Refine blind warning scheduling and add diagnostic counters.
