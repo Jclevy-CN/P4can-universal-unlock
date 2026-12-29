@@ -6,7 +6,19 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def build(root=ROOT):
     source = root / "zh-CN/dashboard_source.zh-CN.html"
-    raw = source.read_bytes()
+    text = source.read_text(encoding="utf-8")
+    for name in ("transport", "diagnostics", "polling"):
+        start, end = f"// BEGIN MODULE {name}\n", f"// END MODULE {name}\n"
+        if text.count(start) != 1 or text.count(end) != 1:
+            raise ValueError(f"Invalid dashboard markers for {name}")
+        body = (source.parent / "modules" / (name + ".js")).read_text(encoding="utf-8")
+        if "</script" in body.lower() or not body.endswith("\n"):
+            raise ValueError(f"Invalid inline module {name}")
+        i = text.index(start) + len(start)
+        text = text[:i] + body + text[text.index(end, i):]
+    raw = text.encode("utf-8")
+    if raw != source.read_bytes():
+        source.write_bytes(raw)
     data = gzip.compress(raw, compresslevel=9, mtime=0)
     lines = [", ".join(f"0x{x:02X}" for x in data[i:i+16]) for i in range(0, len(data), 16)]
     content = ("#pragma once\n#include <Arduino.h>\n"

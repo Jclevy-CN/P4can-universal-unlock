@@ -1024,7 +1024,13 @@ static uint32_t lightingNextDelayMs(){
 }
 static void lightingTask(void*){
   for(;;){
+#ifdef ARDUINO
+    const uint64_t started=esp_timer_get_time();
+#endif
     lightingDurationGuard(millis());lightingService();
+#ifdef ARDUINO
+    lightingMonitor.finish(started);
+#endif
     const auto ticks=pdMS_TO_TICKS(lightingNextDelayMs());
     vTaskDelay(ticks?ticks:1);
   }

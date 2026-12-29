@@ -2,7 +2,7 @@
 import os, subprocess, tempfile
 from pathlib import Path
 root = Path(__file__).resolve().parents[1]
-web = (root / 'web_api.h').read_text(encoding='utf8')
+web = (root / 'diagnostics/maintenance.h').read_text(encoding='utf8')
 ble = (root / 's3xy_ble.h').read_text(encoding='utf8')
 source = r'''
 #include <map>

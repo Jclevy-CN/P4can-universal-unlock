@@ -249,6 +249,11 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   w.fetch=original;w.setTimeout=originalTimer;
   w.showMaintenance({maintenance:true,canStopped:true,error:'reset-incomplete'});
   assert.match(w.document.getElementById('maintenanceNotice').textContent,/CAN 已停止.*重置未完成/);
+  w.renderTaskMetrics({perfWebSamples:2,perfWebLastUs:2000,perfWebPeakUs:3100,
+    perfWebMaxGapUs:5000,perfWebStackMin:0,perfConfigPeakMs:15,perfConfigOver14:1});
+  assert.equal(w.document.getElementById('perfWeb').textContent,'2.00 / 3.10 / 5.00');
+  assert.equal(w.document.getElementById('perfStack').textContent,'— / — / 0');
+  assert.equal(w.document.getElementById('perfShift').textContent,'—');
   assert.deepEqual(errors, []);
   console.log('PASS: 14 settings panels and ' + requests.size + ' API routes');
 })().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => dom.window.close());

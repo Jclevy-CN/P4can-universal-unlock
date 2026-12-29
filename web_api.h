@@ -1201,7 +1201,11 @@ static bool systemStatsSectionValid(const char *section) {
   return false;
 }
 
+#include "diagnostics/performance_api.h"
 static void systemMemoryWriteStatus(JsonWriterArduino &jw) {
+#ifdef ARDUINO
+  writeTaskPerformance(jw);
+#endif
   jw.u32("freeHeap", ESP.getFreeHeap());
   jw.u32("minFreeHeap", ESP.getMinFreeHeap());
   jw.u32("largestHeapBlock", ESP.getMaxAllocHeap());
@@ -1496,7 +1500,7 @@ static String systemStatsToJson(const char *section, const char *view = nullptr)
   if (section && strcmp(section, "ble") == 0) return s3xyStatsToJson();
   const bool full = !section || !section[0];
   String s;
-  s.reserve(full ? 7000u : 1800u);
+  s.reserve(full ? 8000u : 1800u);
   JsonWriterArduino jw(s);
   if (full || strcmp(section, "system") == 0) systemCoreWriteStatus(jw);
   if (full || strcmp(section, "memory") == 0) systemMemoryWriteStatus(jw);
@@ -4146,55 +4150,8 @@ static bool resetNvsKeepBleRecoverIfNeeded() {
   return !active || resetNvsKeepBleFinalize();
 }
 
-// Keep the reset intent separate from BLE-preserving reset and from all
-// namespaces it clears. Only acknowledge completion after defaults read back.
-static bool settingsResetMark(bool pending) {
-  Preferences p;
-  if(!p.begin("p4settings",false))return false;
-  const bool ok=p.putBool("pending",pending)==1;
-  p.end();
-  return ok;
-}
-static bool settingsResetFinish(){
-  const auto defaults=featureConfigV37DefaultsPure();
-  return resetFirmwareSettingsPreserveProfileAndBle()&&
-    featureConfigWriteSchema3Values(defaults)&&featureConfigSchema3ReadBackMatches(defaults)&&
-    settingsResetMark(false);
-}
-static bool settingsResetRecover(){
-  CheckedPreferences p;
-  if(!p.begin("p4settings",true))return false;
-  const bool pending=p.getBool("pending",false);
-  const bool healthy=p.ok();p.end();
-  return healthy&&(!pending||settingsResetFinish());
-}
+#include "diagnostics/maintenance.h"
 
-static const char *maintenanceFailure="";
-static void maintenanceError(int code,const char *stage){
-  maintenanceFailure=stage;
-  String body;
-  JsonWriterArduino j(body);
-  j.boolean("ok",false);
-  j.boolean("maintenance",canMaintenanceActive());
-  j.boolean("canStopped",__atomic_load_n(&canMaintenanceStopped,__ATOMIC_ACQUIRE));
-  j.boolean("rebootRequired",canMaintenanceActive());
-  j.string("error",stage);j.finish();
-  server.send(code,"application/json",body);
-}
-static void httpMaintenanceStatus(){
-  String body;
-  JsonWriterArduino j(body);
-  j.boolean("maintenance",canMaintenanceActive());
-  j.boolean("canStopped",__atomic_load_n(&canMaintenanceStopped,__ATOMIC_ACQUIRE));
-  j.string("error",maintenanceFailure);
-  j.boolean("bleEraseFailed",__atomic_load_n(&bleEraseFailed,__ATOMIC_ACQUIRE));
-  j.u32("configAttempts",__atomic_load_n(&configtxn::attempts,__ATOMIC_RELAXED));
-  j.u32("configMaxMs",__atomic_load_n(&configtxn::maxSaveMs,__ATOMIC_RELAXED));
-  j.u32("configOver14ms",__atomic_load_n(&configtxn::overWindow,__ATOMIC_RELAXED));
-  j.finish();
-  server.sendHeader("Cache-Control","no-store");
-  server.send(200,"application/json",body);
-}
 static void httpResetNvsPreserveS3xyBle() {
   if (!prepareCanForMaintenance()) {
     maintenanceError(503,"stop-unconfirmed");
@@ -6821,10 +6778,12 @@ static void webTask(void *arg) {
   server.begin();
 
   for (;;) {
+    const uint64_t started=esp_timer_get_time();
     server.handleClient();
     p4R79TimingDriverPoll();
     researchCaptureService();
     preheatSettingsService();
+    webMonitor.finish(started);
     webBeat++;
     vTaskDelay(1);
   }

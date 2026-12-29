@@ -48,6 +48,13 @@ jobs:
           python3 tests/test_wireless_save_host.py
           python3 tests/test_preheat_p4_host.py
           python3 tests/test_stability_host.py
+          python3 tools/build_dashboard.py
+          git diff --exit-code -- zh-CN/dashboard_source.zh-CN.html
+          for test in task_metrics research_capture_host; do
+            g++ -std=c++17 -I. -fsanitize=address,undefined "tests/test_$test.cpp" -o "$RUNNER_TEMP/$test"
+            "$RUNNER_TEMP/$test"
+          done
+          node --expose-gc tests/test_metrics_stress.cjs
   dashboard-dom:
     runs-on: ubuntu-22.04
     timeout-minutes: 10

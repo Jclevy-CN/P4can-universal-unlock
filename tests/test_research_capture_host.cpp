@@ -3,6 +3,7 @@
 #include <cassert>
 #include <cstdint>
 #include <cstdlib>
+#include <map>
 #include <cstring>
 #include <cstdio>
 #include <string>
@@ -28,8 +29,17 @@ static void leave(portMUX_TYPE*){assert(held);held=false;maxLockBytes=std::max(m
 #define MALLOC_CAP_SPIRAM 1
 #define MALLOC_CAP_8BIT 2
 static size_t failAllocationBytes=0;
-static void* heap_caps_malloc(size_t n,int caps){assert(!held && caps==3);return n==failAllocationBytes?nullptr:std::malloc(n);}
-static void heap_caps_free(void*p){assert(!held);std::free(p);}
+static std::map<void*,size_t> blocks;
+static size_t live=0,peak=0,limit=SIZE_MAX;
+static unsigned calls=0,failAt=0;
+static void* heap_caps_malloc(size_t n,int caps){
+ assert(!held && caps==3);
+ if(++calls==failAt||n==failAllocationBytes||live>limit||n>limit-live)return nullptr;
+ void *p=std::malloc(n);assert(p);blocks[p]=n;live+=n;peak=std::max(peak,live);return p;
+}
+static void heap_caps_free(void*p){
+ assert(!held&&blocks.count(p));live-=blocks.at(p);blocks.erase(p);std::free(p);
+}
 #define P4CAN_SERIAL_PRINTF(...) std::printf(__VA_ARGS__)
 static void* checkedMemset(void*d,int c,size_t n){if(held)lockBytes+=n;return std::memset(d,c,n);}
 static void* checkedMemcpy(void*d,const void*s,size_t n){if(held)lockBytes+=n;return std::memcpy(d,s,n);}
@@ -261,7 +271,41 @@ static void testLogarithmicSearch(){
  for(unsigned i=0;i<32768;i++)entries[i].timestampMs.value=1000+i/8;
  for(uint32_t window: {0U,1000U,5000U}){timestampReads=0;auto p=researchRawCopyPlanPure(entries,32768,0,32768,6000,window,32768);assert(timestampReads<=16);if(window==5000)assert(p.count==32768);}
 }
+static void pressure(){
+ for(unsigned fault=1;fault<=4;++fault){
+   calls=0;failAt=fault;
+   assert(!researchCaptureEnsureBuffer());
+   assert(blocks.empty()&&!live&&!researchCaptureEntries&&!researchCapturePreStates);
+ }
+ failAt=0;
+ assert(researchCaptureEnsureBuffer());
+ const size_t snapshotBytes=live;
+ researchCaptureReleaseModeBuffers();
+ const size_t fixed=live;
+ assert(fixed>0&&blocks.size()==2);
+ unsigned rejected=0;
+ for(unsigned i=0;i<256;++i){
+   researchCaptureMode=(i%2)?RESEARCH_CAPTURE_MODE_SNAPSHOT:RESEARCH_CAPTURE_MODE_RAW_AUTO_ALC;
+   limit=SIZE_MAX;
+   assert(researchCaptureEnsureBuffer());
+   const size_t needed=live;
+   assert(blocks.size()==4);
+   researchCaptureReleaseModeBuffers();assert(live==fixed);
+   limit=needed-1;
+   assert(!researchCaptureEnsureBuffer());++rejected;
+   assert(blocks.size()==2&&live==fixed);
+   limit=needed;
+   assert(researchCaptureEnsureBuffer()&&live==needed);
+   researchCaptureReleaseModeBuffers();assert(live==fixed);
+ }
+ limit=SIZE_MAX;
+ std::printf("cycles=256 refused=%u peak=%zu snapshot=%zu fixed=%zu transient=%zu\n",rejected,peak,snapshotBytes,fixed,live-fixed);
+ heap_caps_free(researchCaptureKnownIndices);researchCaptureKnownIndices=nullptr;
+ heap_caps_free(researchCaptureLatest);researchCaptureLatest=nullptr;
+ assert(blocks.empty()&&!live);
+}
 int main(){
+ pressure();
  failAllocationBytes=RESEARCH_CAPTURE_LATEST_BYTES+RESEARCH_CAPTURE_FROZEN_BYTES;
  assert(!researchCaptureEnsureBuffer());assert(researchCaptureState==RESEARCH_CAPTURE_ERROR);
  assert(!researchCaptureEntries && !researchCapturePreStates && !researchCaptureLatest);

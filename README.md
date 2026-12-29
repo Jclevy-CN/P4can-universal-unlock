@@ -1,5 +1,11 @@
 # P4-CAN FSD Lite（简体中文测试分支）
 
+## 性能监测和离线回归
+
+- 诊断页的内存分组复用现有请求。灯光、自动换挡、Web 的服务耗时包括抢占和阻塞，不含周期休眠。最大启动间隔包含休眠。任务自身每五秒采样栈余量，统计自启动累计。未运行时显示空值。
+- 后端指标在 diagnostics/task_metrics.h、performance_api.h，维护处理在 diagnostics/maintenance.h。前端直接编辑 zh-CN/modules/ 下的 transport.js、diagnostics.js、polling.js，其余页面仍在 zh-CN/dashboard_source.zh-CN.html。运行 python tools/build_dashboard.py 同步受标记区段并重新生成 index_html.h。提交时包含生成结果。
+- tests/test_task_metrics.cpp 检查计数饱和与微秒时间跨度。tests/test_research_capture_host.cpp 通过模拟分配器验证录制缓冲区失败回收和重新分配。node --expose-gc tests/test_metrics_stress.cjs 检查重复渲染时的保留堆增长。主机结果不代表板端内存水位、实时调度或手机浏览器性能。
+
 ## 稳定性版本说明
 
 - CAN 2 默认使用 TX22/RX23，已保存的有效映射优先。引脚变更仍需重启。

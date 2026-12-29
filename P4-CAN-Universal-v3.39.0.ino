@@ -82,6 +82,7 @@
 #define FW_VERSION "v3.39.0-fsd-lite.4.22"
 
 
+#include "diagnostics/task_metrics.h"
 #include "p4can_core_state.h"
 #include "p4can_forward.h"
 #include "can_usb_logger.h"

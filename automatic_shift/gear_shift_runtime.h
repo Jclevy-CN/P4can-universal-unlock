@@ -703,4 +703,15 @@ static void gearShiftInvalidateInputs(){
   portENTER_CRITICAL(&gearShiftMux);gearShiftPrearmTracker.reset();gearShiftBrakeSteeringTracker.reset();gearShiftRadarSteeringTracker.reset();gearShiftScrollReset();gearShiftPressParkReset();gearShiftParkBrakeSync.reset();gearShiftLastPrearm={};gearShiftLastInputs={};gearShiftBrakeEpochTracker.update(false,false);gearShiftEngine.cancelPending(millis());portEXIT_CRITICAL(&gearShiftMux);
  // Preserve the brake epoch / consumed-action state: recovery cannot create a new press.
 }
-static void gearShiftTask(void*){for(;;){gearShiftServiceTick();vTaskDelay(pdMS_TO_TICKS(10));}}
+static void gearShiftTask(void*){
+  for(;;){
+#ifdef ARDUINO
+    const uint64_t started=esp_timer_get_time();
+#endif
+    gearShiftServiceTick();
+#ifdef ARDUINO
+    shiftMonitor.finish(started);
+#endif
+    vTaskDelay(pdMS_TO_TICKS(10));
+  }
+}

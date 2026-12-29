@@ -1052,7 +1052,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 </div></section>
 <section class="panel" id="panelDiag"><div class="panelin"><div class="paneltop"><button aria-label="返回" class="backbtn"><svg aria-hidden="true" class="backIcon" viewbox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button><div class="paneltitle">设置</div></div><div class="panelHero">诊断</div><div class="panelSub">排查问题和恢复设备；正常使用不用打开。</div><div class="softNote">ESP32-P4 · ESP-Hosted C6 · 3 个原生 CAN 控制器。打开分类可刷新实时数值。</div>
 <section class="card diagAccordion" data-diag-category="system"><button class="listrow diagAccordionToggle" type="button" id="diagToggleSystem" data-diag-toggle="system" aria-expanded="false" aria-controls="diagBodySystem"><span class="listkey">P4 系统</span><span class="chev" aria-hidden="true">›</span></button><div class="diagAccordionBody" id="diagBodySystem" data-diag-section="system" role="region" aria-labelledby="diagToggleSystem" aria-hidden="true" inert><div class="diagAccordionInner"><div class="diagFreshness softNote" role="status">打开以刷新</div><div class="body"><div class="r"><span class="rk2">固件</span><span id="sysFw2">—</span></div><div class="r"><span class="rk2">芯片 / CPU</span><span id="diagChipCpu">—</span></div><div class="r"><span class="rk2">运行时间</span><span id="sysUptime">—</span></div><div class="r"><span class="rk2">RX 堆栈高水位 · A / B</span><span id="sysStackCan">—</span></div><div class="r"><span class="rk2">堆栈高水位 · CAN / Web / BLE</span><span id="sysStackSvc">—</span></div></div><div class="softNote">任务堆栈数值表示启动以来的最小剩余字节数；A / B 是逻辑工作路由，并非固定连接器。</div></div></div></section>
-<section class="card diagAccordion" data-diag-category="memory"><button class="listrow diagAccordionToggle" type="button" id="diagToggleMemory" data-diag-toggle="memory" aria-expanded="false" aria-controls="diagBodyMemory"><span class="listkey">内存使用情况</span><span class="chev" aria-hidden="true">›</span></button><div class="diagAccordionBody" id="diagBodyMemory" data-diag-section="memory" role="region" aria-labelledby="diagToggleMemory" aria-hidden="true" inert><div class="diagAccordionInner"><div class="diagFreshness softNote" role="status">打开以刷新</div><div class="body"><div class="r"><span class="rk2">内部 RAM · 空闲 / 最低值</span><span id="sysInternalRam">—</span></div><div class="r"><span class="rk2">内部 RAM · 最大连续块</span><span id="sysInternalLargest">—</span></div><div class="r"><span class="rk2">PSRAM · 空闲 / 总量</span><span id="sysPsram">—</span></div><div class="r"><span class="rk2">PSRAM · 最低值 / 最大块</span><span id="sysPsramBlocks">—</span></div></div><div class="softNote">在 P4 上测量。最低值自启动以来累计。不会测量 C6 的内存和 CPU 使用情况。</div></div></div></section>
+<section class="card diagAccordion" data-diag-category="memory"><button class="listrow diagAccordionToggle" type="button" id="diagToggleMemory" data-diag-toggle="memory" aria-expanded="false" aria-controls="diagBodyMemory"><span class="listkey">内存使用情况</span><span class="chev" aria-hidden="true">›</span></button><div class="diagAccordionBody" id="diagBodyMemory" data-diag-section="memory" role="region" aria-labelledby="diagToggleMemory" aria-hidden="true" inert><div class="diagAccordionInner"><div class="diagFreshness softNote" role="status">打开以刷新</div><div class="body"><div class="r"><span class="rk2">内部 RAM · 空闲 / 最低值</span><span id="sysInternalRam">—</span></div><div class="r"><span class="rk2">内部 RAM · 最大连续块</span><span id="sysInternalLargest">—</span></div><div class="r"><span class="rk2">PSRAM · 空闲 / 总量</span><span id="sysPsram">—</span></div><div class="r"><span class="rk2">PSRAM · 最低值 / 最大块</span><span id="sysPsramBlocks">—</span></div><div class="r"><span class="rk2">灯光任务</span><span id="perfLighting">—</span></div><div class="r"><span class="rk2">自动换挡任务</span><span id="perfShift">—</span></div><div class="r"><span class="rk2">网页任务</span><span id="perfWeb">—</span></div><div class="r"><span class="rk2">栈最小余量 · B</span><span id="perfStack">—</span></div><div class="r"><span class="rk2">配置最长 / 超过 14 ms</span><span id="perfConfig">—</span></div></div><div class="softNote">任务依次显示最近耗时、最长耗时、最大启动间隔（ms），包括抢占时间。栈按灯光、自动换挡、网页排列，每 5 秒采样。配置耗时包含非 CAN 事务。在 P4 上测量。最低值自启动以来累计。不会测量 C6 的内存和 CPU 使用情况。</div></div></div></section>
 <section class="card diagAccordion" data-diag-category="wireless"><button class="listrow diagAccordionToggle" type="button" id="diagToggleWireless" data-diag-toggle="wireless" aria-expanded="false" aria-controls="diagBodyWireless"><span class="listkey">C6 / Wi-Fi</span><span class="chev" aria-hidden="true">›</span></button><div class="diagAccordionBody" id="diagBodyWireless" data-diag-section="wireless" role="region" aria-labelledby="diagToggleWireless" aria-hidden="true" inert><div class="diagAccordionInner"><div class="diagFreshness softNote" role="status">打开以刷新</div><div class="body"><div class="r"><span class="rk2">Hosted 状态</span><span id="diagNetworkState">—</span></div><div class="r"><span class="rk2">Hosted · P4 / C6</span><span id="diagHostedVersion">—</span></div><div class="r"><span class="rk2">Wi-Fi 状态</span><span id="diagWifiState">—</span></div><div class="r"><span class="rk2">AP 客户端</span><span id="diagWifiSsid">—</span></div><div class="r"><span class="rk2">地址</span><span id="diagWifiAddress">—</span></div></div><div class="softNote">仪表盘服务器运行在 P4 上。C6 通过 ESP-Hosted SDIO 提供无线通信。Hosted 版本信息为启动时观测值。</div></div></div></section>
 <section class="card diagAccordion" data-diag-category="ble"><button class="listrow diagAccordionToggle" type="button" id="diagToggleBle" data-diag-toggle="ble" aria-expanded="false" aria-controls="diagBodyBle"><span class="listkey">BLE 状态</span><span class="chev" aria-hidden="true">›</span></button><div class="diagAccordionBody" id="diagBodyBle" data-diag-section="ble" role="region" aria-labelledby="diagToggleBle" aria-hidden="true" inert><div class="diagAccordionInner"><div class="diagFreshness softNote" role="status">打开以刷新</div><div class="body"><div class="r"><span class="rk2">蓝牙按键总开关</span><span id="diagBleMaster">—</span></div><div class="r"><span class="rk2">协议栈已初始化</span><span id="diagBleInit">—</span></div><div class="r"><span class="rk2">已连接 / 已配对</span><span id="diagBleConnections">—</span></div><div class="r"><span class="rk2">配对</span><span id="diagBlePairing">—</span></div><div class="r"><span class="rk2">加密检查</span><span id="diagBleCrypto">—</span></div><div class="r"><span class="rk2">上次错误</span><span id="diagBleError">—</span></div><div class="r"><span class="rk2">日志容量</span><span id="sysBleLogCap">—</span></div></div><div class="softNote">不可用的遥测数据显示为 —。BLE 设置位于“连接设置”。</div></div></div></section>
 <section class="card diagAccordion" data-diag-category="can1"><button class="listrow diagAccordionToggle" type="button" id="diagToggleCan1" data-diag-toggle="can1" aria-expanded="false" aria-controls="diagBodyCan1"><span class="listkey">CAN 1 · <span data-can-role="1">车身</span></span><span class="chev" aria-hidden="true">›</span></button><div class="diagAccordionBody" id="diagBodyCan1" data-diag-section="can1" role="region" aria-labelledby="diagToggleCan1" aria-hidden="true" inert><div class="diagAccordionInner"><div class="diagFreshness softNote" role="status">打开以刷新</div><div class="detailSectionLabel">状态</div><div class="body"><div class="r"><span class="rk2">状态 / 数据时效</span><span id="diagCan1State">—</span></div><div class="r"><span class="rk2">控制器 · TX / RX</span><span id="diagCan1Pins">—</span></div><div class="r"><span class="rk2">模式 / 位速率</span><span id="diagCan1Mode">—</span></div><div class="r"><span class="rk2">初始化</span><span id="diagCan1Init">—</span></div></div><div class="softNote">控制器状态超过 1 秒会标记为 STALE。引脚信息对应物理连接器。</div><div class="detailSectionLabel">流量</div><div class="body"><div class="r"><span class="rk2">状态 / 数据时效</span><span id="diagCan1TrafficState">—</span></div><div class="r"><span class="rk2">RX / 上次报文</span><span id="diagCan1Rx">—</span></div><div class="r"><span class="rk2">RX 调用 / 结果</span><span id="diagCan1Polls">—</span></div><div class="r"><span class="rk2">队列 · RX / TX</span><span id="diagCan1Queues">—</span></div><div class="r"><span class="rk2">TX 成功 / 被拒</span><span id="diagCan1Tx">—</span></div></div><div class="softNote">RX 总量和调用次数自启动以来累计。TX 成功和被拒数量自“重置统计”后累计。队列数据为当前快照。TX OK 表示报文已被驱动队列接受。</div><div class="detailSectionLabel">错误</div><div class="body"><div class="r"><span class="rk2">状态 / 数据时效</span><span id="diagCan1ErrorsState">—</span></div><div class="r"><span class="rk2">TEC / REC</span><span id="diagCan1Errors">—</span></div><div class="r"><span class="rk2">总线 / 仲裁 / TX 错误</span><span id="diagCan1DriverErrors">—</span></div><div class="r"><span class="rk2">RX 丢失 / 溢出</span><span id="diagCan1Loss">—</span></div></div><div class="softNote" id="diagCan1ErrorNote">TEC 和 REC 为当前快照。驱动错误和丢失计数自安装控制器后累计。</div><div class="detailSectionLabel">恢复</div><div class="body"><div class="r"><span class="rk2">状态 / 数据时效</span><span id="diagCan1RecoveryState">—</span></div><div class="r"><span class="rk2">BUS OFF</span><span id="diagCan1BusOff">—</span></div><div class="r"><span class="rk2">恢复次数 / 失败次数</span><span id="diagCan1Recovery">—</span></div></div><div class="softNote">BUS OFF 和恢复次数自“重置统计”后累计。重新初始化会重启所有物理控制器并重置驱动计数器。</div></div></div></section>
@@ -1481,6 +1481,7 @@ $('serviceEnter').onclick=async()=>{
   catch{serviceSettingsSaved=null;status.textContent='请求未确认，不会自动重试。'}
   finally{serviceSettingsBusy=false;serviceSettingsGeneration++;renderServiceSettings(serviceSettingsSaved)}
 };
+// BEGIN MODULE transport
 async function jget(url){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),4500);
  try{
@@ -1533,6 +1534,7 @@ function resetFailed(e){
  showMaintenance({maintenance:true,error:e.message});
  refreshMaintenance();
 }
+// END MODULE transport
 let reconnectWatchSeq=0,wifiDirty=false,blinkTimingDirty=false,blinkTimingSaving=false;const otaJustUpdated=new URLSearchParams(location.search).get('ota')==='1';
 function showReconnectScreen(title,sub,phase='rebooting'){const t=$('profileRebootTitle'),m=$('profileRebootSub'),w=$('profileRebootScreen');if(t)t.textContent=title||'正在重新连接 P4-CAN';if(m)m.textContent=sub||'等待仪表盘接入点…';if(w)w.classList.add('show');otaUiPhase=phase;setConn(true)}
 function forceHomeTop(){showPage('home');window.scrollTo({top:0,behavior:'auto'});requestAnimationFrame(()=>window.scrollTo(0,0));setTimeout(()=>window.scrollTo(0,0),80)}
@@ -1863,6 +1865,7 @@ function renderPhysicalCanLabels(profile){
  for(let n=1;n<=3;n++){const role=physicalCanRole(n,profile),home=$('homeCan'+n+'Name');if(home){home.dataset.role=role;const name=home.querySelector('.homeBusRole');if(name)name.textContent=role}document.querySelectorAll('[data-can-role="'+n+'"]').forEach(el=>el.textContent=role)}
  const yl=Number(profile)===1;$('diagCanATxCsv').textContent='CAN '+(yl?3:1)+' TX CSV';$('diagCanBTxCsv').textContent='CAN '+(yl?1:2)+' TX CSV';
 }
+// BEGIN MODULE diagnostics
 function diagValue(value){return value===undefined||value===null||value===''?'—':String(value)}
 function diagBytes(value){return typeof value==='number'&&Number.isFinite(value)?(value/1024).toFixed(1)+' KiB':'—'}
 function renderCanDiagnostics(s){
@@ -1884,6 +1887,15 @@ function renderCanDiagnostics(s){
   put('Tx',num('TxAccepted')+' / '+num('TxRejected'));put('BusOff',num('BusOffCount'));put('Recovery',num('Recoveries')+' / '+num('RecoveryFailures'));
  }
 }
+function renderTaskMetrics(s){
+ const names=['perfLighting','perfShift','perfWeb'];
+ const duration=n=>Number.isFinite(n)&&n>=0?(n/1000).toFixed(2):'—';
+ for(const key of names){
+   $(key).textContent=s[key+'Samples']?['LastUs','PeakUs','MaxGapUs'].map(field=>duration(s[key+field])).join(' / '):'—';
+ }
+ $('perfStack').textContent=names.map(k=>s[k+'StackMin']??'—').join(' / ');
+ $('perfConfig').textContent=Number.isFinite(s.perfConfigPeakMs)?s.perfConfigPeakMs+' ms / '+s.perfConfigOver14+' 次':'—';
+}
 function renderSystemDiagnostics(s,includeDiag=true){
  const put=(id,value)=>{$(id).textContent=diagValue(value)};
  if('fwVersion'in s){put('aboutFirmwareVersion',s.fwVersion);put('sysFw','P4-CAN FSD Lite '+s.fwVersion);put('profileVersion','P4-CAN · '+s.fwVersion)}
@@ -1892,6 +1904,7 @@ function renderSystemDiagnostics(s,includeDiag=true){
  if('uptimeS'in s)put('sysUptime',fmtUptime(s.uptimeS));if('chipModel'in s)put('diagChipCpu',diagValue(s.chipModel)+' · '+diagValue(s.cpuCores)+'核心 · '+diagValue(s.cpuFreqMHz)+' MHz');
  if('stackCanA'in s)put('sysStackCan',diagValue(s.stackCanA)+' / '+diagValue(s.stackCanB)+' B');
  if('stackCanSup'in s)put('sysStackSvc',[s.stackCanSup,s.stackWeb,s.stackS3xy].map(diagValue).join(' / ')+' B');
+ if('internalRamFreeBytes'in s)renderTaskMetrics(s);
  if('internalRamFreeBytes'in s){put('sysInternalRam',diagBytes(s.internalRamFreeBytes)+' / '+diagBytes(s.internalRamMinFreeBytes));put('sysInternalLargest',diagBytes(s.internalRamLargestBlockBytes));put('sysPsram',diagBytes(s.psramFreeBytes)+' / '+diagBytes(s.psramTotalBytes));put('sysPsramBlocks',diagBytes(s.psramMinFreeBytes)+' / '+diagBytes(s.psramLargestBlockBytes))}
  if('networkState'in s){put('diagNetworkState',s.networkState);put('diagHostedVersion',diagValue(s.hostedHostVersion)+' / '+diagValue(s.hostedC6Version));put('diagWifiState',typeof s.apStarted==='boolean'?(s.apStarted?'AP ON':s.wifiStarted?'STARTING':'OFF'):'—');put('diagWifiSsid',typeof s.apClients==='number'?s.apClients+'个客户端':'—');put('diagWifiAddress',s.apIp)}
  if('canHardReinit'in s){put('sysReinit',diagValue(s.canHardReinit)+' / '+diagValue(s.canHardReinitFail));put('sysReason',s.canLastHardDiagReasonName)}
@@ -1910,6 +1923,7 @@ async function fetchSys(prefetched=null){
  catch(e){if(selected()&&freshness)freshness.textContent='不可用 · 数值可能已过期'}
  finally{if(diagFetchBusy===request)diagFetchBusy=null}
 }
+// END MODULE diagnostics
 function fmtMs(v){v=Number(v)||0;return v>=1000?(v/1000).toFixed(v>=10000?1:2)+' s':v+' ms'}
 function esc(s){return String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 const actionOptions=[['none','None'],['accel_mode_toggle','加速模式切换'],['performance_mode','高性能模式'],['battery_preheat','电池预热'],['research_capture_a','研究记录 A'],['research_capture_b','研究记录 B'],['research_capture_c','研究记录 C'],['research_capture_d','研究记录 D'],['research_capture_reset','重置研究记录']];
@@ -2484,6 +2498,7 @@ setInterval(()=>{
 },3000);
 const pollLast={dcas:0,driverMonitoringRecovery:0,isaSuppressionRecovery:0,nag:0,blink:0,sum:0,summonRange:0,seat:0,sys:0,s3:0,ulc:0,autoLc:0,country:0,r79:0,humanLab:0,pedalMap:0,driverMon:0,summonHeartbeat:0,homeSnap:0,labSnap:0,settingsSnap:0,heartbeat:0};
 function activePanelId(){return document.querySelector('.panel.show')?.id||''}
+// BEGIN MODULE polling
 const activeReads=new Set();
 async function pollDue(k,ms,fn,now,force=false){
  if(activeReads.has(k)||(!force&&now-(pollLast[k]||0)<ms))return;
@@ -2521,6 +2536,7 @@ function pollTick(force=false){
  }
  else pollDue('heartbeat',3000,fetchHeartbeat,now,false);
 }
+// END MODULE polling
 function forcePoll(){Object.keys(pollLast).forEach(k=>pollLast[k]=0);pollTick(true)}
 setupSettingsPanels();
 // d6 iOS/WebKit viewport stability: preserve the main scroll position and the
