@@ -17,7 +17,7 @@ static inline bool configReadHealthy(Preferences &) { return true; }
 namespace configtxn {
 struct Keys { const char *a; const char *b; const char *commit; };
 enum class Result { Missing, Valid, Fault };
-constexpr size_t MaxPayload=64, Header=12;
+constexpr size_t MaxPayload=112, Header=12;
 inline void put32(uint8_t *p,uint32_t v){for(unsigned i=0;i<4;++i)p[i]=uint8_t(v>>(8*i));}
 inline uint32_t get32(const uint8_t *p){uint32_t v=0;for(unsigned i=0;i<4;++i)v|=uint32_t(p[i])<<(8*i);return v;}
 inline uint32_t crc(const uint8_t *data,size_t n){
@@ -63,7 +63,16 @@ inline bool writeVerified(Preferences &p,const char *key,const uint8_t *raw,size
   uint8_t read[Header+MaxPayload]={};
   return n<=sizeof(read)&&p.putBytes(key,raw,n)==n&&p.getBytesLength(key)==n&&p.getBytes(key,read,n)==n&&memcmp(raw,read,n)==0;
 }
-inline bool save(const char *ns,Keys k,const uint8_t *payload,size_t len){
+// Read only the acknowledged committed generation, ignoring any prepared
+// successor. A damaged marker is never guessed.
+inline Result loadCommitted(const char *ns,Keys k,uint8_t *out,size_t cap,size_t &len){
+  ConfigReadPreferences p;if(!p.begin(ns,true))return Result::Fault;
+  uint32_t gen=0;const auto status=generation(p,k,gen);
+  if(status!=Result::Valid)return status;
+  if(record(p,slot(k,gen),gen,out,cap,len))return Result::Valid;
+  return Result::Fault;
+}
+inline bool save(const char *ns,Keys k,const uint8_t *payload,size_t len,bool verifyCommit=true){
   if(!payload||!len||len>MaxPayload)return false;
   ConfigReadPreferences r; if(!r.begin(ns,true))return false;
   uint32_t gen=0;const auto status=generation(r,k,gen);r.end();
@@ -72,7 +81,11 @@ inline bool save(const char *ns,Keys k,const uint8_t *payload,size_t len){
   put32(raw+4,next);memcpy(raw+Header,payload,len);put32(raw+8,crc(raw,Header+len));
   Preferences p;if(!p.begin(ns,false))return false;
   uint8_t marker[8];put32(marker,next);put32(marker+4,~next);
-  const bool saved=writeVerified(p,slot(k,next),raw,Header+len)&&writeVerified(p,k.commit,marker,sizeof(marker));
+  // Preferences::putBytes acknowledges the NVS commit. For callers that
+  // stage/verify before committing, do not turn a successful final commit
+  // into a reported failure merely because a subsequent read is unavailable.
+  const bool saved=writeVerified(p,slot(k,next),raw,Header+len)&&
+    (verifyCommit?writeVerified(p,k.commit,marker,sizeof(marker)):p.putBytes(k.commit,marker,sizeof(marker))==sizeof(marker));
   p.end();return saved;
 }
 }

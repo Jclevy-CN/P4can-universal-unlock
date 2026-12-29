@@ -63,6 +63,18 @@ class CheckedPreferences {
       value = fallback;
     return value;
   }
+  int32_t getInt(const char *key, int32_t fallback = 0) {
+    int32_t value = fallback;
+    if (readable() && !accepted(nvs_get_i32(handle_, key, &value))) value=fallback;
+    return value;
+  }
+  bool readString(const char *key, char *value, size_t capacity) {
+    if(!capacity)return false;
+    value[0]='\0';
+    size_t size=capacity;
+    if(!readable()||!accepted(nvs_get_str(handle_,key,value,&size))){value[0]='\0';return false;}
+    return size>0&&size<=capacity&&value[size-1]=='\0';
+  }
   size_t getBytesLength(const char *key) {
     size_t size = 0u;
     if (readable() && !accepted(nvs_get_blob(handle_, key, nullptr, &size)))

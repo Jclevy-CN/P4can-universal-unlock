@@ -36,6 +36,7 @@ bool writeOk=true;
 volatile bool eapNrPriorityHold=false;
 std::map<std::string,uint32_t> nvs;
 std::map<std::string,std::vector<uint8_t>> blobs;
+static std::string failWriteKey;
 struct Preferences{
  size_t putUChar(const char*k,uint8_t v){return putUInt(k,v)?1:0;}
  uint8_t getUChar(const char*k,uint8_t v){return uint8_t(getUInt(k,v));}
@@ -43,7 +44,7 @@ struct Preferences{
  bool isKey(const char*k){return blobs.count(k)||nvs.count(k);}
  size_t getBytesLength(const char*k){return blobs.count(k)?blobs[k].size():0;}
  size_t getBytes(const char*k,void*out,size_t n){if(getBytesLength(k)!=n)return 0;memcpy(out,blobs[k].data(),n);return n;}
- size_t putBytes(const char*k,const void*in,size_t n){if(!writeOk)return 0;auto p=(const uint8_t*)in;blobs[k]={p,p+n};return n;}
+ size_t putBytes(const char*k,const void*in,size_t n){if(!writeOk||failWriteKey==k)return 0;auto p=(const uint8_t*)in;blobs[k]={p,p+n};return n;}
  uint32_t getUInt(const char*k,uint32_t v){auto it=nvs.find(k);return it==nvs.end()?v:it->second;}
  size_t putUInt(const char*k,uint32_t v){if(!writeOk)return 0;nvs[k]=v;return 4;}void end(){}
 };
@@ -110,7 +111,7 @@ void pedal(bool pressed,bool hard){
  lightingObserve(P4_CHASSIS,0x145,8,e,3,now);
  uint8_t d[8]={};d[2]=pressed?2:1;d[3]=hard?81:0;lightingObserve(P4_CHASSIS,0x39d,5,d,3,now);
 }
-void reset(){testVehicleProfile=VEHICLE_MODEL_Y_LEGACY;vehicleProfileSetupMode=vehicleProfileNvsError=false;bodyProfileSupported=true;lightingState={};bodySwitchArbiter={};brakeCounter=0;nvs.clear();blobs.clear();sent.clear();now=100;gear118Raw=4;nagCtx.vehicleSpeedRaw=1000;fresh();gateAPActive=true;lightingBrakeMode=0;lightingHighStrobePermission=lightingRearFogPermission=false;canTxAdministrativeHold=false;activeTurnSignalVariant=1;txSuccess=ready=true;passive=false;activeTurn=0;canTxBarrierState.epoch=3;}
+void reset(){lightingAutomation={};lightingCommittedConfig={};lightingConfigOk=true;lightingConfigBaseKnown=true;testVehicleProfile=VEHICLE_MODEL_Y_LEGACY;vehicleProfileSetupMode=vehicleProfileNvsError=false;bodyProfileSupported=true;lightingState={};bodySwitchArbiter={};brakeCounter=0;nvs.clear();blobs.clear();sent.clear();now=100;gear118Raw=4;nagCtx.vehicleSpeedRaw=1000;fresh();gateAPActive=true;lightingBrakeMode=0;lightingHighStrobePermission=lightingRearFogPermission=false;canTxAdministrativeHold=false;activeTurnSignalVariant=1;txSuccess=ready=true;passive=false;activeTurn=0;canTxBarrierState.epoch=3;}
 void rawStalk(uint8_t dir,uint8_t counter){uint8_t d[4]={0,uint8_t(0xc0u|(dir<<4)|counter),0xb0,0x31};d[0]=leftStalkChecksumPure(d,counter);lightingObserve(0,0x249,4,d,3,now);}
 void scroll(bool held,uint8_t mux=1,uint8_t bus=0){uint8_t d[8]={mux,uint8_t(held?0x20:0),uint8_t(held?0x3f:0),0,0,0,0,0x80};lightingObserve(bus,0x3c2,8,d,3,now);}
 void fogTemplate(){uint8_t d[8]={0x54,0x23,0x11,0x87,0x42,0x98,0xba,0xdc};lightingObserve(0,0x273,8,d,3,now);}
@@ -918,5 +919,33 @@ int main(){
  }
  assert(!train.due(6100,true,false,0)&&train.spent);
  assert(!train.due(6999,true,false,0)&&train.due(7000,true,false,0));
+
+ // Failure and retry of a partial patch must retain unrelated settings.
+ reset();LightingConfig savedConfig;savedConfig.fogAuto=1;savedConfig.blind=1;savedConfig.apBeam=1;
+ assert(lightingConfigSave(savedConfig));
+ server.args={{"highSec","8"}};writeOk=false;httpFfLightingUpdate();assert(server.status==503&&!lightingConfigOk);
+ assert(lightingConfigSnapshot().fogAuto&&lightingConfigSnapshot().blind&&lightingConfigSnapshot().apBeam);
+ writeOk=true;httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();
+ assert(lightingConfigOk&&lightingAmbientConfig.fogAuto&&lightingAmbientConfig.blind&&lightingAmbientConfig.apBeam&&lightingHighSec==8);
+ // Interrupted commit followed by reboot keeps the original edit base paused.
+ failWriteKey="ltCfgCommit";server.args={{"highSec","9"}};httpFfLightingUpdate();
+ assert(server.status==503);failWriteKey="";lightingSettingsLoad();
+ assert(!lightingConfigOk&&lightingConfigBaseKnown&&lightingConfigSnapshot().blind&&lightingConfigSnapshot().highSec==8);
+ httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();
+ assert(lightingConfigOk&&lightingAmbientConfig.blind&&lightingHighSec==9);
+ // An unreadable original is not a license to overwrite all settings.
+ blobs["ltCfgCommit"][0]^=1;lightingSettingsLoad();assert(!lightingConfigOk&&!lightingConfigBaseKnown);
+ httpFfLightingUpdate();assert(server.status==503);
+ // A sustained episode may not trigger twice after an unrelated save.
+ for(bool save:{false,true}){
+   reset();LightingConfig c;c.fogAuto=1;c.fogCooldown=10;c.fogWindow=5;c.fogDecelX10=50;
+   assert(lightingConfigSave(c));int events=0;
+   for(int i=0;i<=120;i++){
+     now=100+10*i;if(i%2==0)speedFrame(6000-i*8,i/2);accelFrame(-500,i);
+     if(lightingDecelConsume(lightingAutomation.decel,now))++events;
+     if(i==55&&save){server.args={{"highSec","8"}};httpFfLightingUpdate();assert(server.status==200);}
+   }
+   assert(events==1&&lightingAutomation.decel.events==1);
+ }
 
 }

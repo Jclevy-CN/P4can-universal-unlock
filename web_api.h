@@ -2251,48 +2251,91 @@ static bool wifiApConfigValid(const String &ssid, const String &password, String
   return true;
 }
 
-// One versioned NVS value avoids mixing credentials after an interrupted
-// update. Legacy keys are a migration source only before the first commit.
+// Staged/verified credential slots and an acknowledged commit marker. A
+// failed stage never replaces active credentials. apV1 and the old pair are
+// migration sources only when there is no committed slot.
 static constexpr const char *WIFI_AP_RECORD="apV1";
 static constexpr size_t WIFI_AP_SIZE=3+32+63+4;
-static void wifiApLoadConfig(String &ssid, String &password) {
-  wifiApBuildDefaultSsid(ssid);
-  password="12345678";
-  Preferences p;
-  if(!p.begin("wifiap",true))return;
+static constexpr configtxn::Keys wifiApKeys{"apA","apB","apCommit"};
+static bool wifiApDecode(const uint8_t *data,size_t n,String &ssid,String &password){
+  if(n!=WIFI_AP_SIZE||data[0]!=1||data[1]>32||data[2]>63||
+     configtxn::get32(data+98)!=configtxn::crc(data,98))return false;
   String name,pass;
-  if(p.isKey(WIFI_AP_RECORD)){
-    uint8_t data[WIFI_AP_SIZE]={};
-    const bool valid=p.getBytesLength(WIFI_AP_RECORD)==sizeof(data)&&
-      p.getBytes(WIFI_AP_RECORD,data,sizeof(data))==sizeof(data)&&
-      data[0]==1&&data[1]<=32&&data[2]<=63&&
-      configtxn::get32(data+98)==configtxn::crc(data,98);
-    if(valid){
-      name.concat(reinterpret_cast<const char*>(data+3),data[1]);
-      pass.concat(reinterpret_cast<const char*>(data+35),data[2]);
-    }
-  }else{
-    name=p.getString("ssid","");
-    pass=p.getString("pass","");
+  name.concat(reinterpret_cast<const char*>(data+3),data[1]);
+  pass.concat(reinterpret_cast<const char*>(data+35),data[2]);
+  if(!wifiApConfigValid(name,pass))return false;
+  ssid=name;password=pass;return true;
+}
+static bool wifiApLoadPrevious(String &ssid,String &password,uint32_t *generation=nullptr){
+  ConfigReadPreferences p;
+  uint32_t gen=0;uint8_t raw[WIFI_AP_SIZE];size_t n=0;
+  if(!p.begin("wifiap",true)||configtxn::generation(p,wifiApKeys,gen)!=configtxn::Result::Valid||
+     gen<=1u||!configtxn::record(p,configtxn::slot(wifiApKeys,gen-1u),gen-1u,raw,sizeof(raw),n))return false;
+  String name,pass;
+  if(!wifiApDecode(raw,n,name,pass)||pass=="12345678")return false;
+  ssid=name;password=pass;if(generation)*generation=gen-1u;return true;
+}
+static bool wifiApLoadConfig(String &ssid, String &password,bool *recovered=nullptr) {
+  if(recovered)*recovered=false;
+  ssid="";password="";
+  uint8_t data[WIFI_AP_SIZE]={};size_t n=0;
+  auto state=configtxn::loadCommitted("wifiap",wifiApKeys,data,sizeof(data),n);
+  if(state==configtxn::Result::Valid&&wifiApDecode(data,n,ssid,password))return true;
+  if(state!=configtxn::Result::Missing){
+    const bool ok=wifiApLoadPrevious(ssid,password);
+    if(recovered)*recovered=ok;
+    return ok;
   }
-  p.end();
-  if(wifiApConfigValid(name,pass)){ssid=name;password=pass;}
+  ConfigReadPreferences p;
+  if(!p.begin("wifiap",true))return false;
+  if(p.isKey(WIFI_AP_RECORD)){
+    const bool ok=p.getBytesLength(WIFI_AP_RECORD)==sizeof(data)&&
+      p.getBytes(WIFI_AP_RECORD,data,sizeof(data))==sizeof(data)&&configReadHealthy(p);
+    return ok&&wifiApDecode(data,sizeof(data),ssid,password);
+  }
+  const bool hasName=p.isKey("ssid"),hasPass=p.isKey("pass");
+  if(!configReadHealthy(p))return false;
+  if(!hasName&&!hasPass){wifiApBuildDefaultSsid(ssid);password="12345678";return true;}
+  if(!hasName||!hasPass)return false;
+#ifdef ARDUINO
+  char name[33]={},pass[64]={};
+  if(!p.readString("ssid",name,sizeof(name))||!p.readString("pass",pass,sizeof(pass))||!configReadHealthy(p))return false;
+  ssid=name;password=pass;
+#else
+  ssid=p.getString("ssid","");password=p.getString("pass","");
+#endif
+  return wifiApConfigValid(ssid,password);
 }
 
-static bool wifiApPersistConfig(const String &ssid, const String &password) {
-  if(!wifiApConfigValid(ssid,password))return false;
+static bool wifiApSaveRecord(const String &ssid,const String &password){
   uint8_t data[WIFI_AP_SIZE]={1,uint8_t(ssid.length()),uint8_t(password.length())};
   memcpy(data+3,ssid.c_str(),ssid.length());
   memcpy(data+35,password.c_str(),password.length());
   configtxn::put32(data+98,configtxn::crc(data,98));
-  Preferences p;
-  if(!p.begin("wifiap",false))return false;
-  uint8_t check[WIFI_AP_SIZE]={};
-  const bool ok=P4_CAN_DIAG_NVS_WRITE(5,p.putBytes(WIFI_AP_RECORD,data,sizeof(data)))==sizeof(data)&&
-    p.getBytesLength(WIFI_AP_RECORD)==sizeof(check)&&
-    p.getBytes(WIFI_AP_RECORD,check,sizeof(check))==sizeof(check)&&!memcmp(data,check,sizeof(data));
-  p.end();
-  return ok;
+  return configtxn::save("wifiap",wifiApKeys,data,sizeof(data),false);
+}
+static bool wifiApPersistConfig(const String &ssid, const String &password) {
+  if(!wifiApConfigValid(ssid,password))return false;
+  // Preserve valid legacy custom credentials as the first backup generation.
+  uint8_t raw[WIFI_AP_SIZE];size_t n=0;
+  const auto state=configtxn::loadCommitted("wifiap",wifiApKeys,raw,sizeof(raw),n);
+  String previousName,previousPass;
+  if(state==configtxn::Result::Fault||(state==configtxn::Result::Valid&&
+     (!wifiApDecode(raw,n,previousName,previousPass)))){
+    // If the active slot is damaged, keep the surviving backup committed
+    // before staging another write. Never overwrite the only good record.
+    uint32_t gen=0;
+    if(!wifiApLoadPrevious(previousName,previousPass,&gen))return false;
+    uint8_t marker[8];configtxn::put32(marker,gen);configtxn::put32(marker+4,~gen);
+    Preferences p;if(!p.begin("wifiap",false))return false;
+    const bool ok=p.putBytes(wifiApKeys.commit,marker,sizeof(marker))==sizeof(marker);
+    p.end();if(!ok)return false;
+  }
+  if(state==configtxn::Result::Missing){
+    if(wifiApLoadConfig(previousName,previousPass)&&previousPass!="12345678"&&
+       !wifiApSaveRecord(previousName,previousPass))return false;
+  }
+  return wifiApSaveRecord(ssid,password);
 }
 
 static bool wifiApStartOnce(const String &ssid, const String &password) {
@@ -2310,17 +2353,17 @@ static bool wifiApStartOnce(const String &ssid, const String &password) {
 }
 
 static bool wifiApActivate(const String &requestedSsid, const String &requestedPassword, bool allowFallback) {
-  if (!p4NetworkBeginWifi()) return false;
-  if (wifiApStartOnce(requestedSsid, requestedPassword)) return true;
-  if (!allowFallback || p4NetworkPhase != P4_NET_AP_FAILED) return false;
-
-  String fallbackSsid;
-  wifiApBuildDefaultSsid(fallbackSsid);
-  const String fallbackPassword = "12345678";
-  P4CAN_SERIAL_PRINTLN("WiFi: custom AP failed; restoring fail-safe default AP");
-  if (!wifiApStartOnce(fallbackSsid, fallbackPassword)) return false;
-  // A transient connection failure must not overwrite saved credentials.
-  return true;
+  if(!wifiApConfigValid(requestedSsid,requestedPassword)||!p4NetworkBeginWifi())return false;
+  const String oldName=wifiApActiveSsid,oldPass=wifiApActivePassword;
+  if(wifiApStartOnce(requestedSsid,requestedPassword))return true;
+  if(!allowFallback||p4NetworkPhase!=P4_NET_AP_FAILED)return false;
+  // Recover with a known custom credential only; never silently open the
+  // factory-password AP after a custom configuration or activation failure.
+  if(oldPass!="12345678"&&wifiApConfigValid(oldName,oldPass)&&
+     (oldName!=requestedSsid||oldPass!=requestedPassword)&&wifiApStartOnce(oldName,oldPass))return true;
+  String name,pass;
+  if(!wifiApLoadPrevious(name,pass)||(name==requestedSsid&&pass==requestedPassword))return false;
+  return wifiApStartOnce(name,pass);
 }
 
 // Called from setup before the web/BLE/USB writer tasks are launched. These
@@ -2334,8 +2377,7 @@ static void wifiApBootStart() {
         (unsigned long)p4NetworkHostVersion[2], (unsigned long)p4NetworkSlaveVersion[0],
         (unsigned long)p4NetworkSlaveVersion[1], (unsigned long)p4NetworkSlaveVersion[2]);
     String ssid, password;
-    wifiApLoadConfig(ssid, password);
-    ready = wifiApActivate(ssid, password, true);
+    ready = wifiApLoadConfig(ssid, password)&&wifiApActivate(ssid, password, true);
   }
   if (ready)
     Serial.printf("[P4-CAN WiFi] AP %s / http://192.168.4.1\n", wifiApActiveSsid.c_str());
@@ -2350,13 +2392,18 @@ static String wifiApJsonEscape(const String &in) {
 static String wifiApStatusJson() {
   String ssid = wifiApActiveSsid;
   String password = wifiApActivePassword;
-  if (!ssid.length() || !password.length()) wifiApLoadConfig(ssid, password);
+  String savedSsid,savedPassword;
+  bool recovered=false;
+  const bool savedOk=wifiApLoadConfig(savedSsid,savedPassword,&recovered);
   String j;
   j.reserve(ssid.length() + 120);
   JsonWriterArduino jw(j);
   jw.boolean("ok", true);
   jw.string("ssid", wifiApJsonEscape(ssid));
   jw.boolean("passwordIsDefault", password == "12345678");
+  jw.boolean("configReadOk",savedOk);
+  jw.boolean("configRecovered",recovered);
+  jw.boolean("activeMatchesSaved",savedOk&&ssid==savedSsid&&password==savedPassword);
   jw.string("ip", WiFi.softAPIP().toString());
   jw.string("networkState", p4NetworkPhaseName());
   jw.boolean("hostedWifiStarted", p4NetworkWifiStarted);
@@ -2383,7 +2430,7 @@ static void httpWifiApply() {
     password = wifiApActivePassword;
     if (!password.length()) {
       String currentSsid;
-      wifiApLoadConfig(currentSsid, password);
+      if(!wifiApLoadConfig(currentSsid,password)){server.send(503,"application/json","{\"ok\":false,\"error\":\"Saved Wi-Fi credentials unavailable\"}");return;}
     }
   }
   String err;
@@ -2580,7 +2627,7 @@ static void httpS3xyDeviceRename() {
     return;
   }
   if (name.length() > 24) name = name.substring(0, 24);
-  s3xyRegistryRename((uint8_t)slot, name);
+  if(!s3xyRegistryRename((uint8_t)slot,name)){server.send(503,"application/json","{\"ok\":false,\"error\":\"NVS save failed\"}");return;}
   server.send(200, "application/json", "{\"ok\":true}");
 }
 
@@ -2603,11 +2650,11 @@ static void httpS3xyDeviceAction() {
     server.send(409, "application/json", msg);
     return;
   }
-  const bool validGesture = s3xyRegistrySetAction((uint8_t)slot, gesture, action);
-  if (!validGesture) {
+  if (gesture!="single"&&gesture!="double"&&gesture!="long") {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid gesture\"}");
     return;
   }
+  if(!s3xyRegistrySetAction((uint8_t)slot,gesture,action)){server.send(503,"application/json","{\"ok\":false,\"error\":\"NVS save failed\"}");return;}
   server.send(200, "application/json", "{\"ok\":true}");
 }
 
@@ -6609,8 +6656,7 @@ static void webTask(void *arg) {
   while (!p4NetworkAllowsBle()) {
     if (p4NetworkBeginWifi()) {
       String ssid, password;
-      wifiApLoadConfig(ssid, password);
-      if (wifiApActivate(ssid, password, true)) break;
+      if (wifiApLoadConfig(ssid, password)&&wifiApActivate(ssid, password, true)) break;
     }
     vTaskDelay(pdMS_TO_TICKS(3000));
   }

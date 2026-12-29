@@ -136,6 +136,8 @@ struct LightingConfig {
 static_assert(sizeof(LightingConfig)==36,"lighting record format");
 static constexpr configtxn::Keys lightingConfigKeys{"ltCfgA","ltCfgB","ltCfgCommit"};
 static bool lightingConfigOk=true;
+static bool lightingConfigBaseKnown=true;
+static LightingConfig lightingCommittedConfig{};
 static LightingConfig lightingAmbientConfig;
 static uint8_t lightingAmbTmpPrevPreset=5u;
 static bool lightingAmbTmpPrevEnabled=false;
@@ -157,6 +159,7 @@ static bool lightingConfigValid(const LightingConfig &c){
 }
 static LightingConfig lightingConfigSnapshot(){
   portENTER_CRITICAL(&lightingSettingsMux);
+  if(!lightingConfigOk){const auto c=lightingCommittedConfig;portEXIT_CRITICAL(&lightingSettingsMux);return c;}
   LightingConfig c=lightingAmbientConfig;
   c.brakeMode=lightingBrakeMode;c.high=lightingHighStrobePermission;
   c.fog=lightingRearFogPermission;c.highSec=lightingHighSec;c.fogSec=lightingFogSec;
@@ -180,7 +183,16 @@ static void lightingConfigApplyLocked(const LightingConfig &c){
 }
 static void lightingSettingsLoad(){
   LightingConfig c;size_t n=0;
-  const auto state=configtxn::load("features",lightingConfigKeys,reinterpret_cast<uint8_t*>(&c),sizeof(c),n);
+  auto state=configtxn::load("features",lightingConfigKeys,reinterpret_cast<uint8_t*>(&c),sizeof(c),n);
+  // A staged but uncommitted replacement can pause execution after reboot.
+  // Recover the committed settings for subsequent editing without rearming.
+  const bool interrupted=state==configtxn::Result::Fault;
+  if(interrupted){
+    c={};n=0;
+    state=configtxn::loadCommitted("features",lightingConfigKeys,reinterpret_cast<uint8_t*>(&c),sizeof(c),n);
+    // Missing committed marker still permits reading the legacy base;
+    // the interrupted flag keeps execution paused. A corrupt marker does not.
+  }
   // v9 is the first record that can explicitly opt into the new hard mode.
   if(state==configtxn::Result::Valid&&c.version<9u){
     if(c.brakeMode==2u)c.brakeMode=0u;
@@ -232,19 +244,38 @@ static void lightingSettingsLoad(){
   }
   if(!lightingConfigOk)c={};
   portENTER_CRITICAL(&lightingSettingsMux);
-  lightingConfigApplyLocked(c);portEXIT_CRITICAL(&lightingSettingsMux);
+  lightingCommittedConfig=c;
+  lightingConfigBaseKnown=lightingConfigOk;
+  lightingConfigOk=lightingConfigOk&&!interrupted;
+  lightingConfigApplyLocked(lightingConfigOk?c:LightingConfig{});portEXIT_CRITICAL(&lightingSettingsMux);
 }
 static bool lightingConfigSave(const LightingConfig &candidate){
-  if(!lightingConfigValid(candidate)||!canTxBarrierMutex||
+  if(!lightingConfigBaseKnown||!lightingConfigValid(candidate)||!canTxBarrierMutex||
      xSemaphoreTake(canTxBarrierMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
-  const bool ok=configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&candidate),sizeof(candidate));
+  const bool ok=configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&candidate),sizeof(candidate),false);
   portENTER_CRITICAL(&lightingSettingsMux);
   const auto prior=lightingState;
   const auto solarBeforeSave=lightingAutomation.solar;
+  const auto decelBeforeSave=lightingAutomation.decel;
+  const auto previousConfig=lightingCommittedConfig;
+  const bool sameEpoch=lightingAutomation.epoch==canTxBarrierState.epoch&&lightingAutomation.epoch!=0;
   const bool keepSolar=ok&&prior.epoch==canTxBarrierState.epoch&&
     lightingAutomation.epoch==prior.epoch&&lightingSolarKnownPure(solarBeforeSave,millis());
   lightingConfigOk=ok;
+  if(ok)lightingCommittedConfig=candidate;
   lightingConfigApplyLocked(ok?candidate:LightingConfig{});
+  // Preserve episode/cooldown history across settings changes, including
+  // failed writes. Drop pending/partial requests; settings never replay them.
+  if(sameEpoch){
+    lightingAutomation.epoch=canTxBarrierState.epoch;
+    lightingAutomation.decel=decelBeforeSave;
+    lightingDecelBreakConfirmation(lightingAutomation.decel);
+    if(previousConfig.fogMinKph!=candidate.fogMinKph||previousConfig.fogDecelX10!=candidate.fogDecelX10||
+       previousConfig.fogWindow!=candidate.fogWindow){
+      lightingDecelClearSamples(lightingAutomation.decel);
+      lightingAutomation.decel.hasRate=false;
+    }
+  }
   // Changing brightness does not change solar position or renew its timestamp.
   if(keepSolar){
     lightingState.epoch=lightingAutomation.epoch=prior.epoch;

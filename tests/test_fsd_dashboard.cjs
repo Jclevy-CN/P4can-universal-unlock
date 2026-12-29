@@ -182,6 +182,11 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   const auto=field('s3AutoToggle');auto.checked=true;await auto.onchange({target:auto});
   assert(!auto.checked&&!field('autoSaveError').hidden);
   w.failSave=null;
+  // A network failure during an edit clears the stale edit marker.
+  speed.value='9';speed.dispatchEvent(new w.Event('input'));
+  w.failSave='/api/smartshift/stats';await w.fetchSmartShift();
+  await w.updateSmartShift('maxKph');w.failSave=null;await w.fetchSmartShift();
+  assert.equal(speed.value,'4');assert(!speed.disabled);
   const saveError=w.document.getElementById('lightingSaveError');
   assert(saveError.hidden);
   w.failLighting=true;

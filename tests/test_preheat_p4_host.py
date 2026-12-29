@@ -36,6 +36,7 @@ static uint32_t nowMs=100000,canInitTime=0,p4CanRxCount[3]={10000,0,0},p4CanLast
 static bool passive=false,canTxAdministrativeHold=false,maintenance=false,nvsOpen=true,nvsWrite=true;
 static std::map<std::string,int32_t> nvs;
 static std::function<void()> onReadBack;
+static bool stageReadable=true,commitWritable=true;
 static bool nonSummonAdmission=true;static unsigned nvsBeginCount=0;
 using TickType_t=uint32_t;
 constexpr int pdTRUE=1;constexpr uint32_t portMAX_DELAY=UINT32_MAX;
@@ -50,8 +51,8 @@ struct Preferences{
  void end(){}
  bool getBool(const char*k,bool d){bool value=nvs.count(k)?nvs[k]!=0:d;if(onReadBack){auto f=onReadBack;onReadBack=nullptr;f();}return value;}
  size_t putBool(const char*k,bool v){if(!nvsWrite)return 0;nvs[k]=v;return 1;}
- int32_t getInt(const char*k,int32_t d){int32_t value=nvs.count(k)?nvs[k]:d;if(onReadBack){auto f=onReadBack;onReadBack=nullptr;f();}return value;}
- size_t putInt(const char*k,int32_t v){if(!nvsWrite)return 0;nvs[k]=v;return 4;}
+ int32_t getInt(const char*k,int32_t d){if(!stageReadable&&!strcmp(k,"stateStage"))return d;int32_t value=nvs.count(k)?nvs[k]:d;if(onReadBack){auto f=onReadBack;onReadBack=nullptr;f();}return value;}
+ size_t putInt(const char*k,int32_t v){if(!nvsWrite||(!commitWritable&&!strcmp(k,"stateV2")))return 0;nvs[k]=v;return 4;}
 };
 uint32_t millis(){return nowMs;}uint32_t micros(){return nowMs*1000;}
 bool canUsbPassive(){return passive;}bool canMaintenanceActive(){return maintenance;}
@@ -83,6 +84,13 @@ void actualServiceOrder(){
 int main(){
  assert(preheatSettingsQuiesceForMaintenance());
  preheatMenuLoad();assert(!preheatMenuEnabled&&!preheatEnabled);
+ // A failed verification or commit of an enable cannot appear enabled after reboot.
+ assert(preheatSetEnabled(false));
+ stageReadable=false;assert(!preheatSetBoth(true,355)&&!preheatEnabled);
+ stageReadable=true;preheatMenuLoad();assert(!preheatEnabled);
+ commitWritable=false;assert(!preheatSetBoth(true,355)&&!preheatEnabled);
+ commitWritable=true;preheatMenuLoad();assert(!preheatEnabled);
+ assert(preheatSetEnabled(false));nvs.clear();preheatMenuLoad();
 #ifdef PREHEAT_MAINTENANCE_REGRESSION
  maintenance=true;nvs.clear();togglePreheatEnabledFromButton();
  assert(!preheatEnabled&&!nvs.count("stateV2") && "button arriving after reset may not recreate enabled NVS");

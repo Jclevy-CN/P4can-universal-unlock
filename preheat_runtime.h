@@ -1,6 +1,9 @@
 #pragma once
 #include "can_error_diag_macros.h"
 #include "preheat_pure.h"
+#ifdef ARDUINO
+#include "nvs_checked.h"
+#endif
 #include "vehicle_profile.h"
 #include <string.h>
 
@@ -422,16 +425,19 @@ static bool preheatNvsWrite(const char *key, bool value) {
   return ok;
 }
 
-// One NVS scalar per transaction: format tag, target in tenths, enabled bit.
-// The legacy pair is read only when the new record does not exist.
+// Verify a prepared scalar before publishing it to the existing committed
+// key. An interrupted preparation never re-arms preheat at startup.
+// putInt acknowledges the NVS commit; no fallible read follows publication.
 static constexpr const char *PREHEAT_STATE_KEY="stateV2";
+static constexpr const char *PREHEAT_STAGE_KEY="stateStage";
 static constexpr int32_t PREHEAT_STATE_TAG=0x50480000;
 static bool preheatStoreState(bool enabled,int16_t target){
   const int32_t packed=PREHEAT_STATE_TAG|(int32_t(target)<<1)|(enabled?1:0);
   Preferences p;
   if(!p.begin(PREHEAT_NVS_NAMESPACE,false))return false;
-  const bool ok=P4_CAN_DIAG_NVS_WRITE(3,p.putInt(PREHEAT_STATE_KEY,packed))==sizeof(packed)&&
-                p.getInt(PREHEAT_STATE_KEY,-1)==packed;
+  const bool ok=P4_CAN_DIAG_NVS_WRITE(3,p.putInt(PREHEAT_STAGE_KEY,packed))==sizeof(packed)&&
+                p.getInt(PREHEAT_STAGE_KEY,-1)==packed&&
+                P4_CAN_DIAG_NVS_WRITE(3,p.putInt(PREHEAT_STATE_KEY,packed))==sizeof(packed);
   p.end();
   return ok;
 }
@@ -441,25 +447,34 @@ static void preheatMenuLoad() {
   if (!preheatSettingsMutex) preheatSettingsMutex = xSemaphoreCreateMutex();
   PreheatSettingsLock settings(portMAX_DELAY);
   if (!settings.held) { preheatEnabled = false; preheatMenuEnabled = false; return; }
+#ifdef ARDUINO
+  CheckedPreferences prefs;
+#else
   Preferences prefs;
+#endif
   // A failed configuration access leaves the tab hidden and the engine stopped
   // rather than enabling a CAN transmitter by default.
   bool menu = false;
   bool enabled = false;
   int16_t target = PREHEAT_TARGET_DEFAULT_CX10;
-  if (prefs.begin(PREHEAT_NVS_NAMESPACE, false)) {
+  if (prefs.begin(PREHEAT_NVS_NAMESPACE, true)) {
     menu = prefs.getBool(PREHEAT_NVS_MENU_KEY, false);
+    const bool staged=prefs.isKey(PREHEAT_STAGE_KEY);
+    const int32_t prepared=staged?prefs.getInt(PREHEAT_STAGE_KEY,-1):-1;
     if(prefs.isKey(PREHEAT_STATE_KEY)){
       const int32_t packed=prefs.getInt(PREHEAT_STATE_KEY,-1);
       const int32_t temp=(packed&0xffff)>>1;
       if((packed&0xffff0000u)==PREHEAT_STATE_TAG&&temp==preheatClampTargetCx10(temp)){
         target=int16_t(temp);
-        enabled=(packed&1)!=0;
+        enabled=(packed&1)!=0&&(!staged||prepared==packed);
       }
     }else{
-      enabled=prefs.getBool(PREHEAT_NVS_ENABLED_KEY,false);
+      enabled=!staged&&prefs.getBool(PREHEAT_NVS_ENABLED_KEY,false);
       target=preheatClampTargetCx10(prefs.getInt(PREHEAT_NVS_TARGET_KEY,PREHEAT_TARGET_DEFAULT_CX10));
     }
+#ifdef ARDUINO
+    if(!prefs.ok()){menu=false;enabled=false;}
+#endif
     prefs.end();
   }
   // The two switches are read independently. `menu` only decides whether the
@@ -517,6 +532,14 @@ static bool preheatUpdateLocked(bool setEnabled,bool enabled,int16_t target) {
     canTxCancellationGenerationAdvance(&preheatTxGeneration);
     preheatRuntimeResetUnderTxBarrier();
     preheatAutoOffPersistPending=true;
+    preheatPersistAttempted=false;
+  }
+  // Do not publish another enable over an uncommitted stop. If the previous
+  // OFF was still pending, make it durable first so a failed re-enable cannot
+  // reboot into the earlier ON record.
+  if(setEnabled&&enabled&&preheatAutoOffPersistPending){
+    if(!preheatStoreState(false,preheatTargetCx10))return false;
+    preheatAutoOffPersistPending=false;
     preheatPersistAttempted=false;
   }
   if(!preheatStoreState(enabled,target))return false;

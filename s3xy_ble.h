@@ -697,8 +697,16 @@ static void s3xyDefaultName(uint8_t slot, char *out, size_t outLen) {
   snprintf(out, outLen, "S3XY Button %02u", (unsigned)(slot + 1));
 }
 
+static SemaphoreHandle_t s3xyRegistryWriteMutex=nullptr;
+struct S3xyRegistryWriteLock {
+  bool held;
+  S3xyRegistryWriteLock():held(s3xyRegistryWriteMutex&&xSemaphoreTake(s3xyRegistryWriteMutex,portMAX_DELAY)==pdTRUE){}
+  ~S3xyRegistryWriteLock(){if(held)xSemaphoreGive(s3xyRegistryWriteMutex);}
+};
+
 static void s3xyRegistrySaveSlot(uint8_t slot) {
   if (slot >= S3XY_MAX_DEVICES) return;
+  S3xyRegistryWriteLock lock;if(!lock.held)return;
   bool used;
   char addr[24], name[28], idHex[64];
   uint8_t peerId[S3XY_PEER_ID_MAX] = {};
@@ -779,40 +787,65 @@ static void s3xyRegistrySaveSlot(uint8_t slot) {
     s3xyLogPush(S3XY_LOG_ERROR, "3D49 NVS read-back verification FAILED", peerId, peerIdLen, -127, (int8_t)slot);
 }
 
-// Callers retain HTTP validation, including name normalization and profile
-// admission. SaveSlot remains best-effort: these edits do not claim durable
-// persistence. The action result reports only whether the gesture is known.
-static void s3xyRegistryRename(uint8_t slot, const String &name) {
+// Persist only the field being edited, before publishing it to the runtime.
+// Full slot saves share the same mutex and cannot overwrite a newer edit
+// using a snapshot taken before that edit.
+static bool s3xyRegistryRename(uint8_t slot, const String &name) {
+  S3xyRegistryWriteLock lock;
+  if(!lock.held||slot>=S3XY_MAX_DEVICES||!name.length()||name.length()>=sizeof(s3xyDevices[slot].name))return false;
+  char address[24]={};
   portENTER_CRITICAL(&s3xyMux);
-  strncpy(s3xyDevices[slot].name, name.c_str(), sizeof(s3xyDevices[slot].name) - 1);
-  s3xyDevices[slot].name[sizeof(s3xyDevices[slot].name) - 1] = '\0';
+  const bool used=s3xyDevices[slot].used;
+  memcpy(address,s3xyDevices[slot].address,sizeof(address));
   portEXIT_CRITICAL(&s3xyMux);
-  s3xyRegistrySaveSlot((uint8_t)slot);
+  if(!used)return false;
+  const String key="n"+String(slot);
+  Preferences p;if(!p.begin("s3xyreg",false))return false;
+  const bool saved=P4_CAN_DIAG_NVS_WRITE(2,p.putString(key.c_str(),name.c_str()))==name.length();
+  p.end();if(!saved)return false;
+  portENTER_CRITICAL(&s3xyMux);
+  const bool same=s3xyDevices[slot].used&&!memcmp(address,s3xyDevices[slot].address,sizeof(address));
+  if(same){strncpy(s3xyDevices[slot].name,name.c_str(),sizeof(s3xyDevices[slot].name)-1);s3xyDevices[slot].name[sizeof(s3xyDevices[slot].name)-1]='\0';}
+  portEXIT_CRITICAL(&s3xyMux);
+  return same;
 }
 
 static bool s3xyRegistrySetAction(uint8_t slot, const String &gesture, uint8_t action) {
-  bool validGesture = true;
+  S3xyRegistryWriteLock lock;
+  const char *prefix=gesture=="single"?"s":gesture=="double"?"d":gesture=="long"?"l":nullptr;
+  if(!lock.held||slot>=S3XY_MAX_DEVICES||!prefix)return false;
+  char address[24]={};
   portENTER_CRITICAL(&s3xyMux);
-  if (gesture == "single") s3xyDevices[slot].singleAction = action;
-  else if (gesture == "double") s3xyDevices[slot].doubleAction = action;
-  else if (gesture == "long") s3xyDevices[slot].longAction = action;
-  else validGesture = false;
+  const bool used=s3xyDevices[slot].used;
+  memcpy(address,s3xyDevices[slot].address,sizeof(address));
   portEXIT_CRITICAL(&s3xyMux);
-  if (!validGesture) return false;
-  s3xyRegistrySaveSlot(slot);
-  return true;
+  if(!used)return false;
+  const String key=String(prefix)+String(slot);
+  Preferences p;if(!p.begin("s3xyreg",false))return false;
+  const bool saved=P4_CAN_DIAG_NVS_WRITE(2,p.putUChar(key.c_str(),action))==1;
+  p.end();if(!saved)return false;
+  portENTER_CRITICAL(&s3xyMux);
+  const bool same=s3xyDevices[slot].used&&!memcmp(address,s3xyDevices[slot].address,sizeof(address));
+  if(same){
+    if(gesture=="single")s3xyDevices[slot].singleAction=action;
+    else if(gesture=="double")s3xyDevices[slot].doubleAction=action;
+    else s3xyDevices[slot].longAction=action;
+  }
+  portEXIT_CRITICAL(&s3xyMux);
+  return same;
 }
 
 static bool s3xyPersistAuto(const char *ns,const char *key,bool enabled){
   Preferences p;
   if(!p.begin(ns,false))return false;
-  const bool ok=P4_CAN_DIAG_NVS_WRITE(2,p.putBool(key,enabled))==1&&p.getBool(key,!enabled)==enabled;
+  const bool ok=P4_CAN_DIAG_NVS_WRITE(2,p.putBool(key,enabled))==1;
   p.end();
   return ok;
 }
 
 static bool s3xyRegistrySetAutoConnect(uint8_t slot, bool enabled) {
-  if(slot>=S3XY_MAX_DEVICES)return false;
+  S3xyRegistryWriteLock lock;
+  if(!lock.held||slot>=S3XY_MAX_DEVICES)return false;
   const String key="c"+String(slot);
   if(!s3xyPersistAuto("s3xyreg",key.c_str(),enabled))return false;
   const uint32_t now = millis();
@@ -911,6 +944,7 @@ static void s3xyRegistryClearSlotRuntime(uint8_t slot, bool keepClient = true) {
 }
 
 static void s3xyAutoLoadConfig() {
+  if(!s3xyRegistryWriteMutex)s3xyRegistryWriteMutex=xSemaphoreCreateMutex();
   bool autoEnabled = true;
   bool bluetoothEnabled = false;
   String oldAddr;

@@ -34,8 +34,7 @@ static inline void ffLightingTask(void *arg) { lightingTask(arg); }
 
 // Preserve the other lamp settings when toggling strobe.
 static inline bool ffLightingSetStrobe(bool on) {
-  return lightingSettingsSave(lightingBrakeMode,
-                              on, lightingRearFogPermission);
+  auto c=lightingConfigSnapshot();c.high=on;return lightingConfigSave(c);
 }
 static inline bool ffLightStrobeOwns249() {
   portENTER_CRITICAL(&lightingSettingsMux);
@@ -48,10 +47,12 @@ static inline bool ffLightStrobeOwns249() {
 static String ffLightingConfigJson() {
   portENTER_CRITICAL(&lightingSettingsMux);
   const bool configOk=lightingConfigOk;
+  const bool configBaseKnown=lightingConfigBaseKnown;
+  const auto saved=lightingCommittedConfig;
   const bool beamRunning=lightingState.beam.running;
-  const bool strobe = lightingHighStrobePermission;
-  const bool fog = lightingRearFogPermission;
-  const uint8_t brakeMode = lightingBrakeMode;
+  const bool strobe = configOk?lightingHighStrobePermission:saved.high;
+  const bool fog = configOk?lightingRearFogPermission:saved.fog;
+  const uint8_t brakeMode = configOk?lightingBrakeMode:saved.brakeMode;
   const auto brakeDecision=lightingState.brakeDecision;
   const bool strobeRunning = lightingState.strobe.high.armed;
   const bool fogRunning = lightingState.strobe.fogEdges != 0u;
@@ -68,10 +69,10 @@ static String ffLightingConfigJson() {
   // 无杆车注入计数：区分「手势没触发」和「发了但灯不亮」。
   const uint32_t high3c2Tx = lighting3c2Tx;
   // 氛围闪：开关/颜色/模式/状态 + 车机 0x679 模板是否收到。
-  const bool ambEnabled = lightingAmbientEnabled;
-  const uint8_t ambPreset = lightingAmbientPreset, ambMode = lightingAmbientMode;
-  const uint8_t ambHi = lightingAmbientHi, ambLo = lightingAmbientLo, ambRate = lightingAmbientRate;
-  const uint8_t ambColor2 = lightingAmbientColor2;
+  const bool ambEnabled = configOk?lightingAmbientEnabled:saved.ambient;
+  const uint8_t ambPreset = configOk?lightingAmbientPreset:saved.preset, ambMode = configOk?lightingAmbientMode:saved.mode;
+  const uint8_t ambHi = configOk?lightingAmbientHi:saved.hi, ambLo = configOk?lightingAmbientLo:saved.lo, ambRate = configOk?lightingAmbientRate:saved.rate;
+  const uint8_t ambColor2 = configOk?lightingAmbientColor2:saved.color2;
   const uint32_t ambNow = millis();
   const bool ambActive = lightingAmbientPhaseActivePure(lightingState.ambPhase2,ambNow) ||
                          lightingAmbientPhaseActivePure(lightingState.ambPhase3,ambNow);
@@ -82,7 +83,7 @@ static String ffLightingConfigJson() {
   const auto blindChassis=lightingAutomation.blind[P4_CHASSIS];
   const bool diagEpoch=lightingAutomation.epoch==lightingState.epoch;
   const bool blindFresh=diagEpoch&&lightingBlindFreshPure(blindParty,ambNow);
-  const auto ambConfig=lightingAmbientConfig;
+  const auto ambConfig=configOk?lightingAmbientConfig:saved;
   const auto sunlight=lightingAmbientBlindSnapshot(ambNow);
   const auto solar=lightingAutomation.solar;
   const auto blindLevel=lightingAmbientBlindLevel(sunlight,ambConfig.blindDay,ambConfig.blindNight);
@@ -111,6 +112,7 @@ static String ffLightingConfigJson() {
 
   String j = "{";
   j += "\"configOk\":"; j += configOk ? "true" : "false";
+  j += ",\"configBaseKnown\":"; j += configBaseKnown ? "true" : "false";
   j += ",\"apForcedHighBeam\":"; j += ambConfig.apBeam ? "true" : "false";
   j += ",\"apBeamRunning\":"; j += beamRunning ? "true" : "false";
   j += ",\"apBeamSupported\":"; j += lightingApSupported() ? "true" : "false";
@@ -135,21 +137,21 @@ static String ffLightingConfigJson() {
   j += ",\"fogEdge\":"; j += String((unsigned)fogEdge);
   j += ",\"fogPress\":"; j += String((unsigned)fogPress);
   // 爆闪时长（秒），默认 6，范围 2-15；与开关位域分开存。
-  j += ",\"highSec\":"; j += String((unsigned)lightingHighSec);
-  j += ",\"fogCount\":"; j += String((unsigned)(lightingFogSec*5u));
+  j += ",\"highSec\":"; j += String((unsigned)(configOk?lightingHighSec:saved.highSec));
+  j += ",\"fogCount\":"; j += String((unsigned)((configOk?lightingFogSec:saved.fogSec)*5u));
   j += ",\"fogRemaining\":"; j += String((unsigned)((fogEdge+1u)/2u));
-  j += ",\"fogSec\":"; j += String((unsigned)lightingFogSec);
+  j += ",\"fogSec\":"; j += String((unsigned)(configOk?lightingFogSec:saved.fogSec));
   j += ",\"secMin\":"; j += String((unsigned)LIGHTING_SEC_MIN);
   j += ",\"secMax\":"; j += String((unsigned)LIGHTING_SEC_MAX);
   // 远光触发方式：0=三连 1=按住 2=二合一。三档对车型一致，只换输入源。
-  j += ",\"highTrig\":"; j += String((unsigned)lightingHighTriggerEff());
+  j += ",\"highTrig\":"; j += String((unsigned)(configOk?lightingHighTriggerEff():saved.highTrig));
   // 0x3C2 MUX1 是否已收到：无杆车的远光按钮只有收到它才有信号可读。
   j += ",\"pressSupported\":"; j += lightingSeenVcleftPress ? "true" : "false";
   // 后雾灯触发方式：0=旧手势 1=左滚轮双击（默认）
-  j += ",\"fogTrig\":"; j += String((unsigned)lightingFogTrigger);
+  j += ",\"fogTrig\":"; j += String((unsigned)(configOk?lightingFogTrigger:saved.fogTrig));
   // 远光爆闪频率：半周期毫秒，越小越快（40-250，默认 70 ≈ 7.1 Hz）
-  j += ",\"highHalf\":"; j += String((unsigned)lightingHighHalfMs);
-  j += ",\"highShare\":"; j += String((unsigned)lightingHighShare);
+  j += ",\"highHalf\":"; j += String((unsigned)(configOk?lightingHighHalfMs:saved.half));
+  j += ",\"highShare\":"; j += String((unsigned)(configOk?lightingHighShare:saved.share));
   j += ",\"halfMin\":"; j += String((unsigned)LIGHTING_HIGH_HALF_MIN_MS);
   j += ",\"halfMax\":"; j += String((unsigned)LIGHTING_HIGH_HALF_MAX_MS);
   // 频闪诊断：本次爆闪内的最大翻转间隔 / 被吞掉的半周期数 / 翻转次数。
@@ -169,7 +171,7 @@ static String ffLightingConfigJson() {
   j += ",\"ambientLo\":"; j += String((unsigned)ambLo);
   j += ",\"ambientRate\":"; j += String((unsigned)ambRate);
   j += ",\"ambientColor2\":"; j += String((unsigned)ambColor2);
-  j += ",\"ambientActive\":"; j += (ambEnabled && ambActive) ? "true" : "false";
+  j += ",\"ambientActive\":"; j += (configOk && ambEnabled && ambActive) ? "true" : "false";
   j += ",\"ambientTemplate\":"; j += ambCar ? "true" : "false";
   j += ",\"ambientOemBusy\":"; j += ambientOemBusy ? "true" : "false";
   j += ",\"ambientOwner\":"; j += String((unsigned)(ambApplied?ambOwner:LightingAmbientOwner::None));
