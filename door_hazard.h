@@ -91,6 +91,7 @@ struct Runtime {
   uint8_t openBits = 0;
   uint32_t doorMs = 0;
   uint32_t doorSeenMs[4] = {};
+  bool doorValid[4] = {};
   bool baselineClosed = false;
   uint32_t allClosedMs = 0;
   bool prevAnyOpen = false;
@@ -110,11 +111,12 @@ struct Runtime {
   uint32_t commandMs = 0;
   bool autoOwned = false;
   bool handoffRequired = false; // Sticky until fresh OFF or explicit manual action.
-  uint8_t handoffReason = 0; // 1=observation loss, 2=feedback uncertainty, 3=config change
+  uint8_t handoffReason = 0; // 1=observation loss, 2=feedback uncertainty, 3=config change, 4=close window timeout
   bool closeLatch = false;     // 关门后待熄灭：只等待首次有效发送窗口
   uint32_t autoOnMs = 0;       // 自动点亮时刻，用于 5 分钟兜底熄灭
   uint32_t closeLatchMs = 0;   // 关灯意图起始时刻
-  uint32_t userSuppressUntil = 0;
+  bool userSuppressed = false;
+  uint32_t manualPressMs = 0;
   // 自发回环
   bool selfSent = false;
   uint32_t selfSentMs = 0;
@@ -139,6 +141,24 @@ static doorhazard::Config doorHzCfg;
 static doorhazard::Runtime doorHzRt;
 static bool doorHzRxMissed = false;
 
+// Keep raw frames in receive order, including manual presses. Never wait for
+// flash or a sender from RX. Only copy bytes under the short queue spinlock.
+struct DoorObservation {
+  uint32_t ms, epoch;
+  uint16_t id;
+  uint8_t dlc, data[8];
+};
+static constexpr unsigned DOOR_RX_CAPACITY = 16;
+static DoorObservation doorRx[DOOR_RX_CAPACITY];
+static unsigned doorRxCount = 0;
+static portMUX_TYPE doorRxMux = portMUX_INITIALIZER_UNLOCKED;
+
+static void doorClearQueueLocked() {
+  portENTER_CRITICAL(&doorRxMux);
+  doorRxCount = 0;
+  portEXIT_CRITICAL(&doorRxMux);
+}
+
 // Shared with recovery, Web configuration and the final CAN enqueue. Never
 // wait on the barrier from a receive task, and never send outside it.
 struct DoorHazardGuard {
@@ -159,6 +179,7 @@ static bool doorHazardSupported() {
 // ownership, stored observations or a pending toggle across an invalidation.
 static void doorHazardInvalidateLocked(uint8_t reason = 1u) {
   bodySwitchDoorCancel(bodySwitchArbiter);
+  doorClearQueueLocked();
   auto &rt = doorHzRt;
   const auto old = rt;
   rt = {};
@@ -275,7 +296,7 @@ static inline bool doorHazardBusOk() {
 static bool doorHazardDoorsFresh(const doorhazard::Runtime &rt, const doorhazard::Config &cfg, uint32_t now) {
   if (!cfg.doors) return false;
   for (uint8_t i = 0; i < 4; ++i) {
-    if ((cfg.doors & (1u << i)) && (!rt.doorSeenMs[i] ||
+    if ((cfg.doors & (1u << i)) && (!rt.doorValid[i] ||
         uint32_t(now - rt.doorSeenMs[i]) > doorhazard::DOOR_MAX_AGE_MS)) return false;
   }
   return true;
@@ -294,7 +315,7 @@ static inline uint32_t doorHazardHoldMs() {
 // 没认领过灯（车主自己开的不算我们的）→ 视为已满足，保持旧行为。
 static inline bool doorHazardHoldSatisfied(uint32_t now) {
   auto &rt = doorHzRt;
-  if (!rt.autoOwned || rt.autoOnMs == 0u) return true;
+  if (!rt.autoOwned) return true;
   return (uint32_t)(now - rt.autoOnMs) >= doorHazardHoldMs();
 }
 
@@ -329,32 +350,25 @@ static bool doorHazardSendPulse(uint32_t now, bool press, bool *deferred = nullp
   }
   rt.txOk++;
   rt.selfSent = true;
-  rt.selfSentMs = now ? now : 1u;
+  rt.selfSentMs = now;
   rt.selfDlc = out.can_dlc;
   memcpy(rt.selfData, out.data, out.can_dlc);
   if (press) { rt.selfPressSeen = true; rt.selfPressMs = now; }
   return true;
 }
 
-// 接收分发。bus 只认 P4_BODY。
-static void doorHazardObserve(uint8_t bus, uint16_t id, const uint8_t *d, uint8_t dlc,
-                              uint32_t nowMs, uint32_t epoch) {
-  if (bus != P4_BODY || !doorHazardSupported() || d == nullptr || dlc > 8u ||
-      (id != doorhazard::ID_DOOR_L && id != doorhazard::ID_DOOR_R &&
-       id != doorhazard::ID_LIGHTING && id != doorhazard::ID_SWITCH_L)) return;
-  DoorHazardGuard guard;
-  if (!guard.held || !epoch || epoch != canTxBarrierState.epoch) {
-    __atomic_store_n(&doorHzRxMissed, true, __ATOMIC_RELEASE);
-    return;
-  }
-  if (__atomic_exchange_n(&doorHzRxMissed, false, __ATOMIC_ACQ_REL)) doorHazardInvalidateLocked();
-  const uint32_t now = nowMs ? nowMs : 1u;
+static void doorApplyObservationLocked(const DoorObservation &obs) {
+  const uint16_t id = obs.id;
+  const uint8_t *d = obs.data;
+  const uint8_t dlc = obs.dlc;
+  const uint32_t nowMs = obs.ms;
+  const uint32_t now = nowMs;
   auto &rt = doorHzRt;
 
   if (id == doorhazard::ID_DOOR_L || id == doorhazard::ID_DOOR_R) {
     if (dlc < 1u) {
       const uint8_t idx = id == doorhazard::ID_DOOR_L ? 0u : 1u;
-      rt.doorSeenMs[idx] = rt.doorSeenMs[idx + 2u] = 0u;
+      rt.doorValid[idx] = rt.doorValid[idx + 2u] = false;
       return;
     }
     const uint8_t lo = (uint8_t)(d[0] & 0x0Fu);
@@ -363,6 +377,7 @@ static void doorHazardObserve(uint8_t bus, uint16_t id, const uint8_t *d, uint8_
     const uint8_t frontIdx = (id == doorhazard::ID_DOOR_L) ? 0u : 1u;
     const bool a = doorHazardNibble(lo, rt.doorOpen[frontIdx]);
     const bool b = doorHazardNibble(hi, rt.doorOpen[frontIdx + 2u]);
+    rt.doorValid[frontIdx] = a; rt.doorValid[frontIdx + 2u] = b;
     rt.doorSeenMs[frontIdx] = a ? now : 0u;
     rt.doorSeenMs[frontIdx + 2u] = b ? now : 0u;
     if (!a && !b) return;   // 整帧都是 SNA/未知：什么都不动
@@ -395,7 +410,7 @@ static void doorHazardObserve(uint8_t bus, uint16_t id, const uint8_t *d, uint8_
     if ((d[0] & 0x03u) != 0u) return;   // 只认 MUX0
     rt.rx3C2++;
     // 自发回环：刚发的那帧原样回来，不算原车帧，也不算「车主在按」。
-    const bool echo = rt.selfSent && rt.selfSentMs != 0u &&
+    const bool echo = rt.selfSent &&
                       (uint32_t)(now - rt.selfSentMs) <= doorhazard::ECHO_WINDOW_MS &&
                       dlc == rt.selfDlc && memcmp(d, rt.selfData, dlc) == 0;
     if (echo) {
@@ -417,7 +432,8 @@ static void doorHazardObserve(uint8_t bus, uint16_t id, const uint8_t *d, uint8_
       if (rt.selfPressSeen && uint32_t(now - rt.selfPressMs) < doorhazard::SELF_PRESS_GUARD_MS) return;
       bodySwitchDoorCancel(bodySwitchArbiter);
       rt.tplValid = false;
-      rt.userSuppressUntil = now + doorhazard::USER_SUPPRESS_MS;
+      rt.userSuppressed = true;
+      rt.manualPressMs = now;
       rt.handoffRequired = false; rt.handoffReason = 0;
       rt.autoOwned = false;
       rt.closeLatch = false;   // 车主接管，撤销我们的待熄灭意图
@@ -432,15 +448,60 @@ static void doorHazardObserve(uint8_t bus, uint16_t id, const uint8_t *d, uint8_
   }
 }
 
+// Caller holds the TX barrier. Do not replay across recovery or overflow.
+static bool doorDrainLocked() {
+  DoorObservation batch[DOOR_RX_CAPACITY];
+  portENTER_CRITICAL(&doorRxMux);
+  const unsigned count = doorRxCount;
+  if (count) memcpy(batch, doorRx, count * sizeof(batch[0]));
+  doorRxCount = 0;
+  portEXIT_CRITICAL(&doorRxMux);
+  if (__atomic_exchange_n(&doorHzRxMissed, false, __ATOMIC_ACQ_REL)) {
+    doorHazardInvalidateLocked();
+    return false;
+  }
+  for (unsigned i = 0; i < count; ++i) {
+    if (!batch[i].epoch || batch[i].epoch != canTxBarrierState.epoch) {
+      doorHazardInvalidateLocked();
+      return false;
+    }
+    doorApplyObservationLocked(batch[i]);
+  }
+  return true;
+}
+
+// 接收分发。bus 只认 P4_BODY。
+static void doorHazardObserve(uint8_t bus, uint16_t id, const uint8_t *d, uint8_t dlc,
+                              uint32_t nowMs, uint32_t epoch) {
+  if (bus != P4_BODY || !doorHazardSupported() || d == nullptr || dlc > 8u ||
+      (id != doorhazard::ID_DOOR_L && id != doorhazard::ID_DOOR_R &&
+       id != doorhazard::ID_LIGHTING && id != doorhazard::ID_SWITCH_L)) return;
+  portENTER_CRITICAL(&doorRxMux);
+  if (doorRxCount == DOOR_RX_CAPACITY || !epoch) {
+    __atomic_store_n(&doorHzRxMissed, true, __ATOMIC_RELEASE);
+  } else {
+    auto &obs = doorRx[doorRxCount++];
+    obs.id = id; obs.dlc = dlc; obs.ms = nowMs; obs.epoch = epoch;
+    memcpy(obs.data, d, dlc);
+  }
+  portEXIT_CRITICAL(&doorRxMux);
+  DoorHazardGuard guard;
+  if (guard.held) doorDrainLocked();
+}
+
 // 25 ms 一次的状态机 + 脉冲执行。now 用 millis()。
 static void doorHazardTick(uint32_t now) {
   DoorHazardGuard guard;
   if (!guard.held) return;
   auto &rt = doorHzRt;
-  if (__atomic_exchange_n(&doorHzRxMissed, false, __ATOMIC_ACQ_REL) || !doorHazardBusOk()) {
+  if (!doorDrainLocked()) return;
+  now = millis(); // queued frames can be newer than the caller timestamp
+  if (!doorHazardBusOk()) {
     doorHazardInvalidateLocked();
     return;
   }
+  if (rt.userSuppressed && uint32_t(now - rt.manualPressMs) >= doorhazard::USER_SUPPRESS_MS)
+    rt.userSuppressed = false;
   if (!doorHzCfg.enabled || rt.handoffRequired) return;
 
   const bool lightFresh = rt.lightSeen && uint32_t(now - rt.lightMs) <= doorhazard::LIGHT_MAX_AGE_MS;
@@ -551,7 +612,7 @@ static void doorHazardTick(uint32_t now) {
   // 旧写法把「定时」只当成关门判定的前置条件，再叠一层 5 分钟兜底，
   // 结果是「选了 5 秒，只要门还开着就一直闪，必须关门才灭」。
   if (!doorHazardForever() && doorHzCfg.holdSec > 0u && rt.autoOwned &&
-      rt.autoOnMs != 0u && !rt.closeLatch &&
+      !rt.closeLatch &&
       (uint32_t)(now - rt.autoOnMs) >= doorHazardHoldMs()) {
     rt.closeLatch = true;
     rt.closeLatchMs = now;
@@ -568,7 +629,7 @@ static void doorHazardTick(uint32_t now) {
   const uint32_t autoMax = doorHazardForever()
       ? doorhazard::FOREVER_MAX_MS
       : doorhazard::AUTO_ON_MAX_MS;
-  if (rt.autoOwned && rt.autoOnMs != 0u &&
+  if (rt.autoOwned &&
       (uint32_t)(now - rt.autoOnMs) >= autoMax && !rt.closeLatch) {
     rt.closeLatch = true;
     rt.closeLatchMs = now;
@@ -583,8 +644,9 @@ static void doorHazardTick(uint32_t now) {
   // 3) 执行翻转脉冲：只在原车 0x3C2 MUX0 到达后的窗口内发
   if (!rt.wantToggle) return;
   if (rt.pulsePressed) return;
-  if ((int32_t)(rt.userSuppressUntil - now) > 0) {
+  if (rt.userSuppressed) {
     rt.wantToggle = false;
+    rt.closeLatch = false;
     rt.skips++;
     return;
   }
@@ -613,7 +675,12 @@ static void doorHazardTick(uint32_t now) {
   const uint32_t attemptLimit = rt.closeLatch
       ? doorhazard::CLOSE_RETRY_MAX_MS : doorhazard::WANT_TIMEOUT_MS;
   const uint32_t since = rt.closeLatch ? rt.closeLatchMs : rt.wantSinceMs;
-  if ((uint32_t)(now - since) > attemptLimit) {
+  if ((uint32_t)(now - since) >= attemptLimit) {
+    if (rt.closeLatch) {
+      doorHazardCancelIntentLocked();
+      rt.handoffReason = 4u;
+      return;
+    }
     rt.wantToggle = false;
     rt.tries = 0u;
     rt.closeLatch = false;
@@ -630,6 +697,11 @@ static void doorHazardTick(uint32_t now) {
     doorHazardInvalidateLocked();
     return;
   }
+  // A manual input may have arrived while this tick owned the barrier.
+  portENTER_CRITICAL(&doorRxMux);
+  const bool pendingRx = doorRxCount != 0;
+  portEXIT_CRITICAL(&doorRxMux);
+  if (pendingRx || __atomic_load_n(&doorHzRxMissed, __ATOMIC_ACQUIRE)) return;
   bool deferred = false;
   if (doorHazardSendPulse(now, true, &deferred)) {
     rt.pulsePressed = true;
@@ -675,7 +747,7 @@ static String doorHazardStatsJson(bool &ok) {
   {
     const uint32_t nowMs = (uint32_t)millis();
     uint32_t holdRemain = 0u;
-    if (rt.autoOwned && rt.autoOnMs != 0u) {
+    if (rt.autoOwned) {
       const uint32_t h = (cfg.holdSec == doorhazard::HOLD_FOREVER ? doorhazard::FOREVER_MAX_MS : uint32_t(cfg.holdSec) * 1000u);
       const uint32_t age = (uint32_t)(nowMs - rt.autoOnMs);
       holdRemain = age < h ? h - age : 0u;
@@ -696,7 +768,7 @@ static String doorHazardStatsJson(bool &ok) {
   j += rt.autoOwned ? "true" : "false";
   j += ",\"closeLatch\":"; j += rt.closeLatch ? "true" : "false";
   j += ",\"autoOnAgeMs\":";
-  j += String((unsigned long)(rt.autoOnMs ? (millis() - rt.autoOnMs) : 0u));
+  j += String((unsigned long)(rt.autoOwned ? (millis() - rt.autoOnMs) : 0u));
   j += ",\"tplSeen\":"; j += rt.tplValid ? "true" : "false";
   j += ",\"tplAgeMs\":"; j += String((unsigned long)(rt.tplValid ? (millis() - rt.tplMs) : 0u));
   j += ",\"want\":"; j += rt.wantToggle ? "true" : "false";

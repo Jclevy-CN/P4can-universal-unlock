@@ -41,7 +41,7 @@
 #include "p4_twai_diag.h"
 #include "p4_twai_error_decode_pure.h"
 #include "can_error_hooks.h"
-#include "vehicle_profile.h"
+#include "vehicle_profile_store.h"
 #include "r79_timing_capture.h"
 #define P4_R79_TIMING_GATE_REJECTED(bus, frame, wait, result) p4R79TimingGateRejected(bus, frame, wait, result)
 #define P4_R79_TIMING_GATE_REASON(bus, frame, wait, result, reason) p4R79TimingGateRejected(bus, frame, wait, result, reason, p4CanReadinessMask())
@@ -152,38 +152,52 @@ void setup() {
       }
       vehicleProfileSetupMode = true;
     } else {
-      CheckedPreferences profileProbe;
-      bool universalInitialized = false;
-      uint8_t storedProfile = VEHICLE_PROFILE_NONE;
-      const bool profileProbeOpened =
-          profileProbe.begin(VEHICLE_PROFILE_NAMESPACE, true);
-      if (profileProbeOpened) {
-        universalInitialized = profileProbe.getBool(VEHICLE_UNIVERSAL_INIT_KEY, false);
-        storedProfile = profileProbe.getUChar(VEHICLE_PROFILE_KEY, VEHICLE_PROFILE_NONE);
-        vehicleProfileMigrationNotice = profileProbe.getBool(VEHICLE_MIGRATION_NOTICE_KEY, false);
-      }
-      const bool profileProbeReadOk = profileProbeOpened && profileProbe.ok();
-      profileProbe.end();
-
-      if (!profileProbeReadOk) {
-        vehicleProfileNvsError = true;
+      VehicleProfileRecord record = {};
+      const auto result = vehicleProfileReadRecord(record);
+      if (result == configtxn::Result::Valid) {
+        activeVehicleProfile = record.id;
+        activeVehicleTopology = record.topology;
+        activeTurnSignalVariant = record.turn;
+        vehicleProfileMigrationNotice = false;
+        vehicleProfileSetupMode = false;
+      } else if (result == configtxn::Result::Fault) {
+        // Neither a legacy profile nor the first-boot erase is safe here.
         vehicleProfileSetupMode = true;
-        P4CAN_SERIAL_PRINTLN("Vehicle profile read failed -> SAFE SETUP MODE, preserving NVS");
-      } else if (!vehicleProfileValid(storedProfile)) {
-        if (!universalInitialized) {
-          P4CAN_SERIAL_PRINTLN("Universal first boot: erasing previous NVS configuration...");
-          if (P4_CAN_DIAG_NVS_WRITE(5, nvs_flash_erase()) == ESP_OK && nvs_flash_init() == ESP_OK &&
-              vehicleProfileWriteBootstrapMarker(true)) {
-            vehicleProfileMigrationNotice = true;
-          } else {
-            vehicleProfileNvsError = true;
-            P4CAN_SERIAL_PRINTLN("Universal migration erase/re-init failed -> SAFE SETUP MODE");
-          }
+        P4CAN_SERIAL_PRINTLN("Incomplete vehicle configuration -> SAFE SETUP MODE, preserving NVS");
+      } else {
+        CheckedPreferences profileProbe;
+        bool universalInitialized = false;
+        uint8_t storedProfile = VEHICLE_PROFILE_NONE;
+        const bool profileProbeOpened =
+            profileProbe.begin(VEHICLE_PROFILE_NAMESPACE, true);
+        if (profileProbeOpened) {
+          universalInitialized = profileProbe.getBool(VEHICLE_UNIVERSAL_INIT_KEY, false);
+          storedProfile = profileProbe.getUChar(VEHICLE_PROFILE_KEY, VEHICLE_PROFILE_NONE);
+          vehicleProfileMigrationNotice = profileProbe.getBool(VEHICLE_MIGRATION_NOTICE_KEY, false);
         }
-        vehicleProfileSetupMode = true;
-      } else if (!vehicleProfileLoadFromNvs()) {
-        vehicleProfileSetupMode = true;
-        P4CAN_SERIAL_PRINTLN("Vehicle profile invalid/incomplete -> SAFE SETUP MODE");
+        const bool profileProbeReadOk = profileProbeOpened && profileProbe.ok();
+        profileProbe.end();
+
+        if (!profileProbeReadOk) {
+          vehicleProfileNvsError = true;
+          vehicleProfileSetupMode = true;
+          P4CAN_SERIAL_PRINTLN("Vehicle profile read failed -> SAFE SETUP MODE, preserving NVS");
+        } else if (!vehicleProfileValid(storedProfile)) {
+          if (!universalInitialized) {
+            P4CAN_SERIAL_PRINTLN("Universal first boot: erasing previous NVS configuration...");
+            if (P4_CAN_DIAG_NVS_WRITE(5, nvs_flash_erase()) == ESP_OK && nvs_flash_init() == ESP_OK &&
+                vehicleProfileWriteBootstrapMarker(true)) {
+              vehicleProfileMigrationNotice = true;
+            } else {
+              vehicleProfileNvsError = true;
+              P4CAN_SERIAL_PRINTLN("Universal migration erase/re-init failed -> SAFE SETUP MODE");
+            }
+          }
+          vehicleProfileSetupMode = true;
+        } else if (!vehicleProfileLoadLegacyFromNvs()) {
+          vehicleProfileSetupMode = true;
+          P4CAN_SERIAL_PRINTLN("Vehicle profile invalid/incomplete -> SAFE SETUP MODE");
+        }
       }
     }
   }

@@ -3658,23 +3658,18 @@ static void httpProfileSelect() {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing profile\"}");
     return;
   }
-  const int profile = server.arg("profile").toInt();
-  if (!vehicleProfileValid((uint8_t)profile)) {
+  uint16_t profile = 0;
+  if (!httpDecimalU16InRange(server.arg("profile"), 1, 255, profile) ||
+      !vehicleProfileValid((uint8_t)profile)) {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid profile\"}");
     return;
   }
 
-  uint8_t topology = (uint8_t)vehicleProfileDefaultTopology((uint8_t)profile);
-  if ((uint8_t)profile != VEHICLE_MODEL_YL) {
-    if (!server.hasArg("topology")) {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing topology\"}");
-      return;
-    }
-    topology = (uint8_t)server.arg("topology").toInt();
-  } else if (server.hasArg("topology")) {
-    topology = (uint8_t)server.arg("topology").toInt();
-  }
-  if (!vehicleProfileTopologyValid((uint8_t)profile, topology)) {
+  uint16_t topology = vehicleProfileDefaultTopology((uint8_t)profile);
+  if ((!server.hasArg("topology") && profile != VEHICLE_MODEL_YL) ||
+      (server.hasArg("topology") &&
+       !httpDecimalU16InRange(server.arg("topology"), 1, 255, topology)) ||
+      !vehicleProfileTopologyValid((uint8_t)profile, (uint8_t)topology)) {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid topology for profile\"}");
     return;
   }
@@ -3687,7 +3682,12 @@ static void httpProfileSelect() {
         server.send(400, "application/json", "{\"ok\":false,\"error\":\"Highland Body+Chassis requires turn variant\"}");
         return;
       }
-      turn = (uint8_t)server.arg("turn").toInt();
+      uint16_t parsedTurn = 0;
+      if (!httpDecimalU16InRange(server.arg("turn"), 1, 255, parsedTurn)) {
+        server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid turn variant\"}");
+        return;
+      }
+      turn = (uint8_t)parsedTurn;
     }
   }
   if (!vehicleProfileTurnValid((uint8_t)profile, topology, turn)) {

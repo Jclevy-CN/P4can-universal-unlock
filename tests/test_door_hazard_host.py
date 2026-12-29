@@ -48,6 +48,10 @@ bool activeProfileBodyControlsSupported(){return profile;}
 bool canUsbPassive(){return passive;}
 bool p4CanParkTxBlocked(){return park;}
 bool p4CanAllRunning(){return busReady;}
+using portMUX_TYPE=int;
+#define portMUX_INITIALIZER_UNLOCKED 0
+void portENTER_CRITICAL(int *m){assert(!*m);*m=1;}
+void portEXIT_CRITICAL(int *m){assert(*m);*m=0;}
 int canTxBarrierMutex=1,pdTRUE=1;
 #define pdMS_TO_TICKS(x) (x)
 int xSemaphoreTake(int,unsigned){if(locked)return 0;locked=true;return 1;}
@@ -101,7 +105,7 @@ int main(){
  httpDoorHazardStats();assert(server.body.find("\"handoffRequired\":true")!=std::string::npos);
  observe(doorhazard::ID_LIGHTING,0);assert(!doorHzRt.handoffRequired);
  closed();locked=true;observe(doorhazard::ID_DOOR_L,0x21);locked=false;
- doorHazardTick(clk);assert(!doorHzRt.baselineClosed&&sends==0);
+ doorHazardTick(clk);assert(doorHzRt.baselineClosed&&doorHzRt.prevAnyOpen&&sends==0);
  closed();doorHzRt.autoOwned=doorHzRt.waitingFeedback=true;observe(doorhazard::ID_SWITCH_L,8);
  assert(!doorHzRt.autoOwned&&!doorHzRt.waitingFeedback&&!doorHzRt.baselineClosed);
  closed();observe(doorhazard::ID_DOOR_L,0x21,9);doorHazardTick(clk);assert(!doorHzRt.baselineClosed&&sends==0);
@@ -127,6 +131,41 @@ int main(){
  assert(sends==before&&doorHzRt.autoOwned&&doorHzRt.closeLatch&&doorHzRt.wantToggle&&!doorHzRt.handoffRequired);
  clk+=10;doorHazardTick(clk);
  assert(sends==before+1&&doorHzRt.waitingFeedback&&doorHzRt.pulsePressed&&!doorHzRt.handoffRequired);
+
+ auto owned=[](uint32_t now){
+   doorHzRt={};bodySwitchArbiter={};clk=now;closed();
+   observe(doorhazard::ID_LIGHTING,0x10);
+   doorHzRt.autoOwned=true;doorHzRt.autoOnMs=clk-1000;doorHzRt.allClosedMs=clk-500;
+ };
+ for(uint32_t now:{10000u,0x80001000u,0xfffffff0u}){
+   owned(now);before=sends;locked=true;
+   observe(doorhazard::ID_DOOR_L,0x22);observe(doorhazard::ID_SWITCH_L,0);
+   locked=false;doorHazardTick(clk);
+   assert(sends==before+1&&doorHzRt.waitingFeedback&&doorHzRt.autoOwned);
+ }
+ owned(20000);before=sends;locked=true;
+ observe(doorhazard::ID_SWITCH_L,8);observe(doorhazard::ID_SWITCH_L,0);
+ locked=false;doorHazardTick(clk);assert(!doorHzRt.autoOwned&&doorHzRt.userBlocks==1&&sends==before);
+ owned(21000);locked=true;
+ for(unsigned n=0;n<=DOOR_RX_CAPACITY;n++)observe(doorhazard::ID_DOOR_L,0x22);
+ locked=false;doorHazardTick(clk);assert(doorHzRt.handoffRequired&&sends==before);
+ owned(22000);locked=true;observe(doorhazard::ID_SWITCH_L,0);locked=false;
+ ++canTxBarrierState.epoch;doorHazardTick(clk);--canTxBarrierState.epoch;
+ assert(doorHzRt.handoffRequired&&sends==before);
+ owned(23000);locked=true;observe(doorhazard::ID_SWITCH_L,0);locked=false;
+ clk+=2000;doorHazardTick(clk);assert(doorHzRt.handoffRequired&&sends==before);
+ owned(0xffff0000u);
+ for(unsigned n=0;n<=1200;n++){
+   observe(doorhazard::ID_DOOR_L,0x22);observe(doorhazard::ID_DOOR_R,0x22);
+   observe(doorhazard::ID_LIGHTING,0x10);doorHazardTick(clk);clk+=100;
+ }
+ assert(doorHzRt.handoffRequired&&doorHzRt.handoffReason==4&&doorHzRt.lightOn&&!doorHzRt.autoOwned);
+ httpDoorHazardStats();assert(server.body.find("\"handoffReason\":4")!=std::string::npos);
+ observe(doorhazard::ID_SWITCH_L,0);doorHazardTick(clk);assert(sends==before);
+ observe(doorhazard::ID_LIGHTING,0);assert(!doorHzRt.handoffRequired);
+ owned(0xfffffff0u);observe(doorhazard::ID_SWITCH_L,8);
+ clk+=doorhazard::USER_SUPPRESS_MS-1;doorHazardTick(clk);assert(doorHzRt.userSuppressed);
+ ++clk;doorHazardTick(clk);assert(!doorHzRt.userSuppressed);
  server.args={{"enabled","0"}};httpDoorHazardUpdate();assert(server.status==200&&!doorHzCfg.enabled);
  doorHazardConfigLoad();assert(!doorHzCfg.enabled);nvs.clear();doorHazardConfigLoad();assert(!doorHzCfg.enabled);
  puts("PASS door hazard: config, invalid API, write/read failure, unsupported profile, stale observations, reset, manual priority and uncertain feedback");

@@ -375,6 +375,7 @@ static void p4CanDrainExtra() {
     // cooperative budget. A single decoder callback is not preempted.
     if (boundedBody && count != 0u &&
         (uint32_t)((uint32_t)millis() - drainStartMs) >= 1u) break;
+    const uint32_t doorEpoch = homeStatusEpochSnapshot();
     const uint32_t rxEpoch=canTxEpochSnapshot();
     if (p4CanReadFrame(p4CanBusExtra(), &frame) != ESP_OK) break;
     const uint32_t rxMs=(uint32_t)millis();
@@ -386,7 +387,7 @@ static void p4CanDrainExtra() {
     if ((frame.can_id & 0xc0000000UL) != 0) continue;
     preheatRuntimeIngestPhysical(frame.bus, frame.can_id, frame.can_dlc, frame.data);
     lightingObserve(frame.bus,frame.can_id,frame.can_dlc,frame.data,rxEpoch,rxMs);
-    doorHazardObserve(frame.bus,(uint16_t)(frame.can_id&0x7ffu),frame.data,frame.can_dlc,rxMs,rxEpoch);
+    doorHazardObserve(frame.bus,(uint16_t)(frame.can_id&0x7ffu),frame.data,frame.can_dlc,rxMs,doorEpoch);
     isaSuppressParty39B(frame,rxEpoch,rxMs);
     if (p4CanOnline[p4CanBusExtra()]) p4CanExtraFresh = true;
     researchCaptureObserve(RESEARCH_CAPTURE_BUS_EXTRA, frame.can_id, frame.can_dlc, frame.data);
@@ -495,6 +496,7 @@ static void canTaskNativeA(void* arg) {
                                      CAN_TASK_STAGE_RECEIVE,
                                      (uint32_t)millis());
     while (processed < NATIVE_A_RX_BUDGET && !noMoreFrames) {
+      const uint32_t doorEpoch = homeStatusEpochSnapshot();
       const uint32_t rxEpochLite = canTxEpochSnapshot();
       uint8_t batch = 0;
       while (batch < readBatchBudget &&
@@ -524,7 +526,7 @@ static void canTaskNativeA(void* arg) {
         preheatRuntimeIngestPhysical(rxf.bus, rxf.can_id, rxf.can_dlc, rxf.data);
       if((rxf.can_id&0xc0000000UL)==0){
         lightingObserve(rxf.bus,rxf.can_id,rxf.can_dlc,rxf.data,rxEpochLite,prefetchedRxMs[bi]);
-        doorHazardObserve(rxf.bus,(uint16_t)(rxf.can_id&0x7ffu),rxf.data,rxf.can_dlc,prefetchedRxMs[bi],rxEpochLite);
+        doorHazardObserve(rxf.bus,(uint16_t)(rxf.can_id&0x7ffu),rxf.data,rxf.can_dlc,prefetchedRxMs[bi],doorEpoch);
         isaSuppressParty39B(rxf,rxEpochLite,prefetchedRxMs[bi]);
       }
       if (canUsbPassive()) continue;
@@ -657,6 +659,7 @@ static void canTaskTwai(void* arg) {
     canTaskDiagnosticsEnterStagePure(canTaskTwaiDiagnostics,
                                      CAN_TASK_STAGE_RECEIVE,
                                      (uint32_t)millis());
+    uint32_t doorEpoch = homeStatusEpochSnapshot();
     uint32_t rxEpochLite = canTxEpochSnapshot();
     // A bounded queue wait wakes on arrival instead of sleeping after idle
     // polling. Only a first-wait timeout proves a blocking opportunity;
@@ -666,6 +669,7 @@ static void canTaskTwai(void* arg) {
     // after a nonblocking receive actually found no frame.
     esp_err_t rxResult = p4CanReceiveRaw(p4CanBusB(), &f, 0);
     if (rxResult == ESP_ERR_TIMEOUT) {
+      doorEpoch = homeStatusEpochSnapshot();
       rxEpochLite = canTxEpochSnapshot();
       rxResult = p4CanReceiveRaw(p4CanBusB(), &f, 1);
     }
@@ -694,7 +698,7 @@ static void canTaskTwai(void* arg) {
         (void)r79DmsOnlyTransmit(f);
       }
       if(!f.extd && !f.rtr) lightingObserve(p4CanBusB(),f.identifier,f.data_length_code,f.data,rxEpochLite,stockRxMs);
-      if(!f.extd && !f.rtr) doorHazardObserve(p4CanBusB(),(uint16_t)f.identifier,f.data,f.data_length_code,stockRxMs,rxEpochLite);
+      if(!f.extd && !f.rtr) doorHazardObserve(p4CanBusB(),(uint16_t)f.identifier,f.data,f.data_length_code,stockRxMs,doorEpoch);
       // Keep the supervisor heartbeat alive even under sustained CAN B traffic.
       const uint32_t frameNow = (uint32_t)millis();
       canTaskTwaiHeartbeatMs = frameNow;
@@ -789,6 +793,7 @@ static void canTaskTwai(void* arg) {
       canTaskDiagnosticsEnterStagePure(canTaskTwaiDiagnostics,
                                        CAN_TASK_STAGE_RECEIVE,
                                        (uint32_t)millis());
+      doorEpoch = homeStatusEpochSnapshot();
       rxEpochLite = canTxEpochSnapshot();
       rxResult = p4CanReceiveRaw(p4CanBusB(), &f);
       stockRxMs = (uint32_t)millis();

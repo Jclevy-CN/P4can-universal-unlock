@@ -78,3 +78,6 @@ with tempfile.TemporaryDirectory() as temp:
     subprocess.run([os.environ.get('CXX','g++'),'-std=c++17','-x','c++','-','-o',exe],input=snippet,text=True,check=True)
     subprocess.run([exe],check=True)
 print('PASS Lite routes, dispatch, dashboard, manual priority; lighting config is covered by the production runtime test')
+
+# Check the dashboard confirmation path using the same Node runtime as the UI suite.
+subprocess.run(["node", str(ROOT / "tests/test_preheat_confirmation.cjs")], check=True)

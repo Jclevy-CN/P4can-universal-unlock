@@ -314,9 +314,10 @@ static inline const char *turnSignalVariantName(uint8_t turn) {
   }
 }
 
+static constexpr const char *VEHICLE_PROFILE_NAMESPACE = "v3profile";
+
 #ifdef ARDUINO
 #include "nvs_checked.h"
-static constexpr const char *VEHICLE_PROFILE_NAMESPACE = "v3profile";
 static constexpr const char *VEHICLE_PROFILE_KEY = "profile";
 static constexpr const char *VEHICLE_TOPOLOGY_KEY = "topology";
 static constexpr const char *VEHICLE_TURN_KEY = "turn";
@@ -451,7 +452,7 @@ static bool vehicleProfileWriteBootstrapMarker(bool migrationNotice) {
   return ok1 && ok2;
 }
 
-static bool vehicleProfileLoadFromNvs() {
+static bool vehicleProfileLoadLegacyFromNvs() {
   CheckedPreferences p;
   if (!p.begin(VEHICLE_PROFILE_NAMESPACE, true)) return false;
   const uint8_t id = p.getUChar(VEHICLE_PROFILE_KEY, VEHICLE_PROFILE_NONE);
@@ -481,22 +482,6 @@ static bool vehicleProfileLoadFromNvs() {
   activeTurnSignalVariant = resolved;
   vehicleProfileSetupMode = false;
   return true;
-}
-
-static bool vehicleProfileSave(uint8_t id, uint8_t topology, uint8_t requestedTurn) {
-  if (!vehicleProfileTopologyValid(id, topology)) return false;
-  const TurnSignalVariant turn = vehicleProfileResolvedTurn(id, topology, requestedTurn);
-  if (!vehicleProfileTurnValid(id, topology, turn)) return false;
-
-  Preferences p;
-  if (!p.begin(VEHICLE_PROFILE_NAMESPACE, false)) return false;
-  const bool ok1 = p.putBool(VEHICLE_UNIVERSAL_INIT_KEY, true) > 0;
-  const bool ok2 = p.putUChar(VEHICLE_PROFILE_KEY, id) > 0;
-  const bool ok3 = p.putUChar(VEHICLE_TOPOLOGY_KEY, topology) > 0;
-  const bool ok4 = p.putUChar(VEHICLE_TURN_KEY, (uint8_t)turn) > 0;
-  const bool ok5 = p.putBool(VEHICLE_MIGRATION_NOTICE_KEY, false) > 0;
-  p.end();
-  return ok1 && ok2 && ok3 && ok4 && ok5;
 }
 
 #endif

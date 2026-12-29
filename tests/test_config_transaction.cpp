@@ -21,7 +21,7 @@ struct Preferences{
    auto p=static_cast<const uint8_t*>(in);store[k]={p,p+n};return n;
  }
 };
-#include "config_transaction.h"
+#include "vehicle_profile_store.h"
 using configtxn::Result;
 constexpr configtxn::Keys keys{"a","b","commit"};
 const uint8_t oldCfg[]={1,0,5},newCfg[]={1,1,9};
@@ -52,5 +52,25 @@ int main(){
  store["commit"][0]^=1;assert(load()==Result::Fault);
  assert(!configtxn::save("test",keys,newCfg,sizeof(newCfg)));
  store.clear();assert(load()==Result::Missing);
+ VehicleProfileRecord profile = {};
+ store["profile"]={3}; // old schema is not a transaction
+ assert(vehicleProfileReadRecord(profile)==Result::Missing);
+ assert(!vehicleProfileSave(4,2,0)&&!vehicleProfileSave(1,2,1));
+ counters(); failWrite=2;
+ assert(!vehicleProfileSave(4,2,2));
+ counters(); assert(vehicleProfileReadRecord(profile)==Result::Fault);
+ assert(vehicleProfileSave(4,2,2));
+ assert(vehicleProfileReadRecord(profile)==Result::Valid&&profile.id==4&&profile.turn==2);
+ counters();failWrite=1;assert(!vehicleProfileSave(1,1,1));
+ counters();assert(vehicleProfileReadRecord(profile)==Result::Valid&&profile.id==4);
+ counters();failWrite=2;assert(!vehicleProfileSave(1,1,1));
+ counters();assert(vehicleProfileReadRecord(profile)==Result::Fault);
+ assert(vehicleProfileSave(1,1,1));
+ assert(vehicleProfileReadRecord(profile)==Result::Valid&&profile.id==1&&profile.topology==1&&profile.turn==1);
+ store["profileB"].back()^=1;
+ assert(vehicleProfileReadRecord(profile)==Result::Fault);
+ store.clear();const uint8_t invalid[]={1,4,2,0};
+ assert(configtxn::save(VEHICLE_PROFILE_NAMESPACE,profileKeys,invalid,sizeof(invalid)));
+ assert(vehicleProfileReadRecord(profile)==Result::Fault);
  puts("PASS: atomic configuration slots, interrupted commit, corrupt payload/marker, explicit recovery, reset");
 }
