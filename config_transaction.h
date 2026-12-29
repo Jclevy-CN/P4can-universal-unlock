@@ -72,10 +72,37 @@ inline Result loadCommitted(const char *ns,Keys k,uint8_t *out,size_t cap,size_t
   if(record(p,slot(k,gen),gen,out,cap,len))return Result::Valid;
   return Result::Fault;
 }
-inline bool save(const char *ns,Keys k,const uint8_t *payload,size_t len,bool verifyCommit=true){
+// Timings include staging, verification and publication under the caller's
+// barrier. Count completed attempts, not contention before the lock.
+#ifdef ARDUINO
+static uint32_t attempts=0, maxSaveMs=0, overWindow=0;
+struct SaveTimer {
+  const uint32_t started=millis();
+  ~SaveTimer(){
+    const uint32_t ms=millis()-started;
+    __atomic_fetch_add(&attempts,1u,__ATOMIC_RELAXED);
+    if(ms>14u)__atomic_fetch_add(&overWindow,1u,__ATOMIC_RELAXED);
+    uint32_t old=__atomic_load_n(&maxSaveMs,__ATOMIC_RELAXED);
+    while(old<ms&&!__atomic_compare_exchange_n(&maxSaveMs,&old,ms,false,__ATOMIC_RELAXED,__ATOMIC_RELAXED)){}
+  }
+};
+#endif
+inline bool save(const char *ns,Keys k,const uint8_t *payload,size_t len){
+#ifdef ARDUINO
+  SaveTimer timer;
+#endif
   if(!payload||!len||len>MaxPayload)return false;
   ConfigReadPreferences r; if(!r.begin(ns,true))return false;
-  uint32_t gen=0;const auto status=generation(r,k,gen);r.end();
+  uint32_t gen=0;const auto status=generation(r,k,gen);
+  // The current slot will become the predecessor checked by load(). Do
+  // not publish a generation that cannot survive that exact boot check.
+  // A damaged committed baseline requires an explicit settings reset.
+  if(status==Result::Valid){
+    uint8_t previous[MaxPayload];size_t n=0;
+    if(!record(r,slot(k,gen),gen,previous,sizeof(previous),n))return false;
+  }else if(status==Result::Missing&&r.isKey(k.b))return false;
+  if(!configReadHealthy(r))return false;
+  r.end();
   if(status==Result::Fault||gen==UINT32_MAX)return false;
   const uint32_t next=gen+1u;uint8_t raw[Header+MaxPayload]={0x50,0x34,1u,uint8_t(len)};
   put32(raw+4,next);memcpy(raw+Header,payload,len);put32(raw+8,crc(raw,Header+len));
@@ -85,7 +112,7 @@ inline bool save(const char *ns,Keys k,const uint8_t *payload,size_t len,bool ve
   // stage/verify before committing, do not turn a successful final commit
   // into a reported failure merely because a subsequent read is unavailable.
   const bool saved=writeVerified(p,slot(k,next),raw,Header+len)&&
-    (verifyCommit?writeVerified(p,k.commit,marker,sizeof(marker)):p.putBytes(k.commit,marker,sizeof(marker))==sizeof(marker));
+    p.putBytes(k.commit,marker,sizeof(marker))==sizeof(marker);
   p.end();return saved;
 }
 }

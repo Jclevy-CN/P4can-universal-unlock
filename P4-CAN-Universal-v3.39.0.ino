@@ -151,6 +151,10 @@ void setup() {
         P4CAN_SERIAL_PRINTLN("BLE-preserving reset recovered after interrupted reset");
       }
       vehicleProfileSetupMode = true;
+    } else if(!settingsResetRecover()){
+      vehicleProfileNvsError=true;
+      vehicleProfileSetupMode=true;
+      P4CAN_SERIAL_PRINTLN("Settings recovery incomplete; no CAN/BLE");
     } else {
       VehicleProfileRecord record = {};
       const auto result = vehicleProfileReadRecord(record);
@@ -369,6 +373,9 @@ void loop() {
     );
   }
 #endif
+  // Secondary nonblocking retry owner when a long download occupies webTask.
+  // The mutex and one-second backoff are shared with the web worker.
+  preheatSettingsService();
   lightingAmbientTemporaryTick(millis());
   vTaskDelay(pdMS_TO_TICKS(1000));
 }

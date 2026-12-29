@@ -24,8 +24,5 @@ static configtxn::Result vehicleProfileReadRecord(VehicleProfileRecord &out) {
 static bool vehicleProfileSave(uint8_t id, uint8_t topology, uint8_t turn) {
   if (!vehicleProfileTurnValid(id, topology, turn)) return false;
   const uint8_t data[] = {1, id, topology, turn};
-  if (!configtxn::save(VEHICLE_PROFILE_NAMESPACE, profileKeys, data, sizeof(data))) return false;
-  VehicleProfileRecord check = {};
-  return vehicleProfileReadRecord(check) == configtxn::Result::Valid &&
-         check.id == id && check.topology == topology && check.turn == turn;
+  return configtxn::save(VEHICLE_PROFILE_NAMESPACE, profileKeys, data, sizeof(data));
 }

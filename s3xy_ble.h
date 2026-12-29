@@ -2569,6 +2569,29 @@ static bool s3xyPairAddress(const char *address) {
   return true;
 }
 
+// Check absence independently after closing the writer. Delete the address
+// last so an interrupted cleanup can still be retried on the same slot.
+static bool registryEraseKeys(const char *ns,const char *prefixes,int slot){
+  Preferences writer;
+  if(!writer.begin(ns,false))return false;
+  char key[16];
+  for(const char *p=prefixes;*p;++p){
+    if(slot<0)strcpy(key,"addr");else snprintf(key,sizeof(key),"%c%d",*p,slot);
+    if(writer.isKey(key)&&!writer.remove(key)){writer.end();return false;}
+  }
+  writer.end();
+  CheckedPreferences reader;
+  if(!reader.begin(ns,true))return false;
+  for(const char *p=prefixes;*p;++p){
+    if(slot<0)strcpy(key,"addr");else snprintf(key,sizeof(key),"%c%d",*p,slot);
+    if(reader.isKey(key)||!reader.ok())return false;
+  }
+  return reader.ok();
+}
+static bool eraseSavedSlot(int slot){
+  return registryEraseKeys("s3xy","a",-1)&&registryEraseKeys("s3xyreg","sdlcbitvna",slot);
+}
+static bool bleEraseFailed=false;
 static void s3xyForgetSlot(uint8_t slot) {
   if (slot >= S3XY_MAX_DEVICES) return;
   char address[24];
@@ -2588,8 +2611,13 @@ static void s3xyForgetSlot(uint8_t slot) {
     vTaskDelay(pdMS_TO_TICKS(S3XY_DISCONNECT_SETTLE_MS));
   }
   s3xyBestEffortRemoveBond(address);
+  const bool erased=eraseSavedSlot(slot);
+  __atomic_store_n(&bleEraseFailed,!erased,__ATOMIC_RELEASE);
+  if(!erased){
+    s3xyLogPush(S3XY_LOG_ERROR,"registry deletion not verified; retry forget",nullptr,0,-127,(int8_t)slot);
+    return;
+  }
   s3xyRegistryClearSlotRuntime(slot, true);
-  s3xyRegistrySaveSlot(slot);
   s3xyLogPush(S3XY_LOG_INFO, "device forgotten; registry entry removed", nullptr, 0, -127, (int8_t)slot);
 }
 
@@ -2633,7 +2661,10 @@ static uint16_t s3xyRemoveAllLocalBonds() {
 }
 
 static void s3xyResetAllBluetoothData() {
-  while (!prepareCanForMaintenance()) vTaskDelay(pdMS_TO_TICKS(100));
+  if(!prepareCanForMaintenance()){
+    __atomic_store_n(&bleEraseFailed,true,__ATOMIC_RELEASE);
+    return;
+  }
   // This operation intentionally preserves the Bluetooth Master and global
   // Auto Connect preferences. Everything tied to paired S3XY peers is wiped.
   char addresses[S3XY_MAX_DEVICES][24] = {};
@@ -2696,12 +2727,13 @@ static void s3xyResetAllBluetoothData() {
   const uint16_t removedBonds = s3xyRemoveAllLocalBonds();
 
   Preferences reg;
-  if (reg.begin("s3xyreg", false)) { P4_CAN_DIAG_NVS_WRITE(2, reg.clear()); reg.end(); }
-  Preferences legacy;
-  if (legacy.begin("s3xy", false)) {
-    // Preserve bt + auto; only obsolete/saved-peer compatibility data is cache.
-    P4_CAN_DIAG_NVS_WRITE(2, legacy.remove("addr"));
-    legacy.end();
+  bool erased=reg.begin("s3xyreg",false)&&reg.clear();
+  reg.end();
+  for(uint8_t i=0;erased&&i<S3XY_MAX_DEVICES;++i)erased=eraseSavedSlot(i);
+  __atomic_store_n(&bleEraseFailed,!erased,__ATOMIC_RELEASE);
+  if(!erased){
+    s3xyLogPush(S3XY_LOG_ERROR,"Bluetooth reset incomplete; registry verification failed");
+    return;
   }
 
   for (uint8_t i = 0; i < S3XY_MAX_DEVICES; i++) s3xyRegistryClearSlotRuntime(i, false);

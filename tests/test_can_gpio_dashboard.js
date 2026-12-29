@@ -11,7 +11,7 @@ assert(!block.includes('setInterval('),'Mapping settings must not add periodic p
 assert(source.includes("if(item.id==='panelCanGpio')return"),'Generic settings input feedback must not overwrite GPIO validation');
 const embedded=zlib.gunzipSync(Buffer.from([...fs.readFileSync(path.join(root,'index_html.h'),'utf8').matchAll(/0x([0-9A-F]{2})/g)].map(m=>parseInt(m[1],16)))).toString();
 assert.equal(embedded,source);
-const defaults=[{tx:20,rx:21},{tx:50,rx:49},{tx:26,rx:27}],allowedPins=Array.from({length:55},(_,n)=>n).filter(n=>![6,14,15,16,17,18,19,24,25,54].includes(n));
+const defaults=[{tx:20,rx:21},{tx:22,rx:23},{tx:26,rx:27}],allowedPins=Array.from({length:55},(_,n)=>n).filter(n=>![6,14,15,16,17,18,19,24,25,54].includes(n));
 const fixture=()=>({ok:true,valid:true,active:structuredClone(defaults),saved:structuredClone(defaults),defaults:structuredClone(defaults),allowedPins,rebootRequired:false,canStopped:false,error:''});
 const output=process.env.P4_GPIO_OUTPUT||'/private/tmp/p4-v3330-gpio-browser';fs.mkdirSync(output,{recursive:true});
 (async()=>{
@@ -43,7 +43,7 @@ const output=process.env.P4_GPIO_OUTPUT||'/private/tmp/p4-v3330-gpio-browser';fs
   await page.addScriptTag({content:block});
   const open=async()=>{await page.locator('#canGpioSettingsRow').click();await page.waitForFunction(()=>!document.getElementById('canGpio1Tx').disabled)};
   const fill=async(id,v)=>page.locator('#'+id).fill(String(v));
-  await open();assert.equal(gets,1);assert.equal(await page.locator('#canGpio2Tx').inputValue(),'50');assert((await page.locator('#canGpio2Active').innerText()).includes('50'));
+  await open();assert.equal(gets,1);assert.equal(await page.locator('#canGpio2Tx').inputValue(),'22');assert((await page.locator('#canGpio2Active').innerText()).includes('22'));
   assert.equal(await page.locator('#canGpioSave').isDisabled(),true);
   for(const profile of [1,2,3,4,5]){
    await page.evaluate(id=>{window.__p4ProfileId=id;renderPhysicalCanLabels(id);renderCanGpio()},profile);
@@ -53,7 +53,7 @@ const output=process.env.P4_GPIO_OUTPUT||'/private/tmp/p4-v3330-gpio-browser';fs
   }
   await page.evaluate(()=>{window.__p4ProfileId=1;renderPhysicalCanLabels(1);renderCanGpio()});
   data={...fixture(),saved:[{tx:0,rx:2},{tx:28,rx:33},{tx:52,rx:53}],rebootRequired:true};await page.locator('#canGpioReload').click();await page.waitForFunction(()=>document.getElementById('canGpio1Tx').value==='0');
-  assert.equal(await page.locator('#canGpio2Tx').inputValue(),'28');assert.equal(await page.locator('#canGpio2Active').innerText(),'Active · TX 50 / RX 49','Saved pins and active pins remain distinct');
+  assert.equal(await page.locator('#canGpio2Tx').inputValue(),'28');assert.equal(await page.locator('#canGpio2Active').innerText(),'Active · TX 22 / RX 23','Saved pins and active pins remain distinct');
   data=fixture();await page.locator('#canGpioReload').click();await page.waitForFunction(()=>document.getElementById('canGpio1Tx').value==='20');
   await fill('canGpio2Tx',20);assert(await page.locator('#canGpioSave').isDisabled());assert.match(await page.locator('#canGpioState').innerText(),/unique|duplicate/i);assert.equal(posts.length,0);
   await fill('canGpio2Tx',55);assert(await page.locator('#canGpioSave').isDisabled());

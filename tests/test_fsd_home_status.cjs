@@ -97,7 +97,7 @@ const uptime=()=>elements.get('homeUptime').textContent;
  ctx.response={fast:{uptimeS:2}}; // Actual device reboot.
  await ctx.fetchHomeSnapshot();
  assert.equal(uptime(),'00:00:02');
- ctx.dashboardFetch=async()=>({ok:true,json:async()=>({chipTemperatureC:29.9,uptimeS:123})});
+ ctx.response={chipTemperatureC:29.9,uptimeS:123};
  await ctx.refreshHeaderTemperature();
  assert.equal(uptime(),'00:02:03');
  ctx.response={fast:{}};

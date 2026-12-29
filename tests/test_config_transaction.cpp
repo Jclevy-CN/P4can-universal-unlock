@@ -43,11 +43,16 @@ int main(){
  assert(load()==Result::Valid&&memcmp(out,newCfg,3)==0);
  // Corrupt committed payload, then explicit replacement. No legacy fallback.
  store["b"].back()^=0x55;assert(load()==Result::Fault);
- // Keep the corrupted predecessor: fail closed until reset/rewrite.
- assert(configtxn::save("test",keys,oldCfg,sizeof(oldCfg)));
- assert(load()==Result::Fault);
- assert(configtxn::save("test",keys,oldCfg,sizeof(oldCfg)));
- assert(load()==Result::Valid);
+ // A corrupt predecessor must never result in a successful but unbootable save.
+ counters();assert(!configtxn::save("test",keys,oldCfg,sizeof(oldCfg)));
+ assert(writeCount==0&&load()==Result::Fault);
+ store.clear();counters();
+ // Read #1 verifies the staged payload. No read is allowed after publication.
+ failRead=2;assert(configtxn::save("test",keys,newCfg,sizeof(newCfg)));
+ assert(readCount==1);counters();
+ assert(load()==Result::Valid&&memcmp(out,newCfg,3)==0);
+ counters();failRead=2;assert(!configtxn::save("test",keys,oldCfg,sizeof(oldCfg)));
+ assert(writeCount==0);counters();assert(load()==Result::Valid&&memcmp(out,newCfg,3)==0);
  counters();failRead=1;assert(load()==Result::Fault);counters();
  store["commit"][0]^=1;assert(load()==Result::Fault);
  assert(!configtxn::save("test",keys,newCfg,sizeof(newCfg)));

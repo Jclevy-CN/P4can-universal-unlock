@@ -255,7 +255,7 @@ static void lightingSettingsLoad(){
 static bool lightingConfigSave(const LightingConfig &candidate){
   if(!lightingConfigBaseKnown||!lightingConfigValid(candidate)||!canTxBarrierMutex||
      xSemaphoreTake(canTxBarrierMutex,pdMS_TO_TICKS(100))!=pdTRUE)return false;
-  const bool ok=configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&candidate),sizeof(candidate),false);
+  const bool ok=configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&candidate),sizeof(candidate));
   portENTER_CRITICAL(&lightingSettingsMux);
   const auto prior=lightingState;
   const auto solarBeforeSave=lightingAutomation.solar;

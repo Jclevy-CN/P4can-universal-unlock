@@ -2312,7 +2312,7 @@ static bool wifiApSaveRecord(const String &ssid,const String &password){
   memcpy(data+3,ssid.c_str(),ssid.length());
   memcpy(data+35,password.c_str(),password.length());
   configtxn::put32(data+98,configtxn::crc(data,98));
-  return configtxn::save("wifiap",wifiApKeys,data,sizeof(data),false);
+  return configtxn::save("wifiap",wifiApKeys,data,sizeof(data));
 }
 static bool wifiApPersistConfig(const String &ssid, const String &password) {
   if(!wifiApConfigValid(ssid,password))return false;
@@ -4146,15 +4146,63 @@ static bool resetNvsKeepBleRecoverIfNeeded() {
   return !active || resetNvsKeepBleFinalize();
 }
 
+// Keep the reset intent separate from BLE-preserving reset and from all
+// namespaces it clears. Only acknowledge completion after defaults read back.
+static bool settingsResetMark(bool pending) {
+  Preferences p;
+  if(!p.begin("p4settings",false))return false;
+  const bool ok=p.putBool("pending",pending)==1;
+  p.end();
+  return ok;
+}
+static bool settingsResetFinish(){
+  const auto defaults=featureConfigV37DefaultsPure();
+  return resetFirmwareSettingsPreserveProfileAndBle()&&
+    featureConfigWriteSchema3Values(defaults)&&featureConfigSchema3ReadBackMatches(defaults)&&
+    settingsResetMark(false);
+}
+static bool settingsResetRecover(){
+  CheckedPreferences p;
+  if(!p.begin("p4settings",true))return false;
+  const bool pending=p.getBool("pending",false);
+  const bool healthy=p.ok();p.end();
+  return healthy&&(!pending||settingsResetFinish());
+}
+
+static const char *maintenanceFailure="";
+static void maintenanceError(int code,const char *stage){
+  maintenanceFailure=stage;
+  String body;
+  JsonWriterArduino j(body);
+  j.boolean("ok",false);
+  j.boolean("maintenance",canMaintenanceActive());
+  j.boolean("canStopped",__atomic_load_n(&canMaintenanceStopped,__ATOMIC_ACQUIRE));
+  j.boolean("rebootRequired",canMaintenanceActive());
+  j.string("error",stage);j.finish();
+  server.send(code,"application/json",body);
+}
+static void httpMaintenanceStatus(){
+  String body;
+  JsonWriterArduino j(body);
+  j.boolean("maintenance",canMaintenanceActive());
+  j.boolean("canStopped",__atomic_load_n(&canMaintenanceStopped,__ATOMIC_ACQUIRE));
+  j.string("error",maintenanceFailure);
+  j.boolean("bleEraseFailed",__atomic_load_n(&bleEraseFailed,__ATOMIC_ACQUIRE));
+  j.u32("configAttempts",__atomic_load_n(&configtxn::attempts,__ATOMIC_RELAXED));
+  j.u32("configMaxMs",__atomic_load_n(&configtxn::maxSaveMs,__ATOMIC_RELAXED));
+  j.u32("configOver14ms",__atomic_load_n(&configtxn::overWindow,__ATOMIC_RELAXED));
+  j.finish();
+  server.sendHeader("Cache-Control","no-store");
+  server.send(200,"application/json",body);
+}
 static void httpResetNvsPreserveS3xyBle() {
   if (!prepareCanForMaintenance()) {
-    server.send(503, "application/json", "{\"ok\":false,\"error\":\"CAN stop not confirmed; retry reboot\"}");
+    maintenanceError(503,"stop-unconfirmed");
     return;
   }
 
   if (!resetNvsKeepBleGuardWrite(true)) {
-    server.send(500, "application/json",
-                "{\"ok\":false,\"error\":\"BLE-preserving reset guard write failed; nothing was cleared\"}");
+    maintenanceError(500,"reset-intent");
     return;
   }
   setCanTxAdministrativeHold(true);
@@ -4178,23 +4226,18 @@ static void httpResetFirmwareSettings() {
     return;
   }
   if (!prepareCanForMaintenance()) {
-    server.send(503, "application/json", "{\"ok\":false,\"error\":\"CAN stop not confirmed; retry reboot\"}");
+    maintenanceError(503,"stop-unconfirmed");
     return;
   }
   setCanTxAdministrativeHold(true);
   invalidateCanTxStateForFullRecovery();
-  if (!resetFirmwareSettingsPreserveProfileAndBle()) {
-    setCanTxAdministrativeHold(false);
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"settings reset failed\"}");
-    return;
+  if(!settingsResetMark(true)){
+    maintenanceError(500,"reset-intent");return;
   }
-  const FeatureConfigV37Pure defaults = featureConfigV37DefaultsPure();
-  if (!featureConfigWriteSchema3Values(defaults) ||
-      !featureConfigSchema3ReadBackMatches(defaults)) {
-    setCanTxAdministrativeHold(false);
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"settings defaults write failed\"}");
-    return;
+  if(!settingsResetFinish()){
+    maintenanceError(500,"reset-incomplete");return;
   }
+  const auto defaults=featureConfigV37DefaultsPure();
   portENTER_CRITICAL(&r79LabMux);
   r79Bit18Policy = defaults.r79Bit18Mode;
   r79FixedQuietState = {};
@@ -4212,7 +4255,7 @@ static void httpResetFirmwareSettings() {
 
 static void httpFactoryReset() {
   if (!prepareCanForMaintenance()) {
-    server.send(503, "application/json", "{\"ok\":false,\"error\":\"CAN stop not confirmed; retry reboot\"}");
+    maintenanceError(503,"stop-unconfirmed");
     return;
   }
 
@@ -4237,7 +4280,7 @@ static void httpCanHardReinit() {
 
 static void httpRebootP4Can() {
   if (!prepareCanForMaintenance()) {
-    server.send(503, "application/json", "{\"ok\":false,\"error\":\"CAN stop not confirmed; retry reboot\"}");
+    maintenanceError(503,"stop-unconfirmed");
     return;
   }
   server.send(200, "application/json", "{\"ok\":true,\"action\":\"rebooting\"}");
@@ -6668,6 +6711,16 @@ static void webTask(void *arg) {
   P4CAN_SERIAL_PRINTF("AP: SSID=%s IP=%s\n", wifiApActiveSsid.c_str(), ip.toString().c_str());
 #endif
 
+  server.on("/api/system/maintenance",HTTP_GET,httpMaintenanceStatus);
+  server.addMiddleware([](WebServer &request,Middleware::Callback next){
+    if(request.method()!=HTTP_POST||!canMaintenanceActive())return next();
+    const String path=request.uri();
+    if(path=="/update"||path=="/api/system/reboot"||path=="/api/s3xy/reset-all"||path=="/api/system/can-gpio"||
+       path=="/api/system/reset-settings"||path=="/api/system/factory-reset"||
+       path=="/api/system/reset-nvs-keep-ble")return next();
+    maintenanceError(409,*maintenanceFailure?maintenanceFailure:"maintenance-active");
+    return true;
+  });
   // FSD Lite ships only the Simplified Chinese dashboard.
   server.on("/", HTTP_GET, httpRoot);
   server.on("/api/dashboard/language", HTTP_GET, httpDashboardLanguageStats);

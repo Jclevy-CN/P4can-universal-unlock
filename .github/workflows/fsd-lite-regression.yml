@@ -44,6 +44,10 @@ jobs:
           python3 tests/test_p4_vehicle_context_host.py
           python3 tests/test_driver_monitoring_delay_host.py
           python3 tests/test_home_snapshot_race_host.py
+          python3 tests/test_can_gpio_host.py --runtime-only
+          python3 tests/test_wireless_save_host.py
+          python3 tests/test_preheat_p4_host.py
+          python3 tests/test_stability_host.py
   dashboard-dom:
     runs-on: ubuntu-22.04
     timeout-minutes: 10

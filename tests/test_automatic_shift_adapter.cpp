@@ -26,12 +26,13 @@ int p4CanSendFrame(const CanFrame *f){assert(barrierHeld);assert(f->bus==0);last
 std::vector<uint8_t> blob;bool writeOk=true;
 std::map<std::string,std::vector<uint8_t>> nvs;
 struct {uint32_t epoch=1;} canTxBarrierState;
+bool rejectMarkerRead=false;
 struct Preferences{
  bool begin(const char*,bool){return true;}
  bool isKey(const char*k){return nvs.count(k)!=0||(std::string(k)=="autoShiftCfg"&&!blob.empty());}
  const std::vector<uint8_t>& value(const char*k){return std::string(k)=="autoShiftCfg"?blob:nvs[k];}
  size_t getBytesLength(const char*k){return isKey(k)?value(k).size():0;}
- size_t getBytes(const char*k,void*out,size_t n){if(getBytesLength(k)!=n)return 0;memcpy(out,value(k).data(),n);return n;}
+ size_t getBytes(const char*k,void*out,size_t n){if((rejectMarkerRead&&std::string(k)=="ss2CfgCommit")||getBytesLength(k)!=n)return 0;memcpy(out,value(k).data(),n);return n;}
  size_t putBytes(const char*k,const void*in,size_t n){if(!writeOk)return 0;auto p=(const uint8_t*)in;nvs[k]={p,p+n};return n;}
  void end(){}
 };
@@ -81,7 +82,10 @@ struct AutoFixture {
 
 void tick(AutoFixture &f){f.step();clockMs=f.now;uint8_t t[3]={gearshift::v12Checksum(0,f.tick&15),uint8_t(f.tick&15),1};gearHintDisplayObserveRaw(0,0x229,3,false,false,t,canTxBarrierState.epoch,clockMs);gearShiftServiceTick();}
 int main(){
- gearShiftConfigLoad();assert(!gearShiftConfig.enabled);gearshift::Config cfg;cfg.enabled=true;cfg.protocol=gearshift::Protocol::V12;cfg.speedBus=1;assert(gearShiftConfigSave(cfg));
+ gearShiftConfigLoad();assert(!gearShiftConfig.enabled);gearshift::Config cfg;cfg.enabled=true;cfg.protocol=gearshift::Protocol::V12;cfg.speedBus=1;
+ rejectMarkerRead=true;
+ assert(gearShiftConfigSave(cfg)&&gearShiftConfig.enabled);
+ rejectMarkerRead=false;
  gearShiftConfig={};gearShiftConfigLoad();assert(gearShiftConfig.enabled&&gearShiftConfig.speedBus==1);
  // Restart with saved permission and no vehicle data must not send anything.
  gearShiftServiceTick();assert(sent==0&&!gearShiftBrakeEpochTracker.releaseSeen());

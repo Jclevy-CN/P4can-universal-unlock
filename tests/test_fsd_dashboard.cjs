@@ -228,6 +228,27 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   assert.equal(updates.filter(u => u.includes('/api/door-hazard/update')).length, before);
   for (const url of requests) assert(routes.has(url), 'Missing route ' + url);
   assert(requests.has('/api/preheat/stats') && requests.has('/api/smartshift/stats'));
+  // Each GET may finish after a later refresh. Never repaint from the old one.
+  const original=w.fetch;
+  for(const [name,slot] of [['fetchLighting','lightingSaved'],['fetchSmartShift','smartShiftSaved']]){
+    const delayed=[];
+    w.fetch=url=>String(url).includes(name==='fetchLighting'?'/lighting/stats':'/smartshift/stats')
+      ?new Promise(resolve=>delayed.push(resolve)):original(url);
+    const first=w[name](),second=w[name]();
+    delayed[1](Response.json({seq:2,config:{}}));await second;
+    delayed[0](Response.json({seq:1,config:{}}));await first;
+    assert.equal(w.eval(slot+'?.seq'),2);
+  }
+  w.fetch=original;
+  const originalTimer=w.setTimeout;
+  w.setTimeout=(fn,ms,...args)=>originalTimer(fn,ms===4500?5:ms,...args);
+  w.fetch=(url,opts)=>String(url).includes('groups=home-fast')?
+    new Promise((_,reject)=>opts.signal.addEventListener('abort',()=>reject(Error('timeout')))):original(url);
+  await w.fetchHomeSnapshot(true);
+  assert.equal(w.eval('pageSnapshotBusy'),false);
+  w.fetch=original;w.setTimeout=originalTimer;
+  w.showMaintenance({maintenance:true,canStopped:true,error:'reset-incomplete'});
+  assert.match(w.document.getElementById('maintenanceNotice').textContent,/CAN 已停止.*重置未完成/);
   assert.deepEqual(errors, []);
   console.log('PASS: 14 settings panels and ' + requests.size + ' API routes');
 })().catch(e => { console.error(e); process.exitCode = 1; }).finally(() => dom.window.close());
