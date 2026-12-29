@@ -1,3 +1,10 @@
+# FSD Lite 4.22 - blind warning and settings stability
+
+- Refine blind warning scheduling and add diagnostic counters.
+- Improve settings persistence, interrupted reset recovery and Bluetooth registry cleanup.
+- Use TX22/RX23 as the CAN 2 default while retaining saved mappings.
+- Prevent stale dashboard responses from replacing newer data.
+
 # FSD Lite 4.21 - automatic rear fog flashes
 
 - Allow 30 km/h as the minimum starting speed (default 40).
