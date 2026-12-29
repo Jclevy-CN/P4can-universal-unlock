@@ -866,6 +866,42 @@ int main(){
  assert(sent.size()==4&&sent[2].can_id==0x3e9&&!(sent[2].data[1]&0x18u));
  assert(sent[3].can_id==0x3c2&&!(sent[3].data[5]&0xc0u));
  now+=50;lightingService();assert(sent.size()==4);
+ // Failed persistence must stop activation but retain each outstanding
+ // release independently until accepted, expired or invalidated.
+ for(int scenario=0;scenario<5;++scenario){
+   reset();testVehicleProfile=VEHICLE_MODEL_3_HIGHLAND;apSample(3);
+   apCfg.apBeam=1;assert(lightingConfigSave(apCfg));
+   body();button(true);lightingService();assert(sent.size()==2);
+   now+=20;button(false);writeOk=false;
+   server.args={{"apForcedHighBeam","0"}};httpFfLightingUpdate();writeOk=true;
+   auto &beam=lightingState.beam;
+   assert(server.status==503&&!lightingConfigOk&&!beam.running&&!beam.train.left);
+   assert(beam.bodyOwned&&beam.buttonOwned);
+   if(scenario==1)txSuccess=false;
+   if(scenario==2)activeTurn=1;
+   if(scenario==3)++canTxBarrierState.epoch;
+   if(scenario==4){now+=3001;body();}
+   lightingService();
+   if(scenario>=3){
+     assert(sent.size()==2&&!beam.bodyOwned&&!beam.buttonOwned);continue;
+   }
+   if(scenario==1){
+     assert(beam.bodyOwned&&beam.buttonOwned&&sent.size()==4);
+     now+=5;lightingService();assert(sent.size()==4);
+     txSuccess=true;now+=15;lightingService();assert(sent.size()==6);
+   }else if(scenario==2){
+     assert(!beam.bodyOwned&&beam.buttonOwned&&sent.size()==3);
+     activeTurn=0;now+=20;lightingService();assert(sent.size()==4);
+   }else assert(sent.size()==4);
+   assert(!beam.bodyOwned&&!beam.buttonOwned);
+   for(size_t i=2;i<sent.size();++i){
+     const auto &f=sent[i];
+     if(f.can_id==0x3e9)assert(!(f.data[1]&0x18u)&&f.data[7]==teslaAdditiveChecksumPure(0x3e9,f.data));
+     else assert(f.can_id==0x3c2&&!(f.data[5]&0xc0u));
+   }
+   n=sent.size();now+=1000;fresh();body();button(true);lightingService();
+   assert(sent.size()==n&&!beam.running);
+ }
  // Blinker blocks pushes. No expired template or invalid AP state can start a run.
  reset();apCfg.apBeam=1;assert(lightingConfigSave(apCfg));apSample(1);stalk(2);assert(!lightingState.beam.running);
  apSample(3);stalk(0);stalk(2);stalk(0);report(0);activeTurn=1;now+=120;lightingService();

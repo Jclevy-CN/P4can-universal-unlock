@@ -24,6 +24,10 @@ const dom = new JSDOM(read('zh-CN/dashboard_source.zh-CN.html'), {
       matchMedia: () => ({ matches: false, addEventListener() {} }),
       fetch: async url => {
         updates.push(String(url));
+        if(w.failLighting&&String(url).startsWith('/api/lighting/update?'))
+          return Response.json({error:'save-failed-or-busy'},{status:503});
+        if(w.failLightingRead&&String(url)==='/api/lighting/stats')
+          return Response.json({error:'offline'},{status:503});
         if(String(url)==='/api/features/status'&&w.holdFeatures){
           w.holdFeatures=false;
           const saved=apDriveProfile;
@@ -137,6 +141,20 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
   w.releaseStats();await oldRead;
   assert.equal(sel.value,'sport');
   assert(!sel.disabled);
+  const saveError=w.document.getElementById('lightingSaveError');
+  assert(saveError.hidden);
+  w.failLighting=true;
+  for(const readFails of [false,true]){
+    w.failLightingRead=readFails;
+    await w.updateLighting('apForcedHighBeam');
+    assert(!saveError.hidden&&saveError.textContent.includes('保存失败'));
+    w.failLightingRead=false;
+    await w.fetchLighting();
+    assert(!saveError.hidden&&saveError.textContent.includes('保存失败'));
+  }
+  w.failLighting=false;
+  await w.updateLighting('apForcedHighBeam');
+  assert(saveError.hidden&&!saveError.textContent);
   assert(w.document.body.textContent.includes('辅助驾驶远光'));
   for (const [id, route, key] of [
     ['lightingAp','lighting','apForcedHighBeam'],

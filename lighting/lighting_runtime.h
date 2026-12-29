@@ -19,6 +19,7 @@ struct LightingTemplate {
 #include "lighting_ap_beam.h"
 struct LightingRuntime {
   ApBeam beam;
+  uint32_t beamFaultMs=0; // First failed save. RX traffic must not extend release retries.
   LightingStrobeRuntime strobe;
   uint32_t epoch=0;
   LightingTemplate stalk, body;
@@ -251,15 +252,18 @@ static bool lightingConfigSave(const LightingConfig &candidate){
   }
   // A settings change ends the run. Retain only fresh output ownership
   // for release and the RX edge/echo history so a held control cannot rearm.
-  if(ok&&prior.epoch==canTxBarrierState.epoch&&prior.epoch){
+  if(prior.epoch==canTxBarrierState.epoch&&prior.epoch){
     auto &next=lightingState;
     next.epoch=prior.epoch;
     next.beam=prior.beam;
-    next.beam.step(false,false,millis());
-    if(next.beam.bodyOwned&&apBeamRecent(millis(),prior.body.ms,3000)){
+    const uint32_t savedAt=millis();
+    next.beam.step(false,false,savedAt);
+    if(!ok)next.beamFaultMs=prior.beamFaultMs?prior.beamFaultMs:savedAt;
+    if(next.beam.bodyOwned&&prior.body.valid&&prior.body.ms&&uint32_t(savedAt-prior.body.ms)<=3000u){
       next.body=prior.body;next.lastBodyAttempt=prior.lastBodyAttempt;
     }else next.beam.bodyOwned=false;
-    if(!apBeamRecent(millis(),next.beam.button.ms,1500))next.beam.buttonOwned=false;
+    if(!next.beam.button.valid||!next.beam.button.ms||uint32_t(savedAt-next.beam.button.ms)>1500u)
+      next.beam.buttonOwned=false;
   }
   // Saving clears the hold and pedal samples. Keep only what is needed
   // to return an outstanding dynamic request to the current OEM template.
@@ -693,8 +697,17 @@ static void lightingService(){
     if(decelEvent&&autoGate&&(!fogWasActive||s.strobe.fogEdges))lightingStrobeStartAutoFog(s.strobe,now,autoCfg.fogAutoCount);
     strobeKind=lightingStrobePrepare(s.strobe,s.stalk,now,blinkerBusy,out);
     if(strobeKind){send=true;fogPrepared=strobeKind==2u;autoFogPrepared=fogPrepared&&s.strobe.fogAutomatic;}
+  }
+  // Both normal operation and failed saves use the same release path. During
+  // a storage fault only previously accepted requests may be relinquished.
+  if(transport&&(lightingConfigOk||s.beam.bodyOwned||s.beam.buttonOwned)){
     auto &b=s.beam;
-    b.step(lightingAmbientConfig.apBeam&&lightingApSupported()&&apActive,false,now);
+    if(!lightingConfigOk){
+      const uint32_t age=now-s.beamFaultMs;
+      if(age>1500u)b.buttonOwned=false;
+      if(age>3000u)b.bodyOwned=false;
+    }
+    b.step(lightingConfigOk&&lightingAmbientConfig.apBeam&&lightingApSupported()&&apActive,false,now);
     const bool busy=lightingStrobeOwns249(s.strobe);
     beamOn=b.running&&!busy;
     bool lit=false;
@@ -723,7 +736,7 @@ static void lightingService(){
     beamBody=beamOn||b.bodyOwned;
     const bool brakeFresh=s.body.ms&&uint32_t(now-s.body.ms)<=1500u;
     if(s.body.valid&&(beamBody?apBeamRecent(now,s.body.ms,3000):brakeFresh)&&
-       ((b.bodyOwned&&!beamOn)||uint32_t(now-s.lastBodyAttempt)>=20u)&&
+       ((lightingConfigOk&&b.bodyOwned&&!beamOn)||uint32_t(now-s.lastBodyAttempt)>=20u)&&
        (beamBody||requested||s.dynSent)){
       bodySend=true;bodyOut.can_id=0x3e9u;bodyOut.can_dlc=8;memcpy(bodyOut.data,s.body.data,8);
       if(beamBody)apBeamBody(bodyOut.data,beamOn);
@@ -786,7 +799,9 @@ static void lightingService(){
     const int32_t finalSpeed=nagPartySpeedKphX100Pure(nagCtx.vehicleSpeedRaw);
     portEXIT_CRITICAL(&nagCtxMux);
     portENTER_CRITICAL(&lightingSettingsMux);
-    const bool base=transportNow&&s.epoch==epoch&&lightingConfigOk&&
+    const bool releaseOnly=beamBody&&s.beam.bodyOwned&&!beamOn&&!requested&&
+      uint32_t(checkNow-s.beamFaultMs)<=3000u;
+    const bool base=transportNow&&s.epoch==epoch&&(lightingConfigOk||releaseOnly)&&
       s.body.valid&&s.body.ms&&uint32_t(checkNow-s.body.ms)<=(beamBody?3000u:1500u)&&
       (!beamBody||(lightingApSupported()&&beamAllowed&&beamOn==(s.beam.running&&!lightingStrobeOwns249(s.strobe))))&&
       s.body.ms==bodyTemplateMs&&memcmp(s.body.data,bodyTemplateData,8)==0;
@@ -820,7 +835,8 @@ static void lightingService(){
     const auto &src=button?b.button:s.stalk;
     bool currentLit=false;
     b.report(check,currentLit);
-    apSend=idle&&allowed&&lightingConfigOk&&lightingApSupported()&&s.epoch==epoch&&
+    const bool releaseOnly=button&&b.buttonOwned&&!apOn&&uint32_t(check-s.beamFaultMs)<=1500u;
+    apSend=idle&&allowed&&(lightingConfigOk||releaseOnly)&&lightingApSupported()&&s.epoch==epoch&&
       !lightingStrobeOwns249(s.strobe)&&src.valid&&src.ms==apSource&&
       apBeamRecent(check,src.ms,button?1500:300)&&
       (button?(apOn==(b.running&&!currentLit)):(b.running&&b.train.left));
