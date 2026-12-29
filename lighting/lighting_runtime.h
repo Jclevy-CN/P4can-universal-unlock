@@ -66,6 +66,9 @@ struct LightingRuntime {
   // 下一帧的起始位 → 同 ID 同步起步 → 位错误连读 32 次 → TEC 256 → BUS OFF。
   // 所以帧率本身就是判据：车机在高速主动推 = 这一段总线归它，我们一帧都不发。
   uint32_t ambRxIntervalMs=0;
+  uint8_t ambFastIntervals=0;
+  uint8_t ambBlindPending=0;
+  uint32_t ambMissed=0, ambTakeovers=0, ambRestores=0, ambFastRuns=0;
   // 车机自己用过的最大亮度（d4）。我们发的亮度必须落在这个已验证范围内，
   // 直接写 255 可能被当成非法值被降级成暗光。
   uint8_t ambBrightPeak=160, ambCarD4=0;
@@ -312,6 +315,10 @@ static bool lightingConfigSave(const LightingConfig &candidate){
     next.ambBlindAppliedZones=prior.ambBlindAppliedZones;next.ambZones=prior.ambZones;next.ambScopedActive=prior.ambScopedActive;
     next.ambRestoreValid=prior.ambRestoreValid;next.ambPaceMs=prior.ambPaceMs;
     next.ambFollowSlot=prior.ambFollowSlot;
+    next.ambFastIntervals=prior.ambFastIntervals;
+    next.ambBlindPending=prior.ambBlindPending;
+    next.ambMissed=prior.ambMissed;next.ambTakeovers=prior.ambTakeovers;
+    next.ambRestores=prior.ambRestores;next.ambFastRuns=prior.ambFastRuns;
     next.ambRxAnyMs=prior.ambRxAnyMs;next.ambRxIntervalMs=prior.ambRxIntervalMs;
     next.ambLastValid=prior.ambLastValid;next.ambLastMs=prior.ambLastMs;
     next.ambPrevValid=prior.ambPrevValid;
@@ -394,6 +401,13 @@ static bool lightingApActive(uint32_t now){
   portEXIT_CRITICAL(&stateMux);
   return engaged;
 }
+static uint8_t lightingBlindRequestedZones(uint32_t epoch,uint32_t now);
+static void lightingCheckFollowExpiry(LightingRuntime &s,uint32_t now){
+  if(s.ambBlindPending&&int32_t(now-s.ambRxAnyMs)>int32_t(LIGHTING_AMBIENT_FOLLOW_MAX_MS)){
+    if(lightingBlindRequestedZones(s.epoch,now)&s.ambBlindPending)++s.ambMissed;
+    s.ambBlindPending=0;
+  }
+}
 static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *data,uint32_t epoch,uint32_t ms){
   if(!data||dlc>8u||id>0x7ffu||epoch==0u)return;
   const bool apInput=bus==P4_BODY&&(id==0x249u||id==0x3c2u)&&lightingApActive(ms);
@@ -462,7 +476,16 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
       const bool pendingEcho=s.ambPreparedValid&&((data[0]^s.ambPrepared[0])&7u)==0&&memcmp(data+1,s.ambPrepared+1,6)==0;
       const bool echo=recentLast||recentPrev||pendingEcho;
       if(!echo){
-        if(s.ambRxAnyMs!=0u)s.ambRxIntervalMs=ms-s.ambRxAnyMs;
+        lightingCheckFollowExpiry(s,ms);
+        s.ambBlindPending=0;
+        if(s.ambCarValid){
+          s.ambRxIntervalMs=ms-s.ambRxAnyMs;
+          if(s.ambRxIntervalMs>LIGHTING_AMBIENT_CAR_BUSY_MS)s.ambFastIntervals=0;
+          else if(s.ambFastIntervals<2u){
+            ++s.ambFastIntervals;
+            if(s.ambFastIntervals==2u)++s.ambFastRuns;
+          }
+        }
         s.ambRxAnyMs=ms;
         // 记录车机实际用过的亮度范围，作为我们写入 d4 的安全上限。
         s.ambCarD4=data[4];
@@ -472,7 +495,13 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
         // 接管期间模板冻结，不再跟着车机的音乐节奏改结构/亮度上限。
         memcpy(s.ambCar,data,7);s.ambCarMs=ms;s.ambCarValid=true;
         s.ambFollowSlot=LightingRuntime::FollowSlot::Open;
+        const uint8_t owned=s.ambBlindAppliedZones;
         lightingZoneObserve(s.ambZones,data,ms);lightingAmbientSyncZoneStatus(s);
+        if(owned&~s.ambBlindAppliedZones)++s.ambTakeovers; // once per OEM frame
+        if(s.ambRxIntervalMs>LIGHTING_AMBIENT_CAR_BUSY_MS&&lightingBlindAmbientSupported()){
+          s.ambBlindPending=lightingBlindRequestedZones(epoch,ms)&lightingZoneReadyMask(s.ambZones,ms)&
+            ~s.ambBlindAppliedZones;
+        }
         // 只有车机 0x679 的内容（RGB+亮度+模式）真正变化才算新事件。音潮律动
         // 会以 20 ms 节奏持续推相同内容的帧，若每帧都置 pending，就等于每 10 ms
         // （TX_MIN_GAP）注入一帧、跑满 core0 饿死 IDLE0 喂狗 → TASK_WDT 热重启。
@@ -566,8 +595,15 @@ static uint8_t lightingBlindRequestedZones(uint32_t epoch,uint32_t now){
 }
 static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &out){
   const bool templateFresh=s.ambCarValid&&uint32_t(now-s.ambCarMs)<=LIGHTING_AMBIENT_TEMPLATE_MAX_AGE_MS;
-  const bool carLive=s.ambRxAnyMs!=0u&&uint32_t(now-s.ambRxAnyMs)<=240u;
-  const bool carBusy=carLive&&s.ambRxIntervalMs!=0u&&s.ambRxIntervalMs<=LIGHTING_AMBIENT_CAR_BUSY_MS;
+  const bool carLive=s.ambCarValid&&uint32_t(now-s.ambRxAnyMs)<=240u;
+  lightingCheckFollowExpiry(s,now);
+  const bool yieldOem=carLive&&s.ambFastIntervals!=0u;
+  // A single short interval blocks this slot, but keep untouched zone baselines.
+  // OFF/SNA have already invalidated the zones in lightingZoneObserve.
+  if(templateFresh&&carLive&&s.ambFastIntervals==1u&&(s.ambScopedActive||lightingBlindRequestedZones(s.epoch,now))){
+    s.ambScopedPrepared=false;s.ambReleasePrepared=false;
+    return false;
+  }
   const bool turn=lightingConfigOk&&lightingAmbientEnabled&&
     (lightingAmbientPhaseActivePure(s.ambPhase2,now)||lightingAmbientPhaseActivePure(s.ambPhase3,now));
   const bool blindSupported=lightingBlindAmbientSupported();
@@ -584,10 +620,10 @@ static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &
   // Release an earlier whole-cabin effect before starting a scoped warning.
   const bool handoff=scoped&&s.ambApplied&&!s.ambScopedActive;
   const auto owner=handoff?LightingAmbientOwner::None:
-    lightingAmbientChoose(!templateFresh||carBusy,verifiedBlind,turn);
+    lightingAmbientChoose(!templateFresh||yieldOem,verifiedBlind,turn);
   s.ambOwner=owner;
   s.ambReleasePrepared=false;s.ambScopedPrepared=false;
-  if(!templateFresh||carBusy){
+  if(!templateFresh||yieldOem){
     // Yield to the original vehicle; never send even a restore frame during
     // fast OEM streaming.
     s.ambOverride=false;s.ambApplied=false;s.ambAppliedOwner=LightingAmbientOwner::None;s.ambRestoreValid=false;s.ambCarPending=false;s.ambBlindAppliedZones=0;
@@ -710,7 +746,7 @@ static void lightingService(){
     }
   }
   else {
-    ambSend=lightingAmbientStepLocked(s,now,ambOut);
+    ambSend=lightingAmbientStepLocked(s,millis(),ambOut);
     const bool driveFresh=lightingBlindAmbientSupported()&&gearMs!=0u&&uint32_t(now-gearMs)<=500u&&speedValid;
     s.brakeDecision=lightingBrakeDecisionPure(s.brake[0],s.brake[1],now,lightingBrakeMode,driveFresh,gear,driveFresh?speed:0,s.brakeContext);
     if(s.brakeDecision.hardTrigger)s.brakeContext.lastHardMs=now;
@@ -928,6 +964,7 @@ static void lightingService(){
         s.ambZonePlan.owner==LightingAmbientOwner::Blind&&
         s.ambFollowSlot==LightingRuntime::FollowSlot::Open;
       if(!retry)s.ambPaceMs=completedMs;
+      if(sameFrame&&!retry)s.ambBlindPending=0;
       if(sameFrame){
         s.ambFollowSlot=retry?LightingRuntime::FollowSlot::RetryBlind:LightingRuntime::FollowSlot::Closed;
         if(ambResult==ESP_OK)s.ambCarPending=false;
@@ -940,6 +977,7 @@ static void lightingService(){
         s.ambLastValid=true;s.ambLastMs=completedMs;memcpy(s.ambLast,ambOut.data,7);
         if(s.ambScopedPrepared){
           // A concurrent OEM update supersedes only the zones it touched.
+          if(s.ambZonePlan.owner==LightingAmbientOwner::None)++s.ambRestores;
           lightingZoneAccept(s.ambZones,s.ambZonePlan);
           lightingAmbientSyncZoneStatus(s);
         }else if(s.ambReleasePrepared){s.ambOverride=false;s.ambApplied=false;s.ambAppliedOwner=LightingAmbientOwner::None;}
@@ -973,4 +1011,21 @@ static void lightingDurationGuard(uint32_t now){
   }
   portEXIT_CRITICAL(&lightingSettingsMux);
 }
-static void lightingTask(void*){for(;;){lightingDurationGuard(millis());lightingService();vTaskDelay(pdMS_TO_TICKS(5));}}
+// Shorten only the next sleep for a pending OEM slot. No busy wait, no
+// additional transmission slots, and no retry outside the original deadline.
+static uint32_t lightingNextDelayMs(){
+  portENTER_CRITICAL(&lightingSettingsMux);
+  const auto &s=lightingState;
+  const uint32_t age=millis()-s.ambRxAnyMs;
+  const bool pending=s.ambBlindPending&&age<LIGHTING_AMBIENT_FOLLOW_MAX_MS;
+  portEXIT_CRITICAL(&lightingSettingsMux);
+  if(!pending)return 5u;
+  return age<LIGHTING_AMBIENT_FOLLOW_MIN_MS?LIGHTING_AMBIENT_FOLLOW_MIN_MS-age:1u;
+}
+static void lightingTask(void*){
+  for(;;){
+    lightingDurationGuard(millis());lightingService();
+    const auto ticks=pdMS_TO_TICKS(lightingNextDelayMs());
+    vTaskDelay(ticks?ticks:1);
+  }
+}

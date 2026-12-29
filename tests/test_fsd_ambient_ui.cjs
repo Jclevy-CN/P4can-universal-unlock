@@ -36,6 +36,12 @@ assert.equal(el("lightingBlindStatus").textContent,"盲区提示已发送");
 assert.equal(el("lightingFogAutoStatus").textContent,"爆闪请求中 · 剩余 0 次（非物理反馈）");
 render(base,true);assert(el('lightingBlind').disabled);
 render(null,false);assert(el('lightingBlind').disabled);
+render({...base,blind:true,blindAmbientSupported:true,blindSignalFresh:true,ambientShortSlot:true,
+  blindFollowMissed:4,blindCounterJumps:3,blindGapTolerated:2,blindOemTakeovers:9,
+  ambientScopedRestores:7,ambientFastRuns:5},false);
+assert(el('lightingBlindStatus').textContent.includes('短间隔'));
+for(const value of ['补发超时 4','计数器跳号 3','容错 2','原车接管 9','分区主动恢复 7','持续高频 5'])
+  assert(el('lightingBlindDiagnostic').textContent.includes(value));
 console.log('PASS ambient settings: capability gating, removed AP controls and status rendering');
 
 for(let scope=0;scope<4;scope++){

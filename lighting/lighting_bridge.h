@@ -103,9 +103,11 @@ static String ffLightingConfigJson() {
   const bool autoFogRunning=lightingState.strobe.fogAutomatic&&lightingState.strobe.fogEdges!=0u;
   const auto ambOwner=lightingState.ambAppliedOwner;
   const bool ambApplied=lightingState.ambApplied;
-  const bool ambientOemBusy=lightingState.ambRxAnyMs!=0u&&
-    uint32_t(ambNow-lightingState.ambRxAnyMs)<=240u&&lightingState.ambRxIntervalMs!=0u&&
-    lightingState.ambRxIntervalMs<=LIGHTING_AMBIENT_CAR_BUSY_MS;
+  const bool recentOem=lightingState.ambCarValid&&uint32_t(ambNow-lightingState.ambRxAnyMs)<=240u;
+  const bool ambientOemBusy=recentOem&&lightingState.ambFastIntervals>=2u;
+  const bool shortSlot=recentOem&&lightingState.ambFastIntervals==1u;
+  const uint32_t missed=lightingState.ambMissed, takeovers=lightingState.ambTakeovers;
+  const uint32_t restores=lightingState.ambRestores, fastRuns=lightingState.ambFastRuns;
   const uint8_t ambCarD4 = lightingState.ambCarD4, ambBrightPeak = lightingState.ambBrightPeak;
   const uint32_t ambOk = lightingAmbientTxOk, ambFail = lightingAmbientTxFail;
   portEXIT_CRITICAL(&lightingSettingsMux);
@@ -177,6 +179,13 @@ static String ffLightingConfigJson() {
   j += ",\"ambientOwner\":"; j += String((unsigned)(ambApplied?ambOwner:LightingAmbientOwner::None));
   j += ",\"blindAmbientSupported\":"; j += lightingBlindAmbientSupported() ? "true" : "false";
   j += ",\"blindDecoderSupported\":true";
+  j += ",\"ambientShortSlot\":"; j += shortSlot?"true":"false";
+  j += ",\"blindFollowMissed\":"; j += String((unsigned long)missed);
+  j += ",\"blindCounterJumps\":"; j += String((unsigned long)blindParty.jumps);
+  j += ",\"blindGapTolerated\":"; j += String((unsigned long)blindParty.tolerated);
+  j += ",\"blindOemTakeovers\":"; j += String((unsigned long)takeovers);
+  j += ",\"ambientScopedRestores\":"; j += String((unsigned long)restores);
+  j += ",\"ambientFastRuns\":"; j += String((unsigned long)fastRuns);
   j += ",\"blindSignalFresh\":"; j += blindFresh ? "true" : "false";
   j += ",\"blindWarning\":"; j += (blindFresh&&lightingBlindWarningPure(blindParty,ambNow)) ? "true" : "false";
   j += ",\"blindLeft\":"; j += String((unsigned)blindParty.left);

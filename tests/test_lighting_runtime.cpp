@@ -429,6 +429,48 @@ int main(){
    now+=295;blindFrame(left,right,k++&15);ambientScopedCar(zones,level,mode);
    now+=5;lightingService();
  };
+ // One missing counter can sustain an established same-side warning only.
+ {
+   auto &obs=lightingAutomation.blind[P4_PARTY];
+   blindFrame(1,0,12);blindFrame(1,0,14);
+   assert(!lightingBlindFreshPure(obs,now)&&obs.jumps==1);
+   blindFrame(1,0,15);blindFrame(1,0,0);
+   now+=100;blindFrame(1,0,2);
+   assert(lightingBlindWarningPure(obs,now)&&obs.tolerated==1);
+   now+=100;blindFrame(1,0,4);
+   assert(!lightingBlindFreshPure(obs,now)&&obs.jumps==3);
+   blindFrame(1,0,5);blindFrame(1,0,6);blindFrame(0,1,8);
+   assert(!lightingBlindWarningPure(obs,now));
+   blindFrame(0,1,9);blindFrame(0,1,10);blindFrame(0,0,12);
+   assert(!lightingBlindWarningPure(obs,now));
+   blindFrame(1,0,13);blindFrame(1,0,14);
+   now+=501;blindFrame(1,0,0);
+   assert(!lightingBlindWarningPure(obs,now)&&obs.tolerated==1);
+ }
+ reset();assert(lightingConfigSave(integrated));k=0;
+ scopedTick(1,0);scopedTick(1,0);scopedTick(1,0);
+ n=sent.size();
+ now+=40;ambientScopedCar(0x20);now+=3;lightingService();
+ assert(sent.size()==n&&lightingState.ambBlindAppliedZones==0x10);
+ assert(lightingState.ambFastIntervals==1&&!lightingState.ambFastRuns);
+ now+=40;ambientScopedCar(0x20);now+=3;lightingService();
+ assert(sent.size()==n&&!lightingState.ambBlindAppliedZones&&lightingState.ambFastRuns==1);
+ now+=100;ambientScopedCar();lightingService();
+ assert(lightingNextDelayMs()==2&&sent.size()==n);
+ now+=2;lightingService();assert(sent.size()==n+1&&lightingNextDelayMs()==5);
+ now+=100;ambientScopedCar();now+=15;lightingService();lightingService();
+ assert(lightingState.ambTakeovers==1&&lightingState.ambMissed==1&&sent.size()==n+1);
+ now+=100;blindFrame(1,0,k++);ambientScopedCar();now+=5;lightingService();
+ assert(sent.size()==n+2);
+ now+=100;blindFrame(0,0,k++);ambientScopedCar(0x20);now+=5;lightingService();
+ assert(lightingState.ambRestores==1&&!lightingState.ambBlindAppliedZones);
+ httpFfLightingStats();
+ assert(server.body.find("\"blindFollowMissed\":1")!=std::string::npos&&
+        server.body.find("\"ambientScopedRestores\":1")!=std::string::npos);
+ scopedTick(1,0);n=sent.size();
+ now+=20;ambientScopedCar(0x3f,0,0);now+=5;lightingService();
+ assert(sent.size()==n&&!lightingState.ambBlindAppliedZones&&!lightingZoneReadyMask(lightingState.ambZones,now));
+ reset();assert(lightingConfigSave(integrated));k=0;
  // Solar position selects only the blind brightness, never the warning itself.
  {
    LightingSolarObservation sample;

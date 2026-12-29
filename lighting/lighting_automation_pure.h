@@ -29,6 +29,8 @@ struct LightingBlindObservation {
   uint32_t frames=0, rejected=0, ms=0;
   uint8_t left=3,right=3,counter=0,streak=0;
   bool seen=false, checksumOk=false;
+  uint32_t jumps=0, tolerated=0;
+  uint8_t gapRecovery=0;
 };
 static inline void lightingBlindObservePure(LightingBlindObservation &s,
     const uint8_t *data,uint8_t dlc,uint32_t now){
@@ -40,7 +42,17 @@ static inline void lightingBlindObservePure(LightingBlindObservation &s,
      left==s.left&&right==s.right&&uint32_t(now-s.ms)<=500u)return; // duplicate, not freshness
   const bool consecutive=checksum&&s.seen&&s.checksumOk&&
     uint32_t(now-s.ms)<=500u&&counter==((s.counter+1u)&15u);
-  s.streak=checksum?(consecutive?(s.streak<3u?s.streak+1u:3u):1u):0u;
+  // Allow one missing counter only while the same confirmed warning persists.
+  // Require two normal steps before rearming. Never extrapolate a stale value.
+  const bool jump=checksum&&s.seen&&s.checksumOk&&counter!=((s.counter+1u)&15u);
+  if(jump)++s.jumps;
+  const bool bridge=jump&&!s.gapRecovery&&s.streak>=3u&&counter==((s.counter+2u)&15u)&&
+    uint32_t(now-s.ms)<=500u&&left==s.left&&right==s.right&&
+    (left==1u||left==2u||right==1u||right==2u);
+  if(bridge){++s.tolerated;s.gapRecovery=2;}
+  else if(!consecutive)s.gapRecovery=0;
+  else if(s.gapRecovery)--s.gapRecovery;
+  s.streak=bridge?3u:checksum?(consecutive?(s.streak<3u?s.streak+1u:3u):1u):0u;
   if(!checksum)++s.rejected;
   s.seen=true;s.checksumOk=checksum;s.ms=now;s.left=left;s.right=right;s.counter=counter;
 }

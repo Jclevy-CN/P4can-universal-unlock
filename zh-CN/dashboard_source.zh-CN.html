@@ -1281,6 +1281,7 @@ function renderAmbientSettings(s,busy){
     else if(!s.blind)blind.textContent='未启用联动 · 只读诊断';
     else if(!s.blindSignalFresh)blind.textContent='等待有效 PARTY 盲区信号';
     else if(s.ambientOemBusy)blind.textContent='原车氛围灯控制中 · 暂停';
+    else if(s.ambientShortSlot)blind.textContent='原车短间隔刷新 · 等待下一帧';
     else if(!s.ambientTemplate)blind.textContent='等待原车氛围灯信号';
     else if(s.blindWarning&&(s.blindEnqueuedZones&s.blindWarningZones)&&
       (s.blindEnqueuedZones&s.blindWarningZones)!==s.blindWarningZones)blind.textContent='部分区域已发送 · 等待其他区域';
@@ -1296,6 +1297,9 @@ function renderAmbientSettings(s,busy){
       ' · RX '+String(s.blindPartyRx??0)+' / 拒绝 '+String(s.blindRejected??0)+
       ' · BODY '+String(s.blindBodyRx??0)+' / CHASSIS '+String(s.blindChassisRx??0)+
       ' · 0x2D3 接收 '+String(s.blindSolarRx??0)+' 帧 · '+
+      '补发超时 '+(s.blindFollowMissed??'—')+' · 计数器跳号 '+(s.blindCounterJumps??'—')+
+      '（容错 '+(s.blindGapTolerated??'—')+'） · 原车接管 '+(s.blindOemTakeovers??'—')+
+      ' · 分区主动恢复 '+(s.ambientScopedRestores??'—')+' · 持续高频 '+(s.ambientFastRuns??'—')+' · '+
       (s.blindDayKnown===true?(s.blindDaytime?'白天':'夜间'):'昼夜未知，采用较低亮度')+
       (Number.isFinite(s.blindSelectedLevel)?' · 选用亮度 '+s.blindSelectedLevel+'%':'');
   }
