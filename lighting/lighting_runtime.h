@@ -16,7 +16,9 @@ struct LightingTemplate {
   uint8_t data[8]={}, last[8]={}, counter=0;
 };
 #include "lighting_strobe.h"
+#include "lighting_ap_beam.h"
 struct LightingRuntime {
+  ApBeam beam;
   LightingStrobeRuntime strobe;
   uint32_t epoch=0;
   LightingTemplate stalk, body;
@@ -123,7 +125,7 @@ static inline LightingAmbientBlindSample lightingAmbientBlindSnapshot(uint32_t n
 // Persist speed in km/h, deceleration in tenths of m/s² and window in 100 ms ticks.
 static constexpr uint8_t FOG_MIN_KPH=10, FOG_MIN_DECEL_X10=20, FOG_MIN_WINDOW=1;
 struct LightingConfig {
-  uint8_t version=9, reserved1=0, brakeMode=0, high=0, fog=0,
+  uint8_t version=10, apBeam=0, brakeMode=0, high=0, fog=0,
       highSec=6, fogSec=6, highTrig=0, fogTrig=1, half=70, share=50,
       ambient=0, preset=5, mode=0, hi=255, lo=0, rate=100, color2=0;
   uint8_t blind=0, blindColor=5, blindDay=100, blindNight=40;
@@ -139,7 +141,7 @@ static bool lightingAmbTmpPrevEnabled=false;
 static uint8_t lightingAmbTmpActive=0u;
 static uint32_t lightingAmbTmpUntil=0u;
 static bool lightingConfigValid(const LightingConfig &c){
-  return c.version==9&&c.reserved1==0&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
+  return c.version==10&&c.apBeam<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
     (c.highSec==0||(c.highSec>=LIGHTING_SEC_MIN&&c.highSec<=LIGHTING_SEC_MAX))&&
     c.fogSec>=LIGHTING_SEC_MIN&&c.fogSec<=LIGHTING_SEC_MAX&&c.highTrig<=LIGHTING_HIGH_TRIG_MAX&&
     c.fogTrig<=1&&c.half>=LIGHTING_HIGH_HALF_MIN_MS&&c.half<=LIGHTING_HIGH_HALF_MAX_MS&&
@@ -184,7 +186,9 @@ static void lightingSettingsLoad(){
     if(c.version<=7u)c.blindScope=BLIND_PANELS;
     if((c.version==7u||c.version==8u)&&n==sizeof(c))c.version=9;
   }
-  c.reserved1=0; // Retired byte 1. Preserve offsets in all existing records.
+  // Earlier firmware used byte 1 for incompatible overrides. Never inherit opt-in.
+  if(c.version<10u)c.apBeam=0;
+  if(c.version==9u&&n==sizeof(c))c.version=10;
   memset(c.reserved,0,sizeof(c.reserved));
   // v1-v5 stored manual seconds; v6 stored complete cycles for both.
   // v7 restores manual seconds, keeping automatic count and saved permissions.
@@ -195,7 +199,7 @@ static void lightingSettingsLoad(){
     if(oldUnits){
       if(oldVersion==6u){const uint8_t seconds=uint8_t((c.fogSec+4u)/5u);c.fogSec=seconds<2u?2u:seconds;}
       else if(oldVersion>=3u)c.fogAutoCount=uint8_t(c.fogAutoCount*5u);
-      c.version=9;n=sizeof(c);
+      c.version=10;n=sizeof(c);
       if(lightingConfigValid(c)){if(oldVersion<4u)c.blind=0;if(oldVersion<5u)c.fogAuto=0;}
     }
   }
@@ -244,6 +248,18 @@ static bool lightingConfigSave(const LightingConfig &candidate){
   if(keepSolar){
     lightingState.epoch=lightingAutomation.epoch=prior.epoch;
     lightingAutomation.solar=solarBeforeSave;
+  }
+  // A settings change ends the run. Retain only fresh output ownership
+  // for release and the RX edge/echo history so a held control cannot rearm.
+  if(ok&&prior.epoch==canTxBarrierState.epoch&&prior.epoch){
+    auto &next=lightingState;
+    next.epoch=prior.epoch;
+    next.beam=prior.beam;
+    next.beam.step(false,false,millis());
+    if(next.beam.bodyOwned&&apBeamRecent(millis(),prior.body.ms,3000)){
+      next.body=prior.body;next.lastBodyAttempt=prior.lastBodyAttempt;
+    }else next.beam.bodyOwned=false;
+    if(!apBeamRecent(millis(),next.beam.button.ms,1500))next.beam.buttonOwned=false;
   }
   // Saving clears the hold and pedal samples. Keep only what is needed
   // to return an outstanding dynamic request to the current OEM template.
@@ -332,8 +348,20 @@ static void lightingAmbientSyncZoneStatus(LightingRuntime &s){
   s.ambAppliedOwner=s.ambBlindAppliedZones?LightingAmbientOwner::Blind:turn?LightingAmbientOwner::Turn:LightingAmbientOwner::None;
   s.ambApplied=s.ambOverride=s.ambAppliedOwner!=LightingAmbientOwner::None;
 }
+static bool lightingApSupported(){
+  return !vehicleProfileSetupMode&&!vehicleProfileNvsError&&activeProfileBodyControlsSupported()&&
+    activeProfileHighBeamInput()!=HIGH_BEAM_INPUT_NONE;
+}
+static bool lightingApActive(uint32_t now){
+  portENTER_CRITICAL(&stateMux);
+  const bool engaged=gateAPActive&&dasAutopilotStateValid&&dasAutopilotState4>=3&&dasAutopilotState4<=6&&
+    apBeamRecent(now,lastDASStatusMillis,3000);
+  portEXIT_CRITICAL(&stateMux);
+  return engaged;
+}
 static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *data,uint32_t epoch,uint32_t ms){
   if(!data||dlc>8u||id>0x7ffu||epoch==0u)return;
+  const bool apInput=bus==P4_BODY&&(id==0x249u||id==0x3c2u)&&lightingApActive(ms);
   portENTER_CRITICAL(&lightingSettingsMux);
   if(lightingState.epoch!=epoch){
     if(lightingState.epoch&&int32_t(epoch-lightingState.epoch)<0){portEXIT_CRITICAL(&lightingSettingsMux);return;}
@@ -366,7 +394,21 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
   if(bus==P4_CHASSIS&&id==0x145u)lightingBrakeObserveEsp(s.brake[0],data,dlc,ms);
   if(bus==P4_CHASSIS&&id==0x39du)lightingBrakeObserveIbst(s.brake[1],data,dlc,ms);
   if(bus==P4_BODY){
-    lightingStrobeObserveFog(s.strobe,id,dlc,data,ms);
+    auto &b=s.beam;
+    const bool enabled=lightingConfigOk&&lightingAmbientConfig.apBeam&&lightingApSupported();
+    if(id==0x3f5u&&dlc>=6){b.mirrorMs=ms;b.mirrorLit=(data[4]&0x30u)!=0;}
+    if(id==0x3f6u&&dlc>=1){b.lampMs=ms;b.lamp=(data[0]>>4)&3u;}
+    const bool mux1=id==0x3c2u&&dlc==8&&(data[0]&3u)==1u;
+    const bool ownButton=mux1&&b.button.sent&&apBeamRecent(ms,b.button.sentMs,199)&&!memcmp(b.button.last,data,8);
+    const bool wasArmed=s.strobe.high.armed;
+    if(!ownButton)lightingStrobeObserveFog(s.strobe,id,dlc,data,ms);
+    if(enabled&&mux1&&!ownButton&&activeProfileHighBeamInput()==HIGH_BEAM_INPUT_BUTTON&&
+       !(s.strobe.vcleft.sent&&apBeamRecent(ms,s.strobe.vcleft.sentMs,199)&&!memcmp(data,s.strobe.vcleft.last,8))){
+      b.button.valid=true;b.button.ms=ms;memcpy(b.button.data,data,8);
+      const bool pressed=(data[5]>>6)==2u;
+      b.step(apInput,pressed&&!b.pressed&&!(wasArmed&&!s.strobe.high.armed),ms);
+      b.pressed=pressed;
+    }
     // 转向灯两组灯：抓包无法证明哪个 ID 对应哪一侧，两个相位都独立喂。
     if(id==0x3e2u&&dlc>=1u)lightingAmbientPhaseObservePure(s.ambPhase2,(data[0]&0x10u)!=0u,ms);
     if(id==0x3e3u&&dlc>=1u)lightingAmbientPhaseObservePure(s.ambPhase3,(data[0]&0x10u)!=0u,ms);
@@ -410,13 +452,20 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
       auto &t=id==0x249u?s.stalk:s.body;
       const bool stalk=id==0x249u;
       const bool ownStrobe=stalk&&lightingStrobeEcho249(s.strobe,data,ms);
-      const bool echo=ownStrobe||((!stalk||!lightingStrobeOwns249(s.strobe))&&t.sent&&uint32_t(ms-t.sentMs)<(stalk?700u:200u)&&
-        (stalk?((data[1]&0xf0u)==(t.last[1]&0xf0u)&&memcmp(data+2,t.last+2,2)==0):memcmp(data,t.last,6)==0));
+      const bool echo=stalk?(ownStrobe||b.echoed(data,ms)):
+        (t.sent&&apBeamRecent(ms,t.sentMs,199)&&memcmp(data,t.last,6)==0);
       const bool checksum=stalk?data[0]==leftStalkChecksumPure(data,data[1]&15u):data[7]==teslaAdditiveChecksumPure(0x3e9u,data);
       if(!echo&&checksum){
         t.valid=true;t.ms=ms;memcpy(t.data,data,dlc);
-        if(!stalk||!lightingStrobeOwns249(s.strobe))t.counter=stalk?(data[1]&15u):(data[6]>>4);
+        if(!stalk||(!lightingStrobeOwns249(s.strobe)&&!b.train.left))t.counter=stalk?(data[1]&15u):(data[6]>>4);
         if(stalk){
+          if(enabled&&activeProfileHighBeamInput()==HIGH_BEAM_INPUT_STALK){
+            const bool pushed=((data[1]>>4)&3u)==2u;
+            const bool quiet=!t.sent||!apBeamRecent(ms,t.sentMs,699);
+            b.step(apInput,pushed&&!b.pressed&&quiet,ms);
+            if(pushed&&quiet)b.push=ms;
+            b.pressed=pushed;
+          }
           if(activeProfileHighBeamInput()!=HIGH_BEAM_INPUT_BUTTON)
             lightingStrobeObserve249(s.strobe,data,ms,lightingHighStrobePermission&&lightingHighStrobeSupported());
         }
@@ -594,6 +643,10 @@ static void lightingService(){
   CanFrame out={};out.bus=P4_BODY;bool send=false;bool requested=false;uint8_t strobeKind=0;bool fogPrepared=false,autoFogPrepared=false;
   CanFrame ambOut={};ambOut.bus=P4_BODY;bool ambSend=false;
   uint32_t ambientSeq=0;
+  const bool apActive=lightingApActive(now);
+  CanFrame apOut={};apOut.bus=P4_BODY;
+  bool apSend=false,apOn=false,beamOn=false,beamBody=false;
+  uint32_t apSource=0;
   CanFrame bodyOut={};bodyOut.bus=P4_BODY;bool bodySend=false;uint8_t bodyCounter=0;uint32_t bodyTemplateMs=0;uint8_t bodyTemplateData[8]={};
   portENTER_CRITICAL(&lightingSettingsMux);
   auto &s=lightingState;
@@ -640,9 +693,42 @@ static void lightingService(){
     if(decelEvent&&autoGate&&(!fogWasActive||s.strobe.fogEdges))lightingStrobeStartAutoFog(s.strobe,now,autoCfg.fogAutoCount);
     strobeKind=lightingStrobePrepare(s.strobe,s.stalk,now,blinkerBusy,out);
     if(strobeKind){send=true;fogPrepared=strobeKind==2u;autoFogPrepared=fogPrepared&&s.strobe.fogAutomatic;}
-    if(s.body.valid&&uint32_t(now-s.body.ms)<=1500u&&uint32_t(now-s.lastBodyAttempt)>=20u&&(requested||s.dynSent)){
+    auto &b=s.beam;
+    b.step(lightingAmbientConfig.apBeam&&lightingApSupported()&&apActive,false,now);
+    const bool busy=lightingStrobeOwns249(s.strobe);
+    beamOn=b.running&&!busy;
+    bool lit=false;
+    const bool feedback=b.report(now,lit);
+    const bool stalkCar=activeProfileHighBeamInput()==HIGH_BEAM_INPUT_STALK;
+    if(stalkCar&&b.running){
+      const bool due=b.train.due(now,feedback,lit,b.push);
+      if(due&&!busy&&!blinkerBusy&&s.stalk.valid&&apBeamRecent(now,s.stalk.ms,300)&&
+         !(s.stalk.data[2]&15u)&&uint32_t(now-b.attempt)>=10u){
+        apSend=apOn=true;apSource=s.stalk.ms;b.attempt=now;
+        apOut.can_id=0x249;apOut.can_dlc=4;memcpy(apOut.data,s.stalk.data,4);
+        const uint8_t counter=(s.stalk.counter+1u)&15u;
+        apOut.data[1]=(apOut.data[1]&0xc0u)|0x20u|counter;
+        apOut.data[0]=leftStalkChecksumPure(apOut.data,counter);
+      }
+    }else if(!stalkCar&&!busy&&!blinkerBusy&&b.button.valid&&apBeamRecent(now,b.button.ms,1500)){
+      apOn=beamOn&&!lit;
+      if((apOn||b.buttonOwned)&&((apOn&&!b.buttonOwned)||uint32_t(now-b.attempt)>=20u)){
+        apSend=true;apSource=b.button.ms;b.attempt=now;
+        apOut.can_id=0x3c2;apOut.can_dlc=8;memcpy(apOut.data,b.button.data,8);
+        apOut.data[5]=(apOut.data[5]&0x3fu)|(apOn?0x80u:0u);
+      }
+    }
+    if(!apBeamRecent(now,s.body.ms,3000))b.bodyOwned=false;
+    if(!apBeamRecent(now,b.button.ms,1500))b.buttonOwned=false;
+    beamBody=beamOn||b.bodyOwned;
+    const bool brakeFresh=s.body.ms&&uint32_t(now-s.body.ms)<=1500u;
+    if(s.body.valid&&(beamBody?apBeamRecent(now,s.body.ms,3000):brakeFresh)&&
+       ((b.bodyOwned&&!beamOn)||uint32_t(now-s.lastBodyAttempt)>=20u)&&
+       (beamBody||requested||s.dynSent)){
       bodySend=true;bodyOut.can_id=0x3e9u;bodyOut.can_dlc=8;memcpy(bodyOut.data,s.body.data,8);
-      // Only the dynamic brake request may change. Keep all OEM lighting decisions.
+      if(beamBody)apBeamBody(bodyOut.data,beamOn);
+      if(!brakeFresh)requested=false;
+      if(beamBody)s.lastBodyAttempt=now;
       if(requested)lightingApplyDynamicBrakePure(bodyOut.data,true);
       bodyTemplateMs=s.body.ms;memcpy(bodyTemplateData,s.body.data,8);
       bodyCounter=(s.body.counter+1u)&15u;bodyOut.data[6]=(bodyOut.data[6]&15u)|(bodyCounter<<4);
@@ -689,6 +775,7 @@ static void lightingService(){
   }
   if(bodySend){
     const uint32_t checkNow=millis();
+    const bool beamAllowed=!beamOn||lightingApActive(checkNow);
     const bool transportNow=!canTxAdministrativeHold&&!canUsbPassive()&&p4CanAllRunning()&&
       canTxBarrierState.epoch==epoch&&(P4_BODY!=p4CanBusB()||twaiNonSummonAdmissionOpen());
     portENTER_CRITICAL(&stateMux);
@@ -700,11 +787,12 @@ static void lightingService(){
     portEXIT_CRITICAL(&nagCtxMux);
     portENTER_CRITICAL(&lightingSettingsMux);
     const bool base=transportNow&&s.epoch==epoch&&lightingConfigOk&&
-      s.body.valid&&s.body.ms!=0u&&uint32_t(checkNow-s.body.ms)<=1500u&&
+      s.body.valid&&s.body.ms&&uint32_t(checkNow-s.body.ms)<=(beamBody?3000u:1500u)&&
+      (!beamBody||(lightingApSupported()&&beamAllowed&&beamOn==(s.beam.running&&!lightingStrobeOwns249(s.strobe))))&&
       s.body.ms==bodyTemplateMs&&memcmp(s.body.data,bodyTemplateData,8)==0;
     const auto brakeNow=lightingBrakeDecisionPure(s.brake[0],s.brake[1],checkNow,lightingBrakeMode,
       lightingBlindAmbientSupported()&&finalGearMs!=0u&&uint32_t(checkNow-finalGearMs)<=500u&&finalSpeedValid,finalGear,finalSpeed,s.brakeContext);
-    if(!base||(requested!=brakeNow.requested))bodySend=false;
+    if(!base||(requested!=(brakeNow.requested&&uint32_t(checkNow-s.body.ms)<=1500u)))bodySend=false;
     portEXIT_CRITICAL(&lightingSettingsMux);
   }
   if(bodySend){
@@ -714,9 +802,42 @@ static void lightingService(){
       lightingTxOk++;
       s.body.counter=bodyCounter;s.body.sent=true;s.body.sentMs=now;
       memcpy(s.body.last,bodyOut.data,8);
-      s.lastBodyAttempt=now;s.dynSent=requested;
+      s.lastBodyAttempt=now;s.dynSent=requested;s.beam.bodyOwned=beamOn;
     }else lightingTxFail++;
     portEXIT_CRITICAL(&lightingSettingsMux);
+  }
+  if(apSend){
+    const uint32_t check=millis();
+    const bool button=apOut.can_id==0x3c2;
+    const bool allowed=(!apOn||lightingApActive(check))&&!canTxAdministrativeHold&&
+      !canUsbPassive()&&p4CanAllRunning()&&canTxBarrierState.epoch==epoch&&
+      (P4_BODY!=p4CanBusB()||twaiNonSummonAdmissionOpen());
+    portENTER_CRITICAL(&blinkAMux);
+    const bool idle=activeTurn==STALK_IDLE&&!blinkerTxRequestState.pendingDir;
+    portEXIT_CRITICAL(&blinkAMux);
+    portENTER_CRITICAL(&lightingSettingsMux);
+    auto &b=s.beam;
+    const auto &src=button?b.button:s.stalk;
+    bool currentLit=false;
+    b.report(check,currentLit);
+    apSend=idle&&allowed&&lightingConfigOk&&lightingApSupported()&&s.epoch==epoch&&
+      !lightingStrobeOwns249(s.strobe)&&src.valid&&src.ms==apSource&&
+      apBeamRecent(check,src.ms,button?1500:300)&&
+      (button?(apOn==(b.running&&!currentLit)):(b.running&&b.train.left));
+    portEXIT_CRITICAL(&lightingSettingsMux);
+    if(apSend&&button)apSend=bodySwitchAdmit(bodySwitchArbiter,epoch,check,1u,false,1u);
+    if(apSend){
+      const bool ok=p4CanSendFrame(&apOut)==ESP_OK;
+      portENTER_CRITICAL(&lightingSettingsMux);
+      if(ok){
+        ++lightingTxOk;
+        auto &target=button?b.button:s.stalk;
+        target.sent=true;target.sentMs=now;memcpy(target.last,apOut.data,apOut.can_dlc);
+        if(button)b.buttonOwned=apOn;
+        else{target.counter=apOut.data[1]&15u;b.record(apOut.data,now);}
+      }else ++lightingTxFail;
+      portEXIT_CRITICAL(&lightingSettingsMux);
+    }
   }
   // Ambient lighting has its own frame and can run alongside a strobe.
   // 不在临界区内发送，避免 p4CanSendFrame 内部持锁造成嵌套。

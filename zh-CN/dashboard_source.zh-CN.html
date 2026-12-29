@@ -896,6 +896,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <div class="panelHero">灯光功能</div>
 <div class="panelSub">动态刹车灯、爆闪和氛围灯联动。爆闪仅供封闭场地测试，请勿在公共道路启用。</div>
 <section class="card">
+<div class="labControlRow"><div><div class="labControlTitle">辅助驾驶远光</div><div class="labControlSub">辅助驾驶中前推拨杆或按远光键开启，再操作一次取消。会持续请求远光，可能影响自动防眩，仅限封闭场地测试。</div><div class="softNote" id="lightingApStatus" role="status"></div></div><label class="toggle"><input id="lightingAp" aria-label="辅助驾驶远光" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="labControlRow"><div><div class="labControlTitle">远光爆闪</div><div class="labControlSub">支持拨杆或无拨杆车型的方向盘远光按键。</div></div><label class="toggle"><input aria-label="High beam strobe" id="lightingHighStrobe" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="labControlRow"><div><div class="labControlTitle">远光触发方式</div><div class="labControlSub">三连按后再按一次停止。长按时松开停止，无拨杆车型长按超过 2.5 秒交还原车控制。</div></div><select aria-label="High beam trigger" class="selectArrow labSelect" id="lightingHighTrig" disabled><option value="0">三连按（默认）</option><option value="1">长按</option><option value="2">两者均可</option></select></div>
 <div class="labControlRow"><div><div class="labControlTitle">远光爆闪时长</div><div class="labControlSub">仅限制三连按触发的最长时间。</div></div><select aria-label="High beam strobe duration" class="selectArrow labSelect" id="lightingHighSec" disabled><option value="0">手动停止（不限时）</option><option value="2">2 s</option><option value="3">3 s</option><option value="4">4 s</option><option value="5">5 s</option><option value="6">6 s</option><option value="8">8 s</option><option value="10">10 s</option><option value="12">12 s</option><option value="15">15 s</option></select></div>
@@ -1287,6 +1288,9 @@ function renderAmbientSettings(s,busy){
 function renderLighting(s){
   const ready=!!s, busy=lightingBusy, highReady=ready&&s.highStrobeSupported!==false;
   const hs=$("lightingHighStrobe"), rf=$("lightingRearFog"), br=$("lightingBrake");
+  const ap=$("lightingAp"), apStatus=$("lightingApStatus");
+  if(ap){ap.checked=!!s?.apForcedHighBeam;ap.disabled=busy||!ready||(!ap.checked&&s.apBeamSupported!==true);}
+  if(apStatus)apStatus.textContent=!ready?'控制器不可用':!s.apBeamSupported?'当前车型不支持':s.apBeamRunning?'持续请求中（非灯光反馈）':s.apForcedHighBeam?'已启用，等待辅助驾驶中手动触发':'未启用';
   if(hs){hs.checked=!!s?.highBeamStrobe;hs.disabled=busy||!highReady;}
   if(rf){rf.checked=!!s?.rearFogStrobe;rf.disabled=busy||!ready;}
   if(br){br.value=[1,2].includes(Number(s?.dynamicBrakeMode))?String(s.dynamicBrakeMode):"0";br.disabled=busy||!ready;}
@@ -1353,7 +1357,7 @@ async function fetchLighting(){
 }
 async function updateLighting(key){
   if(lightingBusy||!lightingSaved)return;
-  const map={highBeamStrobe:'lightingHighStrobe',rearFogStrobe:'lightingRearFog',ambientBlink:'lightingAmbient'};
+  const map={apForcedHighBeam:'lightingAp',highBeamStrobe:'lightingHighStrobe',rearFogStrobe:'lightingRearFog',ambientBlink:'lightingAmbient'};
   let value;
   if(key==='highShare'){const e=$("lightingHighShare");value=String(100-(e&&e.value!==''?Number(e.value):50));}
   else if(key==='ambientPreset')value=String(window.lightingAmbientPreset||5);
@@ -1367,7 +1371,7 @@ async function updateLighting(key){
 }
 window.fetchLighting=fetchLighting;window.updateLighting=updateLighting;window.lightingAmbientPreset=5;
 window.setAmbientPreset=function(preset){if(lightingBusy||!lightingSaved)return;window.lightingAmbientPreset=preset;updateLighting('ambientPreset');};
-[['lightingHighStrobe','highBeamStrobe'],['lightingRearFog','rearFogStrobe'],['lightingBrake','dynamicBrakeMode'],['lightingHighTrig','highTrig'],['lightingHighSec','highSec'],['lightingFogTrig','fogTrig'],['lightingFogSec','fogSec'],['lightingAmbient','ambientBlink'],['lightingAmbientMode','ambientMode'],['lightingAmbientColor2','ambientColor2']].forEach(([id,key])=>{const e=$(id);if(e)e.onchange=()=>updateLighting(key);});
+[['lightingAp','apForcedHighBeam'],['lightingHighStrobe','highBeamStrobe'],['lightingRearFog','rearFogStrobe'],['lightingBrake','dynamicBrakeMode'],['lightingHighTrig','highTrig'],['lightingHighSec','highSec'],['lightingFogTrig','fogTrig'],['lightingFogSec','fogSec'],['lightingAmbient','ambientBlink'],['lightingAmbientMode','ambientMode'],['lightingAmbientColor2','ambientColor2']].forEach(([id,key])=>{const e=$(id);if(e)e.onchange=()=>updateLighting(key);});
 [['lightingHighHalf','highHalf','lightingHalfDirty'],['lightingHighShare','highShare','lightingShareDirty'],['lightingAmbientHi','ambientHi','ambientHiDirty'],['lightingAmbientLo','ambientLo','ambientLoDirty'],['lightingAmbientRate','ambientRate','ambientRateDirty']].forEach(([id,key,dirty])=>{const e=$(id);if(!e)return;e.oninput=()=>{window[dirty]=true;renderLighting(lightingSaved);};e.onchange=()=>updateLighting(key);});
 Object.entries(ambientSettingFields).forEach(([key,[id]])=>{const e=$(id);if(e)e.onchange=()=>updateLighting(key);});
 const lightingSwatches=$("lightingAmbientColors");

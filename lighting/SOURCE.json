@@ -7,7 +7,9 @@
     "lighting_features_pure.h": "1eeb81402133af6fc8a5a6250287c72bb9133f0e9f14d50be6caba4cf07d8898"
   },
   "adapted_reference": "lighting_features_pure.h",
+  "ap_high_beam_reference": "https://github.com/AmenYang/P4-CAN-Universal-v3.35.3/tree/af2460151a1445283716839f0924e5c237f98fd5/lighting",
   "active_features": [
+    "Assisted-driving high beam (manual activation)",
     "Dynamic Brake Light",
     "High Beam Strobe (triple PULL, BODY 0x249)",
     "Rear Fog Strobe (scroll-wheel gesture, BODY 0x273)"
@@ -18,6 +20,7 @@
   ],
   "integration_files": [
     "lighting_runtime.h",
+    "lighting_ap_beam.h",
     "lighting_strobe.h",
     "lighting_bridge.h"
   ]

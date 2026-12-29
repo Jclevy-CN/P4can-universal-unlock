@@ -118,14 +118,14 @@ void armHigh(){rawStalk(0,0);for(uint8_t i=0;i<3;i++){now+=100;rawStalk(1,2*i+1)
 int main(){
  size_t n=0;
  // Byte 1 existed in older v9 records. Keep the layout and ignore the flag.
- reset();LightingConfig saved;saved.reserved1=1;saved.fogAuto=1;saved.blind=1;
+ reset();LightingConfig saved;saved.version=9;saved.apBeam=1;saved.fogAuto=1;saved.blind=1;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&saved),sizeof(saved)));
  lightingSettingsLoad();auto oldLayout=lightingConfigSnapshot();
- assert(lightingConfigOk&&!oldLayout.reserved1&&oldLayout.fogAuto&&oldLayout.blind);
+ assert(lightingConfigOk&&!oldLayout.apBeam&&oldLayout.fogAuto&&oldLayout.blind);
  assert(lightingConfigSave(oldLayout));
  LightingConfig persisted;size_t loaded=0;
  assert(configtxn::load("features",lightingConfigKeys,reinterpret_cast<uint8_t*>(&persisted),sizeof(persisted),loaded)==configtxn::Result::Valid);
- assert(loaded==36&&!persisted.reserved1&&persisted.fogAuto&&persisted.blind);
+ assert(loaded==36&&!persisted.apBeam&&persisted.fogAuto&&persisted.blind);
  body();stalk(0);stalk(2);lightingService();assert(sent.empty());
  // Dynamic brake: agreeing pedal signals, OEM lamp, D and >8 km/h.
  reset();assert(lightingSettingsSave(1));body();pedal(true,false);lightingService();assert(sent.size()==1);
@@ -146,8 +146,8 @@ int main(){
  assert(lightingSettingsSave(1));lightingBrakeMode=0;lightingSettingsLoad();assert(lightingBrakeMode==1);
  writeOk=false;assert(!lightingSettingsSave(0)&&lightingBrakeMode==0);writeOk=true;
  server.args={{"dynamicBrakeMode","junk"}};httpFfLightingUpdate();assert(server.status==400);
- server.args={{"apForcedHighBeam","1"}};httpFfLightingUpdate();assert(server.status==400);
- assert(ffLightingConfigJson().find("apForcedHighBeam")==std::string::npos);
+ server.args={{"apForcedHighBeam","junk"}};httpFfLightingUpdate();assert(server.status==400);
+ assert(ffLightingConfigJson().find("apForcedHighBeam")!=std::string::npos);
  httpFfLightingStats();assert(server.status==200);
  // Triple pull only, no output from permission or two pulls; 70ms halves.
  reset();lightingSettingsSave(0,true,false);rawStalk(0,0);lightingService();assert(sent.empty());
@@ -243,7 +243,7 @@ int main(){
 
  // Earlier modes never opt in to the new hard-press behavior.
  for(uint8_t version:{1,7,8}){
-   reset();LightingConfig old;old.version=version;old.brakeMode=2;old.reserved1=1;old.high=1;old.fog=1;
+   reset();LightingConfig old;old.version=version;old.brakeMode=2;old.apBeam=1;old.high=1;old.fog=1;
    const size_t size=version==1?18:sizeof(old);
    assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&old),size));
    lightingSettingsLoad();assert(lightingConfigOk&&lightingBrakeMode==0&&lightingHighStrobePermission&&lightingRearFogPermission);
@@ -301,7 +301,7 @@ int main(){
  LightingConfig legacy;legacy.version=1;legacy.fogSec=6;legacy.ambient=1;legacy.preset=4;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&legacy),18));
  lightingSettingsLoad();auto migrated=lightingConfigSnapshot();
- assert(lightingConfigOk&&migrated.version==9&&migrated.ambient&&migrated.preset==4);
+ assert(lightingConfigOk&&migrated.version==10&&migrated.ambient&&migrated.preset==4);
  assert(!migrated.blind&&migrated.blindNight==40&&migrated.blindScope==BLIND_PANELS);
  server.args={{"blind","1"}};httpFfLightingUpdate();assert(server.status==200&&lightingAmbientConfig.blind);
  // v7 may contain arbitrary data in retired bytes. Never opt existing users into doors.
@@ -340,7 +340,7 @@ int main(){
  // V2 migration ignores retired slots, all new fog permissions OFF.
  reset();LightingConfig v2;v2.version=2;v2.fogSec=6;v2.reserved[0]=1;v2.reserved[3]=4;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v2),30));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==9&&!lightingAmbientConfig.reserved[0]&&!lightingAmbientConfig.reserved[3]);
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==10&&!lightingAmbientConfig.reserved[0]&&!lightingAmbientConfig.reserved[3]);
  assert(!lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==10&&lightingAmbientConfig.fogDecelX10==20&&lightingAmbientConfig.fogWindow==2&&lightingAmbientConfig.fogAutoCount==5);
  server.args={{"fogAuto","1"},{"fogDecelX10","50"},{"fogAutoCount","30"},{"fogCooldown","10"}};
  httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.fogAuto);
@@ -358,7 +358,7 @@ int main(){
  // V3 monitor permission is not carried into new live-output permission.
  reset();LightingConfig v3;v3.version=3;v3.fogSec=6;v3.fogAutoCount=6;v3.blind=1;v3.blindColor=4;v3.blindNight=40;v3.fogAuto=1;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v3),36));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==9&&!lightingAmbientConfig.blind&&
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==10&&!lightingAmbientConfig.blind&&
    lightingAmbientConfig.blindColor==4&&lightingAmbientConfig.blindNight==40&&!lightingAmbientConfig.fogAuto);
  bodyProfileSupported=false;server.args={{"blind","1"}};httpFfLightingUpdate();assert(server.status==409&&!lightingAmbientConfig.blind);
  bodyProfileSupported=true;httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.blind);
@@ -368,21 +368,21 @@ int main(){
  // v4 retains existing blind permission while clearing legacy fog-monitor permission.
  reset();LightingConfig v4;v4.version=4;v4.fogSec=6;v4.fogAutoCount=6;v4.blind=1;v4.fogAuto=1;v4.fogMinKph=55;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v4),36));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==9&&lightingAmbientConfig.blind&&
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==10&&lightingAmbientConfig.blind&&
    !lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==55);
  bodyProfileSupported=false;server.args={{"fogAuto","1"}};httpFfLightingUpdate();assert(server.status==409);
  bodyProfileSupported=true;httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.fogAuto);
  // v5 keeps manual seconds and converts automatic cycles without losing permission.
  reset();LightingConfig v5;v5.version=5;v5.fogSec=9;v5.fogAutoCount=4;v5.fogAuto=1;v5.blind=1;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v5),36));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==9&&lightingAmbientConfig.fogAuto&&lightingAmbientConfig.blind&&lightingFogSec==9&&lightingAmbientConfig.fogAutoCount==20);
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==10&&lightingAmbientConfig.fogAuto&&lightingAmbientConfig.blind&&lightingFogSec==9&&lightingAmbientConfig.fogAutoCount==20);
  server.args={{"fogSec","3"},{"fogAutoSec","2"}};httpFfLightingUpdate();assert(server.status==200&&lightingFogSec==3&&lightingAmbientConfig.fogAutoCount==10);
  server.args={{"fogCount","75"},{"fogSec","3"}};httpFfLightingUpdate();assert(server.status==400);
  server.args={{"fogCount","76"}};httpFfLightingUpdate();assert(server.status==400);
  // v6 manual count migrates back to whole seconds, rounded up and clamped.
  reset();LightingConfig v6;v6.version=6;v6.fogSec=17;v6.fogAutoCount=13;v6.fogAuto=1;v6.fogCooldown=2;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v6),36));
- lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==9&&lightingFogSec==4&&lightingAmbientConfig.fogAutoCount==13&&lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogCooldown==2);
+ lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==10&&lightingFogSec==4&&lightingAmbientConfig.fogAutoCount==13&&lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogCooldown==2);
  auto manualCfg=lightingConfigSnapshot();manualCfg.fog=1;manualCfg.fogSec=2;assert(lightingConfigSave(manualCfg));
  fogTemplate();lightingStrobeFireFog(lightingState.strobe);assert(lightingState.strobe.fogEdges==20);
  lightingService();assert(lightingState.strobe.fogOn);
@@ -824,5 +824,63 @@ int main(){
  for(int i=0;i<=5;i++){now=100+100*i;fresh();fogTemplate();fogMotion(6000-200*i,i,-500);lightingService();}
  assert(lightingAutomation.decel.events==1&&sent.empty());passive=false;
  now+=100;fresh();fogTemplate();speedFrame(4800,6);lightingService();assert(sent.empty());
+
+ // AP permission, genuine push, feedback, failed TX, four successful frames and exit.
+ reset();apSample(3);server.args={{"apForcedHighBeam","1"}};httpFfLightingUpdate();
+ assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.apBeam);
+ uint8_t apLamp[8]={};
+ auto report=[&](int level){apLamp[0]=level<<4;lightingObserve(P4_BODY,0x3f6,8,apLamp,3,now);};
+ rawStalk(0,13);rawStalk(2,14);rawStalk(0,15);report(0);lightingService();
+ assert(lightingState.beam.running&&sent.empty());
+ now+=119;lightingService();assert(sent.empty());
+ now++;txSuccess=false;lightingService();assert(lightingState.beam.train.left==4);txSuccess=true;
+ for(int i=0;i<4;i++){
+   now+=9;lightingService();assert(lightingState.beam.train.left==4-i);
+   ++now;lightingService();const auto f=sent.back();
+   assert(f.can_id==0x249&&f.can_dlc==4&&f.data[1]==0xe0+i&&f.data[0]==leftStalkChecksumPure(f.data,i));
+   lightingObserve(P4_BODY,0x249,4,f.data,3,now);
+   if(!i)report(1);
+ }
+ assert(!lightingState.beam.train.left&&lightingState.stalk.ms==100);
+ now+=10;lightingService();assert(!lightingState.beam.train.attempts);
+ body();lightingService();assert(sent.back().can_id==0x3e9&&sent.back().data[1]==0x11&&sent.back().data[3]==0xa0);
+ apSample(1);lightingService();assert(!lightingState.beam.running&&sent.back().data[1]==1);
+ reset();apSample(3);testVehicleProfile=VEHICLE_MODEL_Y_JUNIPER;
+ assert(lightingConfigSave(lightingAmbientConfig));button(false);button(true);lightingService();
+ assert(sent.size()==1&&sent.back().can_id==0x3c2&&sent.back().data[5]==0x80);
+ button(false);now+=19;lightingService();assert(sent.size()==1);
+ ++now;lightingService();assert(sent.size()==2);
+ now+=20;report(1);lightingService();assert(sent.size()==3&&!sent.back().data[5]);
+ now+=20;report(0);lightingService();assert(sent.size()==4&&sent.back().data[5]==0x80);
+ now+=3001;button(false);lightingService();assert(!lightingState.beam.running&&!sent.back().data[5]);
+ reset();apSample(3);assert(lightingConfigSave(lightingAmbientConfig));
+ rawStalk(2,1);rawStalk(0,2);now+=899;rawStalk(2,3);assert(lightingState.beam.running);
+ rawStalk(0,4);++now;rawStalk(2,5);assert(!lightingState.beam.running);
+
+ // Two output paths share one activation. Explicit disable releases both once.
+ reset();testVehicleProfile=VEHICLE_MODEL_3_HIGHLAND;apSample(3);
+ LightingConfig apCfg;apCfg.apBeam=1;assert(lightingConfigSave(apCfg));
+ body();button(true);lightingService();
+ assert(sent.size()==2&&sent[0].can_id==0x3e9&&sent[1].can_id==0x3c2);
+ now+=20;apCfg.apBeam=0;assert(lightingConfigSave(apCfg));lightingService();
+ assert(sent.size()==4&&sent[2].can_id==0x3e9&&!(sent[2].data[1]&0x18u));
+ assert(sent[3].can_id==0x3c2&&!(sent[3].data[5]&0xc0u));
+ now+=50;lightingService();assert(sent.size()==4);
+ // Blinker blocks pushes. No expired template or invalid AP state can start a run.
+ reset();apCfg.apBeam=1;assert(lightingConfigSave(apCfg));apSample(1);stalk(2);assert(!lightingState.beam.running);
+ apSample(3);stalk(0);stalk(2);stalk(0);report(0);activeTurn=1;now+=120;lightingService();
+ assert(sent.empty());activeTurn=0;now+=181;lightingService();assert(sent.empty());
+ stalk(0);lightingService();assert(sent.size()==1);
+ passive=true;lightingService();passive=false;stalk(0);report(0);lightingService();
+ assert(!lightingState.beam.running&&sent.size()==1);
+ // Retry budget and cooldown are timed from the start of the last group.
+ ApBeamTrain train{};
+ for(unsigned group=0;group<20;++group){
+   const uint32_t t=100+group*300;
+   assert(train.due(t,true,false,0)&&train.left==4);train.left=0;
+   assert(!train.due(t+299,true,false,0));
+ }
+ assert(!train.due(6100,true,false,0)&&train.spent);
+ assert(!train.due(6999,true,false,0)&&train.due(7000,true,false,0));
 
 }

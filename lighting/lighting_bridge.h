@@ -48,6 +48,7 @@ static inline bool ffLightStrobeOwns249() {
 static String ffLightingConfigJson() {
   portENTER_CRITICAL(&lightingSettingsMux);
   const bool configOk=lightingConfigOk;
+  const bool beamRunning=lightingState.beam.running;
   const bool strobe = lightingHighStrobePermission;
   const bool fog = lightingRearFogPermission;
   const uint8_t brakeMode = lightingBrakeMode;
@@ -110,6 +111,9 @@ static String ffLightingConfigJson() {
 
   String j = "{";
   j += "\"configOk\":"; j += configOk ? "true" : "false";
+  j += ",\"apForcedHighBeam\":"; j += ambConfig.apBeam ? "true" : "false";
+  j += ",\"apBeamRunning\":"; j += beamRunning ? "true" : "false";
+  j += ",\"apBeamSupported\":"; j += lightingApSupported() ? "true" : "false";
   j += ",\"highBeamStrobe\":";  j += strobe ? "true" : "false";
   j += ",\"rearFogStrobe\":";   j += fog ? "true" : "false";
   j += ",\"dynamicBrakeMode\":"; j += String((unsigned)brakeMode);
@@ -366,7 +370,7 @@ static void httpFfLightingUpdate() {
   bool hasNewAmbient=false;
   for(const char *key:{"blind","blindScope","blindColor","blindDay","blindNight","fogAuto","fogMinKph","fogDecelX10","fogWindow","fogAutoCount","fogCooldown"})
     if(server.hasArg(key))hasNewAmbient=true;
-  if (!hasNewAmbient && !server.hasArg("highBeamStrobe")
+  if (!server.hasArg("apForcedHighBeam") && !hasNewAmbient && !server.hasArg("highBeamStrobe")
       && !server.hasArg("rearFogStrobe") && !server.hasArg("dynamicBrakeMode")
       && !hasSec && !hasHighTrig && !hasFogTrig && !hasHalf && !hasShare
       && !hasAmbBlink && !hasAmbPreset && !hasAmbMode
@@ -387,6 +391,16 @@ static void httpFfLightingUpdate() {
     mode = (uint8_t)v.toInt();
   }
   LightingConfig next=base;
+  if(server.hasArg("apForcedHighBeam")){
+    bool enable=false;
+    if(!ffLightHttpBool("apForcedHighBeam",enable)){
+      server.send(400,"application/json","{\"error\":\"invalid-ap-beam\"}");return;
+    }
+    if(enable&&!lightingApSupported()){
+      server.send(409,"application/json","{\"error\":\"unsupported-ap-beam\"}");return;
+    }
+    next.apBeam=enable;
+  }
   next.high=highStrobe;next.fog=rearFog;next.brakeMode=mode;
   next.highSec=reqHighSec;next.fogSec=reqFogSec;next.highTrig=reqHighTrig;next.fogTrig=reqFogTrig;
   next.share=reqShare;next.half=(uint8_t)reqHalf;

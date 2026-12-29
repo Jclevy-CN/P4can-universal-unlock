@@ -1,7 +1,29 @@
 # Lighting features
 
-The v9 record keeps byte 1 reserved for layout compatibility. Loading an older record ignores this byte. Saving clears it. Dynamic braking preserves the original headlight fields.
+## Assisted-driving high beam
 
+The default-off v10 setting uses byte 1 of the 36-byte record. All older
+records migrate with permission off. A fresh engaged AP state and an actual
+PUSH or button edge are required. A second accepted edge or leaving AP ends
+the run. A settings commit stops active requests. This can override automatic
+dimming. Use only for isolated bench or closed-course tests.
+
+Behavior baseline: [AmenYang af246015](https://github.com/AmenYang/P4-CAN-Universal-v3.35.3/tree/af2460151a1445283716839f0924e5c237f98fd5/lighting).
+The BODY request shares 0x3E9 with dynamic braking. Stalk vehicles use
+four 0x249 PUSH requests per group, at least 10 ms apart, with 300 ms
+between group starts, 20 groups and a 1200 ms cooldown. Button vehicles
+use 0x3C2 MUX1 while the lamp is not reported lit, including when feedback
+is absent. A 0x3F5 or 0x3F6 report is fresh for 600 ms. State in the UI
+describes software demand and does not confirm physical light output.
+The local profile gate, TX barrier, switch arbiter and strobe priority
+remain active. No other AmenYang gestures are enabled by this setting.
+
+To compare AP decisions with the pinned checkout, set AMEN_ROOT to its root and run
+
+```sh
+g++ -std=c++17 -I. -I"$AMEN_ROOT/lighting" tests/test_ap_beam_reference.cpp -o /tmp/p4-ap-compare
+/tmp/p4-ap-compare
+```
 
 Dynamic Brake Light defaults to Off. A valid applied CHASSIS 0x145 (ESP,
 8 bytes) **or** 0x39D (IBST, 3 or 5 bytes) counts even when the other source
@@ -51,7 +73,7 @@ features namespace and transactional lighting records, and are cleared by existi
 The extra task runs every 5 ms; all three physical RX routes feed the observer.
 
 GET /api/lighting/stats reports settings, strobe state and enqueue counters.
-POST /api/lighting/update accepts highBeamStrobe=0|1,
+POST /api/lighting/update accepts apForcedHighBeam=0|1, highBeamStrobe=0|1,
 rearFogStrobe=0|1 and/or dynamicBrakeMode=0|1|2.
 Running sequences are never restored after reboot, recovery or transport hold.
 
