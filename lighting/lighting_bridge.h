@@ -217,6 +217,9 @@ static String ffLightingConfigJson() {
   j += ",\"fogAutoDecelX10\":"; if(decelRate<0)j += "-"; j += String((unsigned)(decelRate<0?-decelRate:decelRate));
   j += ",\"fogAutoEvents\":"; j += String((unsigned long)decelEvents);
   j += ",\"fogAutoRejected\":"; j += String((unsigned long)decelRejected);
+  // Legacy total stays available; SNA remains rejected for trigger decisions.
+  j += ",\"fogAutoAbnormalSamples\":"; j += String((unsigned long)decelDiag.abnormal());
+  j += ",\"fogAutoUnavailableSamples\":"; j += String((unsigned long)decelDiag.unavailable());
   j += ",\"fogAutoDiagnostic\":{\"speedRx\":"; j += String((unsigned long)decelDiag.speedRx);
   j += ",\"accelRx\":"; j += String((unsigned long)decelDiag.accelRx);
   j += ",\"nonDrive\":"; j += String((unsigned long)decelDiag.nonDrive);
@@ -228,6 +231,14 @@ static String ffLightingConfigJson() {
   j += ",\"lastAgeMs\":";
   if(decelDiag.lastReason==LightingDecelReject::Count)j += "null";
   else j += String((unsigned long)uint32_t(ambNow-decelDiag.lastRejectMs));
+  j += ",\"lastAbnormalReason\":\""; j += lightingDecelReasonName(decelDiag.lastAbnormalReason); j += "\"";
+  j += ",\"lastAbnormalAgeMs\":";
+  if(decelDiag.lastAbnormalReason==LightingDecelReject::Count)j += "null";
+  else j += String((unsigned long)uint32_t(ambNow-decelDiag.lastAbnormalMs));
+  j += ",\"lastUnavailableReason\":\""; j += lightingDecelReasonName(decelDiag.lastUnavailableReason); j += "\"";
+  j += ",\"lastUnavailableAgeMs\":";
+  if(decelDiag.lastUnavailableReason==LightingDecelReject::Count)j += "null";
+  else j += String((unsigned long)uint32_t(ambNow-decelDiag.lastUnavailableMs));
   for(uint8_t i=0;i<LIGHTING_DECEL_REASON_COUNT;++i){
     j += ",\""; j += lightingDecelReasonName(LightingDecelReject(i)); j += "\":";
     j += String((unsigned long)decelDiag.rejectedByReason[i]);

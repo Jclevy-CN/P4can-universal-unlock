@@ -803,6 +803,33 @@ int main(){
    assert(d.diag.lastReason==LightingDecelReject::Count);
  }
  httpFfLightingStats();assert(server.body.find("\"lastAgeMs\":null")!=std::string::npos);
+ // SNA is a separate diagnostic category, still a hard break. Repeated
+ // valid SNA must not replace the latest true fault; malformed SNA is a fault.
+ reset();assert(lightingConfigSave(integrated));now=100;
+ speedFrame(6000,1);accelFrame(0,1);
+ assert(lightingDecelFresh(lightingAutomation.decel,now));
+ uint8_t sna[8]={0,0xf0,0xff,0,0,0,0,0};sna[0]=lightingSpeedChecksumPure(sna);
+ now+=10;lightingObserve(P4_PARTY,0x257,8,sna,3,now);
+ assert(!lightingDecelFresh(lightingAutomation.decel,now)&&!lightingAutomation.decel.hasRaw);
+ now+=10;accelFrame(-2048,2);
+ assert(!lightingAutomation.decel.hasRate&&!lightingAutomation.decel.pending);
+ now+=10;sna[0]^=1;lightingObserve(P4_PARTY,0x257,8,sna,3,now);sna[0]^=1;
+ const uint32_t abnormalAt=now;
+ now+=10;lightingObserve(P4_PARTY,0x257,8,sna,3,now);
+ {
+   const auto &d=lightingAutomation.decel;
+   assert(d.rejected==4&&d.diag.abnormal()==1&&d.diag.unavailable()==3);
+   assert(d.diag.lastAbnormalReason==LightingDecelReject::SpeedChecksum&&d.diag.lastAbnormalMs==abnormalAt);
+   assert(d.diag.lastUnavailableReason==LightingDecelReject::SpeedUnavailable&&d.diag.lastUnavailableMs==now);
+   assert(!d.events&&!d.pending);
+ }
+ now+=10;httpFfLightingStats();
+ assert(server.body.find("\"fogAutoRejected\":4")!=std::string::npos);
+ assert(server.body.find("\"fogAutoAbnormalSamples\":1")!=std::string::npos);
+ assert(server.body.find("\"fogAutoUnavailableSamples\":3")!=std::string::npos);
+ assert(server.body.find("\"lastAbnormalReason\":\"speedChecksum\"")!=std::string::npos);
+ assert(server.body.find("\"lastAbnormalAgeMs\":20")!=std::string::npos);
+ assert(server.body.find("\"lastUnavailableAgeMs\":10")!=std::string::npos);
  // Reordering, stale data, checksum failure and jumps remain hard breaks.
  for(int fault=0;fault<5;++fault){
    reset();assert(lightingConfigSave(integrated));now=100;speedFrame(6000,7);

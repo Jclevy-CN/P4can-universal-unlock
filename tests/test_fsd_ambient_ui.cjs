@@ -72,3 +72,14 @@ for(const value of ['异常样本：3','车速 RX 40','加速度 RX 80','校验�
 render({...base,blindAmbientSupported:true,blindSignalFresh:true,blindWarning:true,ambientOemBusy:true},false);
 assert(el('lightingBlindStatus').textContent.includes('盲区告警有效')&&el('lightingBlindStatus').textContent.includes('辅助输出暂停'));
 render(base,false);assert(!el('lightingFogAutoDiagnostic').textContent.includes('车速 RX'));
+
+render({...base,fogAutoRejected:3348,fogAutoAbnormalSamples:12,fogAutoUnavailableSamples:3336,
+  fogAutoDiagnostic:{speedRx:8223,accelRx:16503,speedUnavailable:3336,accelUnavailable:0,
+  speedCounter:9,accelCounter:3,nonDrive:15748,lastReason:'speedUnavailable',lastAgeMs:10,
+  lastAbnormalReason:'speedCounter',lastAbnormalAgeMs:5700,lastUnavailableReason:'speedUnavailable',lastUnavailableAgeMs:10}},false);
+for(const value of ['异常样本：12','信号不可用：3336（车速 3336 / 加速度 0）','最近异常：车速 计数器（5.7秒前）','最近不可用：车速 不可用'])
+  assert(el('lightingFogAutoDiagnostic').textContent.includes(value));
+assert(!el('lightingFogAutoDiagnostic').textContent.includes('异常样本：3348'));
+render({...base,fogAutoRejected:1,fogAutoAbnormalSamples:0,fogAutoUnavailableSamples:1,
+ fogAutoDiagnostic:{speedUnavailable:1,accelUnavailable:0,lastAbnormalReason:'none',lastAbnormalAgeMs:null,lastUnavailableReason:'speedUnavailable',lastUnavailableAgeMs:0}},false);
+assert(el('lightingFogAutoDiagnostic').textContent.includes('异常样本：0')&&el('lightingFogAutoDiagnostic').textContent.includes('最近异常：无'));

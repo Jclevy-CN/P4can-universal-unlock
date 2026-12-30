@@ -185,3 +185,12 @@ chosen. Non-D fields aren't counted as rejected under the existing policy;
 they are not proof of valid checksums. Diagnostics are reset alongside the
 existing automation state on configuration apply or transport epoch change.
 No trigger, validity, timing, priority or output rules change.
+
+The dashboard separates signal-unavailable (checksum-valid SNA) samples from
+other rejected samples. `fogAutoUnavailableSamples` and
+`fogAutoAbnormalSamples` sum to the legacy `fogAutoRejected` total modulo
+32-bit counters. The latest abnormal and latest unavailable samples have
+independent reasons and ages, so repeated SNA cannot hide the last fault.
+A checksum-invalid speed frame is classified as a checksum error even if its
+raw speed field equals SNA. All SNA frames are still rejected and break
+confirmation exactly as before; this changes diagnostics only.

@@ -90,6 +90,20 @@ struct LightingDecelDiagnostics {
   uint32_t rejectedByReason[LIGHTING_DECEL_REASON_COUNT]={};
   LightingDecelReject lastReason=LightingDecelReject::Count;
   uint32_t lastRejectMs=0;
+  LightingDecelReject lastAbnormalReason=LightingDecelReject::Count;
+  LightingDecelReject lastUnavailableReason=LightingDecelReject::Count;
+  uint32_t lastAbnormalMs=0,lastUnavailableMs=0;
+  uint32_t unavailable() const {
+    return rejectedByReason[uint8_t(LightingDecelReject::SpeedUnavailable)]+
+      rejectedByReason[uint8_t(LightingDecelReject::AccelUnavailable)];
+  }
+  uint32_t abnormal() const {
+    uint32_t count=0;
+    for(uint8_t i=0;i<LIGHTING_DECEL_REASON_COUNT;++i)
+      if(i!=uint8_t(LightingDecelReject::SpeedUnavailable)&&i!=uint8_t(LightingDecelReject::AccelUnavailable))
+        count+=rejectedByReason[i];
+    return count;
+  }
 };
 struct LightingDecelState {
   uint8_t counter=0,accelCounter=0;
@@ -107,6 +121,11 @@ static inline void lightingDecelReject(LightingDecelState &s,LightingDecelReject
   ++s.rejected;
   ++s.diag.rejectedByReason[uint8_t(reason)];
   s.diag.lastReason=reason;s.diag.lastRejectMs=now;
+  if(reason==LightingDecelReject::SpeedUnavailable||reason==LightingDecelReject::AccelUnavailable){
+    s.diag.lastUnavailableReason=reason;s.diag.lastUnavailableMs=now;
+  }else{
+    s.diag.lastAbnormalReason=reason;s.diag.lastAbnormalMs=now;
+  }
 }
 static inline void lightingDecelBreakConfirmation(LightingDecelState &s){
   s.confirming=false;s.pending=false;s.quiet=false;
@@ -133,8 +152,8 @@ static inline void lightingDecelSpeedPure(LightingDecelState &s,
   ++s.diag.speedRx;
   uint16_t raw=0;
   const auto invalid=!data||dlc!=8u?LightingDecelReject::SpeedLength:
-    !nagDecodePartySpeedRawPure(data,dlc,raw)?LightingDecelReject::SpeedUnavailable:
-    data[0]!=lightingSpeedChecksumPure(data)?LightingDecelReject::SpeedChecksum:LightingDecelReject::Count;
+    data[0]!=lightingSpeedChecksumPure(data)?LightingDecelReject::SpeedChecksum:
+    !nagDecodePartySpeedRawPure(data,dlc,raw)?LightingDecelReject::SpeedUnavailable:LightingDecelReject::Count;
   if(invalid!=LightingDecelReject::Count){
     lightingDecelReject(s,invalid,now);lightingDecelClearSamples(s);return;
   }
