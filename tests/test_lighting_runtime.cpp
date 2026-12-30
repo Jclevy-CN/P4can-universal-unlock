@@ -357,9 +357,11 @@ int main(){
  httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();
  assert(lightingAmbientConfig.fogMinKph==10&&lightingAmbientConfig.fogDecelX10==20&&lightingAmbientConfig.fogWindow==1);
  for(const auto &key:{"fogMinKph","fogDecelX10","fogWindow"}){
-   server.args={{key,!strcmp(key,"fogMinKph")?"9":!strcmp(key,"fogDecelX10")?"19":"0"}};
+   server.args={{key,!strcmp(key,"fogMinKph")?"9":!strcmp(key,"fogDecelX10")?"4":"0"}};
    httpFfLightingUpdate();assert(server.status==400);
  }
+ server.args={{"fogDecelX10","5"}};httpFfLightingUpdate();assert(server.status==200);
+ lightingSettingsLoad();assert(lightingAmbientConfig.fogDecelX10==5);
  server.args={{"fogWindow","5x"}};httpFfLightingUpdate();assert(server.status==400);
  // V3 monitor permission is not carried into new live-output permission.
  reset();LightingConfig v3;v3.version=3;v3.fogSec=6;v3.fogAutoCount=6;v3.blind=1;v3.blindColor=4;v3.blindNight=40;v3.fogAuto=1;
@@ -866,6 +868,51 @@ int main(){
    assert(sent.size()==(mode<2?1u:0u));
    if(mode<2||mode==4)assert(d.hasRate&&!d.rejected);
    else assert(d.rejected);
+ }
+ // Unequal sample intervals, including a partial final interval.
+ {
+   LightingDecelComparison c;
+   c.speedSample(100,6000,true,-200);
+   c.integrate(130,-200);c.integrate(180,-400);c.integrate(230,-400);
+   c.integrate(280,-400);c.speedSample(310,6000,true,-400);
+   assert(c.latest.duration==210&&c.latest.accel==371&&c.latest.speed==0);
+   c.integrate(361,-400);assert(!c.latest.paired);
+ }
+ // Same 200 ms span, speed drops 2.88 km/h (=4 m/s²), accel
+ // alternates between -3 and -4 for 100 ms each. No output enabled.
+ for(uint32_t start:{100u,UINT32_MAX-90u}){
+   reset();LightingConfig off;assert(lightingConfigSave(off));
+   for(int i=0;i<=20;++i){
+     now=start+10*i;
+     if(i%2==0)speedFrame(6000-(288*(i/2)/10/8)*8,i/2);
+     accelFrame(i<10?-300:-400,i);
+   }
+   const auto &c=lightingAutomation.decel.comparison;
+   assert(c.pairs==1&&c.latest.paired&&c.latest.speed==400&&c.latest.accel==350);
+   assert(c.peak.endMs==now&&!lightingAutomation.decel.events&&sent.empty());
+   httpFfLightingStats();
+   assert(server.body.find("\"status\":\"ready\"")!=std::string::npos);
+   assert(server.body.find("\"deltaX100\":-50")!=std::string::npos);
+   now+=10;accelFrame(-400,22);
+   assert(!c.latest.paired&&c.peak.paired);
+   httpFfLightingStats();assert(server.body.find("\"deltaX100\":null")!=std::string::npos);
+   now+=10;speedFrame(28760,11);
+   assert(!c.latest.duration&&c.pairs==1);
+   httpFfLightingStats();assert(server.body.find("\"current\":null")!=std::string::npos);
+ }
+ reset();now=100;
+ for(int i=0;i<=10;i++){speedFrame(6000+i*16,i);now+=20;}
+ assert(lightingAutomation.decel.comparison.latest.speed==-222);
+ assert(!lightingAutomation.decel.comparison.latest.paired);
+ now+=201;httpFfLightingStats();assert(server.body.find("\"current\":null")!=std::string::npos);
+ for(int a:{-49,-50}){
+   reset();now=100;auto low=integrated;low.fogAuto=1;low.fogDecelX10=5;low.fogWindow=2;
+   assert(lightingConfigSave(low));
+   for(int i=0;i<=20;++i){
+     if(i%2==0)speedFrame(6000,i/2);
+     accelFrame(a,i);now+=10;
+   }
+   assert(lightingAutomation.decel.events==(a==-50?1u:0u));
  }
  // Compare the project's nibble extraction with openDBC's LE16 >> 4.
  for(unsigned pair=0;pair<65536u;++pair){

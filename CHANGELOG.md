@@ -1,3 +1,7 @@
+# FSD Lite 4.26 - paired deceleration diagnostics
+- Show a time-weighted 0x118 average, 0x257 speed-derived deceleration, their signed difference and the pair at peak speed-derived deceleration. Comparison is read-only.
+- Extend the threshold selector to 0.5–8.0 m/s² in 0.5 steps. Keep 2.0 as the default and retain saved settings. Low thresholds may trigger during gentle slowing. Closed-course testing only.
+
 # FSD Lite 4.25 - speed sample diagnostics
 - Separate negative DI_vehicleSpeed from abnormal samples. Negative and unavailable speeds still interrupt automatic fog confirmation.
 - Split speed SNA by validated gear, including unknown. Show the latest negative speed and abnormal sample context when available.

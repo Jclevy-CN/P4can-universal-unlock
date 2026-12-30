@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const html=fs.readFileSync(path.join(__dirname,'../zh-CN/dashboard_source.zh-CN.html'),'utf8');
 const start=html.indexOf('const ambientSettingFields='),end=html.indexOf('function renderLighting(s)',start);
 assert(start>=0&&end>start);
-const ids=['lightingBlind','lightingBlindScope','lightingBlindColor','lightingBlindDay','lightingBlindNight','lightingBlindStatus','lightingBlindDiagnostic','lightingFogAuto','lightingFogMinKph','lightingFogDecel','lightingFogWindow','lightingFogAutoCount','lightingFogCooldown','lightingFogAutoStatus','lightingFogAutoDiagnostic'];
+const ids=['lightingBlind','lightingBlindScope','lightingBlindColor','lightingBlindDay','lightingBlindNight','lightingBlindStatus','lightingBlindDiagnostic','lightingFogAuto','lightingFogMinKph','lightingFogDecel','lightingFogWindow','lightingFogAutoCount','lightingFogCooldown','lightingFogAutoStatus','lightingFogAutoDiagnostic','lightingFogComparison'];
 const elements=new Map(ids.map(id=>[id,{type:['lightingBlind','lightingFogAuto'].includes(id)?'checkbox':'select-one',options:[],appendChild(o){this.options.push(o)}}]));
 for(const id of ids)assert(html.includes('id="'+id+'"'));
 const context=vm.createContext({$:id=>elements.get(id),document:{createElement:()=>({})}});
@@ -16,12 +16,20 @@ assert.equal(String(el('lightingBlindNight').value),'60');
 render({...base,blindNight:40},false);
 assert.equal(String(el('lightingBlindNight').value),'40');
 render(base,false);
-for(const [id,def,first] of [['lightingFogMinKph',10,10],['lightingFogDecel',20,20],['lightingFogWindow',2,1]]){
+for(const [id,def,first] of [['lightingFogMinKph',10,10],['lightingFogDecel',20,5],['lightingFogWindow',2,1]]){
   assert.equal(String(el(id).value),String(def));
   const options=html.split('id="'+id+'"')[1].split('</select>')[0];
   assert.equal(options.match(/<option value="(\d+)"/)[1],String(first));
   assert(options.includes('<option value="'+def+'" selected>'));
 }
+const pair={windowMs:200,ageMs:3500,speedX100:400,accelX100:350,deltaX100:-50};
+render({...base,fogDecelX10:5,fogAutoComparison:{status:'ready',pairs:7,current:pair,peak:pair}},false);
+assert.equal(Number(el('lightingFogDecel').value),5);
+const comparison=el('lightingFogComparison');
+for(const v of ['0x118 均值 3.50','0x257 差分 4.00','差值 -0.50','7 组','3.5 秒前'])assert(comparison.textContent.includes(v));
+render({...base,fogAutoComparison:{status:'accel',pairs:7,current:{...pair,accelX100:null,deltaX100:null}}},false);
+assert(comparison.textContent.includes('等待有效加速度')&&comparison.textContent.includes('差值 —'));
+render(base,false);assert(comparison.hidden&&!comparison.textContent);
 render({...base,fogMinKph:40,fogDecelX10:50,fogWindow:5},false);
 assert.deepEqual(['lightingFogMinKph','lightingFogDecel','lightingFogWindow'].map(id=>Number(el(id).value)),[40,50,5]);
 assert(html.includes('<option value="30">30 km/h</option>')&&html.includes('剩余上限 30 次'));

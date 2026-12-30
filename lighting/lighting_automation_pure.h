@@ -120,7 +120,51 @@ struct LightingDecelDiagnostics {
     return count;
   }
 };
+// Read-only comparison. Adjacent windows use actual speed timestamps.
+// Keep signed centi-m/s^2 (positive means slowing down) for both channels.
+struct LightingDecelComparison {
+  struct Pair {
+    int32_t speed=0,accel=0;
+    uint32_t endMs=0,duration=0;
+    bool paired=false;
+  };
+  Pair latest={},peak={};
+  uint32_t startMs=0,integratedMs=0,pairs=0;
+  int32_t startSpeed=0,area=0;
+  bool started=false,tracking=false;
+  void breakAccel(){tracking=false;latest.paired=false;}
+  void breakSpeed(){started=false;tracking=false;latest=Pair{};}
+  static int32_t rounded(int32_t n,int32_t d){
+    return (n+(n<0?-d/2:d/2))/d;
+  }
+  // Hold the previous acceleration until the next accepted observation.
+  void integrate(uint32_t now,int16_t previous){
+    if(!tracking)return;
+    const uint32_t dt=now-integratedMs;
+    if(dt>LIGHTING_ACCEL_MAX_AGE_MS){breakAccel();return;}
+    area-=int32_t(previous)*int32_t(dt);
+    integratedMs=now;
+  }
+  void speedSample(uint32_t now,int32_t speed,bool fresh,int16_t accel){
+    const uint32_t dt=now-startMs;
+    if(started&&dt<200u)return;
+    if(started&&dt<=400u){
+      if(!fresh)breakAccel();
+      integrate(now,accel);
+      latest.endMs=now;latest.duration=dt;
+      latest.speed=rounded((startSpeed-speed)*10000,36*int32_t(dt));
+      latest.paired=tracking;
+      if(tracking){
+        latest.accel=rounded(area,int32_t(dt));
+        ++pairs;
+        if(latest.speed>peak.speed)peak=latest;
+      }
+    }
+    started=true;startMs=integratedMs=now;startSpeed=speed;area=0;tracking=fresh;
+  }
+};
 struct LightingDecelState {
+  LightingDecelComparison comparison={};
   uint8_t counter=0,accelCounter=0;
   bool hasRaw=false,hasRate=false,latched=false,triggered=false,pending=false;
   bool quiet=false,confirming=false;
@@ -161,6 +205,7 @@ static inline void lightingDecelBreakConfirmation(LightingDecelState &s){
   s.confirming=false;s.pending=false;s.quiet=false;
 }
 static inline void lightingDecelClearSamples(LightingDecelState &s){
+  s.comparison.breakSpeed();
   s.gapInWindow=false;s.coalesced=false;s.hasRaw=false;
   lightingDecelBreakConfirmation(s);
 }
@@ -224,6 +269,7 @@ static inline void lightingDecelSpeedPure(LightingDecelState &s,
     }
   }
   s.coalesced=false;
+  s.comparison.speedSample(now,speed,s.hasRate&&uint32_t(now-s.accelMs)<=LIGHTING_ACCEL_MAX_AGE_MS,s.accelX100);
   s.hasRaw=true;s.counter=counter;s.rawMs=now;s.rawSpeed=speed;
 }
 static inline void lightingDecelAccelPure(LightingDecelState &s,
@@ -234,6 +280,7 @@ static inline void lightingDecelAccelPure(LightingDecelState &s,
   const bool decoded=lightingDecodeDriveAccelPure(data,dlc,accel,&s.sampleGear);
   s.sampleGearMs=now;
   if(!decoded||accel==-2048){
+    s.comparison.breakAccel();
     if(!data||dlc!=8u)lightingDecelReject(s,LightingDecelReject::AccelLength,now);
     else if(((data[2]>>5)&7u)!=4u)++s.diag.nonDrive;
     else lightingDecelReject(s,decoded?LightingDecelReject::AccelUnavailable:LightingDecelReject::AccelChecksum,now);
@@ -245,10 +292,14 @@ static inline void lightingDecelAccelPure(LightingDecelState &s,
     const uint8_t step=uint8_t((counter+16u-s.accelCounter)&15u);
     if(!step&&accel==s.accelX100&&dt<=LIGHTING_ACCEL_MAX_AGE_MS){++s.diag.accelDuplicate;return;}
     if(step!=1u||dt>LIGHTING_ACCEL_MAX_AGE_MS){
+      s.comparison.breakAccel();
       lightingDecelReject(s,dt>LIGHTING_ACCEL_MAX_AGE_MS?LightingDecelReject::AccelGap:LightingDecelReject::AccelCounter,now);lightingDecelBreakConfirmation(s);
       if(!step){s.hasRate=false;return;}
     }
   }
+  if(!s.comparison.tracking&&s.comparison.started&&s.comparison.startMs==now)
+    s.comparison.tracking=true; // first accel may arrive after speed in the same tick
+  s.comparison.integrate(now,s.accelX100);
   s.hasRate=true;s.accelMs=now;s.accelCounter=counter;s.accelX100=accel;
   const int32_t decel=-int32_t(accel);
   s.decelX10=decel/10;

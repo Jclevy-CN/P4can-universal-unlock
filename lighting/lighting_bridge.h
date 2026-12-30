@@ -103,6 +103,11 @@ static String ffLightingConfigJson() {
   const uint32_t decelEvents=lightingAutomation.decel.events;
   const uint32_t decelRejected=lightingAutomation.decel.rejected;
   const auto decelDiag=lightingAutomation.decel.diag;
+  const auto &decel=lightingAutomation.decel;
+  const auto comparison=diagEpoch?decel.comparison:LightingDecelComparison{};
+  const bool speedFresh=diagEpoch&&lightingDecelSpeedFresh(decel,ambNow);
+  const bool accelFresh=diagEpoch&&decel.hasRate&&uint32_t(ambNow-decel.accelMs)<=LIGHTING_ACCEL_MAX_AGE_MS;
+  const uint8_t comparisonGear=diagEpoch?decel.diagnosticGear(ambNow):0u;
   const bool autoFogRunning=lightingState.strobe.fogAutomatic&&lightingState.strobe.fogEdges!=0u;
   const auto ambOwner=lightingState.ambAppliedOwner;
   const bool ambApplied=lightingState.ambApplied;
@@ -221,6 +226,28 @@ static String ffLightingConfigJson() {
   j += ",\"fogAutoDecelX10\":"; if(decelRate<0)j += "-"; j += String((unsigned)(decelRate<0?-decelRate:decelRate));
   j += ",\"fogAutoEvents\":"; j += String((unsigned long)decelEvents);
   j += ",\"fogAutoRejected\":"; j += String((unsigned long)decelRejected);
+  const auto &sample=comparison.latest;
+  const bool speedReady=speedFresh&&sample.duration&&uint32_t(ambNow-sample.endMs)<=400u;
+  const bool paired=speedReady&&accelFresh&&sample.paired;
+  const char *comparisonStatus=!speedFresh?"speed":comparisonGear&&comparisonGear!=4u?"gear":
+      !accelFresh?"accel":!paired?"collecting":"ready";
+  j += ",\"fogAutoComparison\":{\"status\":\"";j += comparisonStatus;j += "\"";
+  j += ",\"pairs\":";j += String((unsigned long)comparison.pairs);
+  auto appendPair=[&](const LightingDecelComparison::Pair &p,bool valid){
+    auto number=[&](int32_t value){
+      if(value<0)j += "-";
+      j += String((unsigned long)(value<0?-value:value));
+    };
+    j += "{\"windowMs\":";j += String((unsigned long)p.duration);
+    j += ",\"ageMs\":";j += String((unsigned long)uint32_t(ambNow-p.endMs));
+    j += ",\"speedX100\":";number(p.speed);
+    j += ",\"accelX100\":";if(valid)number(p.accel);else j += "null";
+    j += ",\"deltaX100\":";if(valid)number(p.accel-p.speed);else j += "null";
+    j += "}";
+  };
+  j += ",\"current\":";if(speedReady)appendPair(sample,paired);else j += "null";
+  j += ",\"peak\":";if(comparison.peak.paired)appendPair(comparison.peak,true);else j += "null";
+  j += "}";
   // Legacy total includes unavailable and negative samples, both excluded from abnormal().
   j += ",\"fogAutoAbnormalSamples\":"; j += String((unsigned long)decelDiag.abnormal());
   j += ",\"fogAutoUnavailableSamples\":"; j += String((unsigned long)decelDiag.unavailable());

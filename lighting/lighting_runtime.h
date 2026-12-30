@@ -127,14 +127,14 @@ static inline LightingAmbientBlindSample lightingAmbientBlindSnapshot(uint32_t n
 }
 // Canonical byte-only schema; older individual keys are read-only migration inputs.
 // Persist speed in km/h, deceleration in tenths of m/s² and window in 100 ms ticks.
-static constexpr uint8_t FOG_MIN_KPH=10, FOG_MIN_DECEL_X10=20, FOG_MIN_WINDOW=1;
+static constexpr uint8_t FOG_MIN_KPH=10, FOG_MIN_DECEL_X10=5, FOG_DEFAULT_DECEL_X10=20, FOG_MIN_WINDOW=1;
 struct LightingConfig {
   uint8_t version=10, apBeam=0, brakeMode=0, high=0, fog=0,
       highSec=6, fogSec=6, highTrig=0, fogTrig=1, half=70, share=50,
       ambient=0, preset=5, mode=0, hi=255, lo=0, rate=100, color2=0;
   uint8_t blind=0, blindColor=5, blindDay=100, blindNight=60;
   uint8_t blindScope=BLIND_FRONT_AND_PANELS, reserved[7]={}; // Retain v7 offsets after retiring AP ambient settings.
-  uint8_t fogAuto=0, fogMinKph=FOG_MIN_KPH, fogDecelX10=FOG_MIN_DECEL_X10, fogWindow=2, fogAutoCount=5, fogCooldown=10;
+  uint8_t fogAuto=0, fogMinKph=FOG_MIN_KPH, fogDecelX10=FOG_DEFAULT_DECEL_X10, fogWindow=2, fogAutoCount=5, fogCooldown=10;
 };
 static_assert(sizeof(LightingConfig)==36,"lighting record format");
 static constexpr configtxn::Keys lightingConfigKeys{"ltCfgA","ltCfgB","ltCfgCommit"};

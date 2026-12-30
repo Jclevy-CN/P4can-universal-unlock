@@ -153,6 +153,18 @@ gear within 500 ms. Missing, invalid or stale gear is unknown. This
 context never authorizes output. A speed fault displays its raw and decoded
 values only when the speed payload passed length and checksum checks.
 
+The read-only fogAutoComparison object uses consecutive windows ending
+at the first accepted speed sample at least 200 ms after the start.
+speedX100 is (start km/h - end km/h) / (3.6 * elapsed seconds) times 100.
+accelX100 averages negated 0x118 acceleration over the same interval,
+holding each sample until the next one. deltaX100 is accelX100 minus
+speedX100. An invalid acceleration interval suppresses the pair but
+allows a speed-only window. Rejected speed samples restart the window.
+Peak is the paired window with the largest positive speed-derived
+deceleration in the current observation epoch. It is not an event count.
+No comparison result is used for actuation. The threshold selector spans
+0.5 to 8.0 m/s², default 2.0. Gentle slowing can meet low thresholds.
+
 Both diagnostics are available in normal firmware. Blind ambient output may be
 explicitly enabled on a valid configured profile with supported standard BODY
 control topology; setup, profile errors and unsupported topology inhibit output.
