@@ -132,7 +132,7 @@ struct LightingConfig {
   uint8_t version=10, apBeam=0, brakeMode=0, high=0, fog=0,
       highSec=6, fogSec=6, highTrig=0, fogTrig=1, half=70, share=50,
       ambient=0, preset=5, mode=0, hi=255, lo=0, rate=100, color2=0;
-  uint8_t blind=0, blindColor=5, blindDay=100, blindNight=40;
+  uint8_t blind=0, blindColor=5, blindDay=100, blindNight=60;
   uint8_t blindScope=BLIND_FRONT_AND_PANELS, reserved[7]={}; // Retain v7 offsets after retiring AP ambient settings.
   uint8_t fogAuto=0, fogMinKph=FOG_MIN_KPH, fogDecelX10=FOG_MIN_DECEL_X10, fogWindow=2, fogAutoCount=5, fogCooldown=10;
 };

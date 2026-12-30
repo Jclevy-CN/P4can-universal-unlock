@@ -12,6 +12,10 @@ const render=context.renderAmbientSettings,el=id=>elements.get(id);
 const base={configOk:true,blindDecoderSupported:true,blindAmbientSupported:false,blind:true,fogAutoSupported:true,fogAutoOutputSupported:false,fogAuto:true,fogAutoRateValid:true,fogAutoDecelX10:56,fogAutoEvents:1,ambientTemplate:true};
 render(base,false);
 assert.equal(String(el('lightingFogAutoCount').value),'5');
+assert.equal(String(el('lightingBlindNight').value),'60');
+render({...base,blindNight:40},false);
+assert.equal(String(el('lightingBlindNight').value),'40');
+render(base,false);
 for(const [id,def,first] of [['lightingFogMinKph',10,10],['lightingFogDecel',20,20],['lightingFogWindow',2,1]]){
   assert.equal(String(el(id).value),String(def));
   const options=html.split('id="'+id+'"')[1].split('</select>')[0];

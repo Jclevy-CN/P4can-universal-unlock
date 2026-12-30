@@ -297,13 +297,18 @@ int main(){
  now+=20;fresh();gear118Raw=2;body();lightingService();assert(!lightingState.brakeContext.holding);
  now+=20;fresh();gear118Raw=4;body();pedal(false,false);lightingService();assert(!lightingState.brakeDecision.requested);
 
+ // Missing records use the new night default. Existing explicit brightness stays unchanged.
+ reset();lightingSettingsLoad();assert(lightingConfigSnapshot().blindNight==60);
+ LightingConfig oldNight;oldNight.blindNight=40;
+ assert(lightingConfigSave(oldNight));lightingSettingsLoad();
+ assert(lightingConfigSnapshot().blindNight==40);
  // Canonical v1 migration keeps existing settings; all new permissions OFF.
  reset();
  LightingConfig legacy;legacy.version=1;legacy.fogSec=6;legacy.ambient=1;legacy.preset=4;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&legacy),18));
  lightingSettingsLoad();auto migrated=lightingConfigSnapshot();
  assert(lightingConfigOk&&migrated.version==10&&migrated.ambient&&migrated.preset==4);
- assert(!migrated.blind&&migrated.blindNight==40&&migrated.blindScope==BLIND_PANELS);
+ assert(!migrated.blind&&migrated.blindNight==60&&migrated.blindScope==BLIND_PANELS);
  server.args={{"blind","1"}};httpFfLightingUpdate();assert(server.status==200&&lightingAmbientConfig.blind);
  // v7 may contain arbitrary data in retired bytes. Never opt existing users into doors.
  reset();LightingConfig old;old.version=7;old.blind=1;old.blindScope=255;old.blindNight=60;
@@ -620,11 +625,11 @@ int main(){
  // All scopes on the actual runtime, with release against a disjoint OEM update.
  const uint8_t leftMasks[]={0x10,0x01,0x11,0x15};
  for(uint8_t scope=0;scope<4;scope++){
-   reset();LightingConfig cfg;assert(cfg.blindScope==2&&!cfg.blind&&cfg.blindNight==40);
+   reset();LightingConfig cfg;assert(cfg.blindScope==2&&!cfg.blind&&cfg.blindNight==60);
    cfg.blind=1;cfg.blindScope=scope;assert(lightingConfigSave(cfg));k=0;
    const uint8_t left=leftMasks[scope],right=left<<1;
    scopedTick(1,0);scopedTick(1,0);scopedTick(1,0);
-   assert(lightingAmbientZonesPure(sent.back().data)==left&&sent.back().data[4]==40);
+   assert(lightingAmbientZonesPure(sent.back().data)==left&&sent.back().data[4]==60);
    scopedTick(0,2);assert(lightingAmbientZonesPure(sent.back().data)==right);
    scopedTick(1,2);assert(lightingAmbientZonesPure(sent.back().data)==(left|right));
    scopedTick(0,0,right);assert(lightingAmbientZonesPure(sent.back().data)==left&&sent.back().data[4]==80);

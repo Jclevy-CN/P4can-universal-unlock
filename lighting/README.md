@@ -106,7 +106,7 @@ UI_ambientLightingCtrls layout from [talas9/tesla-can-signal-db](https://github.
 target bits. The v8 setting `blindScope` selects panels (0), front doors
 (1), panels and front doors (2), or panels and both doors (3) on each
 warning side. New configurations default to 2 with output disabled and
-100%/40% day/night levels. Older records migrate to panels only, retaining
+100%/60% day/night levels. Older records migrate to panels only, retaining
 saved brightness. Each zone independently requires a fresh OEM baseline
 (1500 ms). Missing zones are skipped. Invalid/disabled
 templates and rapid OEM streaming relinquish ownership.
