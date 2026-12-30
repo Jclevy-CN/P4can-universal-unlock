@@ -89,6 +89,8 @@ static String ffLightingConfigJson() {
   const auto blindLevel=lightingAmbientBlindLevel(sunlight,ambConfig.blindDay,ambConfig.blindNight);
   const uint8_t blindWarningZones=lightingAmbientBlindZonesPure(blindFresh,blindParty.left,blindParty.right,ambConfig.blindScope);
   const uint8_t blindEnqueuedZones=lightingState.ambBlindAppliedZones;
+  const uint8_t blindIntentZones=lightingBlindAmbientSupported()?lightingBlindRequestedZones(lightingState.epoch,ambNow):0;
+  const uint8_t blindOemMatchingZones=lightingBlindOemMatchingZones(lightingState,ambNow);
   const uint8_t zoneReady=lightingZoneReadyMask(lightingState.ambZones,ambNow);
   const bool blindScopedTemplate=ambCar&&(blindWarningZones?
     (zoneReady&blindWarningZones)==blindWarningZones:
@@ -193,6 +195,8 @@ static String ffLightingConfigJson() {
   j += ",\"blindRight\":"; j += String((unsigned)blindParty.right);
   j += ",\"blindWarningZones\":"; j += String((unsigned)blindWarningZones);
   j += ",\"blindEnqueuedZones\":"; j += String((unsigned)blindEnqueuedZones);
+  j += ",\"blindIntentZones\":"; j += String((unsigned)blindIntentZones);
+  j += ",\"blindOemMatchingZones\":"; j += String((unsigned)blindOemMatchingZones);
   j += ",\"blindScopedTemplate\":"; j += blindScopedTemplate ? "true" : "false";
   j += ",\"ambientZoneEngine\":"; j += scopedEngine ? "true" : "false";
   j += ",\"ambientZoneReady\":"; j += String((unsigned)zoneReady);

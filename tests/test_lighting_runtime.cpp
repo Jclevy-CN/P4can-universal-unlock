@@ -600,6 +600,28 @@ int main(){
    if(blocked==1)bodyProfileSupported=false;if(blocked==2)vehicleProfileSetupMode=true;
    scopedTick(1,0);scopedTick(1,0);scopedTick(1,0);assert(sent.empty());
  }
+ // A verified warning intent survives ordinary OEM updates. An exact native
+ // match needs no redundant TX, but does not claim or restore module ownership.
+ {
+   reset();assert(lightingConfigSave(integrated));k=0;
+   const uint8_t bit=0x10;
+   for(int i=0;i<3;++i){
+     now+=295;blindFrame(1,0,k++&15);
+     auto effect=lightingAmbientEffect(lightingState,LightingAmbientOwner::Blind,now,true,bit);
+     uint8_t frame[7]={0x0a,effect.r,effect.g,effect.b,effect.level,6,0xa0};
+     lightingAmbientSetZonesPure(frame,bit);
+     lightingObserve(P4_BODY,0x679,7,frame,3,now);
+     now+=5;lightingService();
+   }
+   assert(sent.empty()&&lightingBlindRequestedZones(3,now)==bit);
+   assert(lightingBlindOemMatchingZones(lightingState,now)==bit&&!lightingState.ambBlindAppliedZones);
+   assert(!lightingState.ambBlindPending);
+   httpFfLightingStats();
+   assert(server.body.find("\"blindIntentZones\":16")!=std::string::npos);
+   assert(server.body.find("\"blindOemMatchingZones\":16")!=std::string::npos);
+   now+=295;blindFrame(0,0,k++&15);ambientScopedCar(bit);now+=5;lightingService();
+   assert(sent.empty()&&!lightingBlindRequestedZones(3,now)&&!lightingBlindOemMatchingZones(lightingState,now));
+ }
  // Independent scoped effect arbitration and exact per-zone baseline colors.
  LightingAmbientZoneEngine zones{};
  uint8_t leftBase[7]={0x0a,17,34,51,35,6,0xa0},rightBase[7]={0x0a,80,90,100,70,6,0xa0};
@@ -622,6 +644,27 @@ int main(){
  plan=lightingZonePlan(zones,layers,240);checkRestore(plan);assert(plan.zones!=firstRestore);
  // Race: newer OEM observation must invalidate this prepared plan.
  lightingZoneObserve(zones,plan.zones==0x11?leftBase:rightBase,241);assert(!lightingZoneAccept(zones,plan));
+ {
+   LightingAmbientZoneEngine e{};
+   LightingAmbientIntent desired[2]={{LightingAmbientOwner::Blind,0x10,255,0,0,60,false},{}};
+   uint8_t base[7]={0x0a,10,20,30,35,6,0xa0};
+   lightingAmbientSetZonesPure(base,0x10);
+   lightingZoneObserve(e,base,10);
+   auto requested=lightingZonePlan(e,desired,15);
+   assert(requested.zones==0x10&&lightingZoneAccept(e,requested));
+   lightingZoneObserve(e,requested.frame,100);
+   assert(!lightingZoneOwnerMask(e,LightingAmbientOwner::Blind));
+   assert(lightingZoneOemMatchingMask(e,desired[0],100)==0x10);
+   assert(!lightingZonePlan(e,desired,105).zones);
+   assert(!memcmp(e.zone[4].frame,requested.frame,7));
+   // Different genuine color refresh updates the original baseline without
+   // claiming that OEM matches. OFF/SNA and stale baselines cannot match.
+   lightingZoneObserve(e,base,200);
+   assert(!lightingZoneOemMatchingMask(e,desired[0],200));
+   assert(!lightingZoneOemMatchingMask(e,desired[0],1801));
+   uint8_t off[7]={};lightingZoneObserve(e,off,201);
+   assert(!lightingZoneOemMatchingMask(e,desired[0],201));
+ }
  // All scopes on the actual runtime, with release against a disjoint OEM update.
  const uint8_t leftMasks[]={0x10,0x01,0x11,0x15};
  for(uint8_t scope=0;scope<4;scope++){

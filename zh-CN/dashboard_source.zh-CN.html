@@ -1282,6 +1282,12 @@ function renderAmbientSettings(s,busy){
     else if(s.ambientOemBusy)blind.textContent=s.blindWarning?'盲区告警有效 · 原车氛围灯控制中，辅助输出暂停':'原车氛围灯控制中 · 暂停';
     else if(s.ambientShortSlot)blind.textContent=(s.blindWarning?'盲区告警有效 · ':'')+'原车短间隔刷新 · 等待下一帧';
     else if(!s.ambientTemplate)blind.textContent='等待原车氛围灯信号';
+    else if(s.blindWarning&&s.blindOemMatchingZones){
+      const intent=s.blindIntentZones??s.blindWarningZones;
+      const matching=s.blindOemMatchingZones&intent;
+      const covered=(matching|s.blindEnqueuedZones)&intent;
+      blind.textContent=matching&&covered===intent?'盲区告警有效 · 原车指令与辅助目标一致（非灯具反馈）':'盲区告警有效 · 部分区域原车指令一致';
+    }
     else if(s.blindWarning&&(s.blindEnqueuedZones&s.blindWarningZones)&&
       (s.blindEnqueuedZones&s.blindWarningZones)!==s.blindWarningZones)blind.textContent='部分区域已发送 · 等待其他区域';
     else if(s.blindWarning&&s.blindScopedTemplate===false)blind.textContent='等待对应区域原车模板';

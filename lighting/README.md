@@ -194,3 +194,15 @@ independent reasons and ages, so repeated SNA cannot hide the last fault.
 A checksum-invalid speed frame is classified as a checksum error even if its
 raw speed field equals SNA. All SNA frames are still rejected and break
 confirmation exactly as before; this changes diagnostics only.
+
+### Ordinary OEM refresh and blind intent
+
+The live verified blind intent remains independent from per-zone OEM
+baselines and module enqueue ownership. A genuine OEM refresh still updates
+the restoration baseline and relinquishes module ownership. If the refreshed
+command already matches the exact requested blind presentation, the engine
+does not enqueue a redundant request for that region. Conflicting OEM commands
+continue to supersede previous enqueue ownership; existing follow-window,
+freshness, OFF/SNA, high-frequency and transport safety rules remain unchanged.
+The stats API distinguishes `blindIntentZones`, `blindEnqueuedZones` and
+`blindOemMatchingZones`; these are command/intent states, not lamp feedback.

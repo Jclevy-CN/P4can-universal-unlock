@@ -85,6 +85,26 @@ static inline void lightingZoneSyncPlanFrame(uint8_t *f,const LightingZoneBaseli
 static inline bool lightingZoneSameValue(const uint8_t *a,const uint8_t *b){
   return !memcmp(a,b,5)&&(a[5]&7u)==(b[5]&7u)&&(a[6]&0xfeu)==(b[6]&0xfeu);
 }
+// If the newest genuine OEM command already requests the exact same
+// presentation, no competing request is needed. This is command agreement,
+// not actual lamp feedback or module ownership.
+static inline bool lightingZoneOemMatchesIntent(const LightingZoneBaseline &z,
+    const LightingAmbientIntent &intent,uint8_t bit,uint32_t now){
+  if(intent.owner!=LightingAmbientOwner::Blind||!(intent.zones&bit)||
+     z.owner!=LightingAmbientOwner::None||!lightingZoneFresh(z,now))return false;
+  uint8_t requested[7];
+  lightingZoneSyncPlanFrame(requested,z,&intent,bit);
+  return lightingZoneSameValue(requested,z.frame);
+}
+static inline uint8_t lightingZoneOemMatchingMask(const LightingAmbientZoneEngine &e,
+    const LightingAmbientIntent &intent,uint32_t now){
+  uint8_t mask=0;
+  for(uint8_t i=0;i<6;++i){
+    const uint8_t bit=uint8_t(1u<<i);
+    if(lightingZoneOemMatchesIntent(e.zone[i],intent,bit,now))mask|=bit;
+  }
+  return mask;
+}
 static inline const LightingAmbientIntent *lightingZoneIntent(const LightingAmbientIntent (&intents)[2],uint8_t bit){
   for(const auto &i:intents)if(i.owner!=LightingAmbientOwner::None&&(i.zones&bit))return &i;
   return nullptr;
@@ -101,6 +121,7 @@ static inline LightingAmbientZonePlan lightingZonePlan(LightingAmbientZoneEngine
   auto append=[&](uint8_t i,const LightingAmbientIntent *wanted){
     auto &z=e.zone[i];const uint8_t bit=uint8_t(1u<<i);
     if(!lightingZoneFresh(z,now))return;
+    if(wanted&&lightingZoneOemMatchesIntent(z,*wanted,bit,now))return;
     uint8_t frame[7];lightingZoneSyncPlanFrame(frame,z,wanted,bit);
     const auto owner=wanted?wanted->owner:LightingAmbientOwner::None;
     if(z.owner==owner&&(owner==LightingAmbientOwner::None||lightingZoneSameValue(frame,z.sent)))return;

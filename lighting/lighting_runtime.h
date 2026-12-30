@@ -402,6 +402,7 @@ static bool lightingApActive(uint32_t now){
   return engaged;
 }
 static uint8_t lightingBlindRequestedZones(uint32_t epoch,uint32_t now);
+static uint8_t lightingBlindOemMatchingZones(const LightingRuntime &s,uint32_t now);
 static void lightingCheckFollowExpiry(LightingRuntime &s,uint32_t now){
   if(s.ambBlindPending&&int32_t(now-s.ambRxAnyMs)>int32_t(LIGHTING_AMBIENT_FOLLOW_MAX_MS)){
     if(lightingBlindRequestedZones(s.epoch,now)&s.ambBlindPending)++s.ambMissed;
@@ -500,7 +501,7 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
         if(owned&~s.ambBlindAppliedZones)++s.ambTakeovers; // once per OEM frame
         if(s.ambRxIntervalMs>LIGHTING_AMBIENT_CAR_BUSY_MS&&lightingBlindAmbientSupported()){
           s.ambBlindPending=lightingBlindRequestedZones(epoch,ms)&lightingZoneReadyMask(s.ambZones,ms)&
-            ~s.ambBlindAppliedZones;
+            ~(s.ambBlindAppliedZones|lightingBlindOemMatchingZones(s,ms));
         }
         // 只有车机 0x679 的内容（RGB+亮度+模式）真正变化才算新事件。音潮律动
         // 会以 20 ms 节奏持续推相同内容的帧，若每帧都置 pending，就等于每 10 ms
@@ -592,6 +593,15 @@ static uint8_t lightingBlindRequestedZones(uint32_t epoch,uint32_t now){
      !lightingAmbientBlindActive(lightingAmbientBlindSnapshot(now),now,500u))return 0;
   const auto &source=lightingAutomation.blind[P4_PARTY];
   return lightingAmbientBlindZonesPure(true,source.left,source.right,config.blindScope);
+}
+// Live warning intent survives ordinary OEM refresh independently of queued
+// ownership. An exact matching OEM command satisfies the intent without TX.
+static uint8_t lightingBlindOemMatchingZones(const LightingRuntime &s,uint32_t now){
+  if(!lightingBlindAmbientSupported())return 0;
+  const uint8_t zones=lightingBlindRequestedZones(s.epoch,now);
+  if(!zones)return 0;
+  return lightingZoneOemMatchingMask(s.ambZones,
+    lightingAmbientEffect(s,LightingAmbientOwner::Blind,now,true,zones),now);
 }
 static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &out){
   const bool templateFresh=s.ambCarValid&&uint32_t(now-s.ambCarMs)<=LIGHTING_AMBIENT_TEMPLATE_MAX_AGE_MS;

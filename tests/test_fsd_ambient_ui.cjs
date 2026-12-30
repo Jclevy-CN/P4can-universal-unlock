@@ -83,3 +83,10 @@ assert(!el('lightingFogAutoDiagnostic').textContent.includes('异常样本：334
 render({...base,fogAutoRejected:1,fogAutoAbnormalSamples:0,fogAutoUnavailableSamples:1,
  fogAutoDiagnostic:{speedUnavailable:1,accelUnavailable:0,lastAbnormalReason:'none',lastAbnormalAgeMs:null,lastUnavailableReason:'speedUnavailable',lastUnavailableAgeMs:0}},false);
 assert(el('lightingFogAutoDiagnostic').textContent.includes('异常样本：0')&&el('lightingFogAutoDiagnostic').textContent.includes('最近异常：无'));
+
+render({...base,blindAmbientSupported:true,blindSignalFresh:true,blindWarning:true,
+ blindIntentZones:16,blindWarningZones:16,blindOemMatchingZones:16,blindEnqueuedZones:0},false);
+assert(el('lightingBlindStatus').textContent.includes('原车指令与辅助目标一致')&&el('lightingBlindStatus').textContent.includes('非灯具反馈'));
+render({...base,blindAmbientSupported:true,blindSignalFresh:true,blindWarning:true,
+ blindIntentZones:17,blindWarningZones:17,blindOemMatchingZones:16,blindEnqueuedZones:0},false);
+assert(el('lightingBlindStatus').textContent.includes('部分区域原车指令一致'));
