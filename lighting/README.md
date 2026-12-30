@@ -171,3 +171,17 @@ ESP32-P4 build and physical acceptance require separate verification.
 Earlier saved mode 2 values migrate to Off. The new hard profile requires
 explicit selection. The lighting stats API reports ESP and IBST application,
 hard trigger and request state independently of physical lamp acknowledgement.
+
+
+### Automatic fog rejection diagnostics
+
+The existing `fogAutoRejected` total remains compatible. `fogAutoDiagnostic`
+reports receive counts per source, exactly one primary reason per rejected
+sample (length, unavailable, checksum, range, counter, timestamp, elapsed
+interval, plausibility as applicable), last reason and age, plus separate
+non-D field observations, duplicates, tolerated speed gaps and coalesced speed
+samples. If a sample has multiple faults, a deterministic primary reason is
+chosen. Non-D fields aren't counted as rejected under the existing policy;
+they are not proof of valid checksums. Diagnostics are reset alongside the
+existing automation state on configuration apply or transport epoch change.
+No trigger, validity, timing, priority or output rules change.

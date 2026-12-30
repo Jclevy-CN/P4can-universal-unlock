@@ -1279,8 +1279,8 @@ function renderAmbientSettings(s,busy){
     else if(s.blindAmbientSupported!==true)blind.textContent='只读监测 · 当前车型不支持输出';
     else if(!s.blind)blind.textContent='未启用联动 · 只读诊断';
     else if(!s.blindSignalFresh)blind.textContent='等待有效 PARTY 盲区信号';
-    else if(s.ambientOemBusy)blind.textContent='原车氛围灯控制中 · 暂停';
-    else if(s.ambientShortSlot)blind.textContent='原车短间隔刷新 · 等待下一帧';
+    else if(s.ambientOemBusy)blind.textContent=s.blindWarning?'盲区告警有效 · 原车氛围灯控制中，辅助输出暂停':'原车氛围灯控制中 · 暂停';
+    else if(s.ambientShortSlot)blind.textContent=(s.blindWarning?'盲区告警有效 · ':'')+'原车短间隔刷新 · 等待下一帧';
     else if(!s.ambientTemplate)blind.textContent='等待原车氛围灯信号';
     else if(s.blindWarning&&(s.blindEnqueuedZones&s.blindWarningZones)&&
       (s.blindEnqueuedZones&s.blindWarningZones)!==s.blindWarningZones)blind.textContent='部分区域已发送 · 等待其他区域';
@@ -1312,6 +1312,20 @@ function renderAmbientSettings(s,busy){
     else fog.textContent='待机 · 封闭场地测试';
   }
   const fd=$('lightingFogAutoDiagnostic');if(fd)fd.textContent='减速度：'+(s?.fogAutoRateValid===true&&Number.isFinite(s.fogAutoDecelX10)?(s.fogAutoDecelX10/10).toFixed(1)+' m/s²':'—')+' · 事件：'+String(s?.fogAutoEvents??'—')+' · 异常样本：'+String(s?.fogAutoRejected??'—');
+  if(fd&&s?.fogAutoDiagnostic){
+    const d=s.fogAutoDiagnostic;
+    const labels={speedLength:'长度',speedUnavailable:'不可用',speedChecksum:'校验和',speedRange:'范围',
+      speedCounter:'计数器',speedTimestamp:'同毫秒',speedGap:'超间隔',speedPlausibility:'变化合理性',
+      accelLength:'长度',accelChecksum:'校验和',accelUnavailable:'不可用',accelCounter:'计数器',accelGap:'超间隔'};
+    const val=k=>Number.isInteger(d[k])&&d[k]>=0?String(d[k]):'—';
+    const group=prefix=>Object.keys(labels).filter(k=>k.startsWith(prefix)).map(k=>labels[k]+' '+val(k)).join(' / ');
+    const last=Object.hasOwn(labels,d.lastReason)?(d.lastReason.startsWith('speed')?'车速':'加速度')+' '+labels[d.lastReason]:'无';
+    fd.textContent+=' · 车速 RX '+val('speedRx')+'〔'+group('speed')+'〕'+
+      ' · 加速度 RX '+val('accelRx')+'〔'+group('accel')+'〕'+
+      ' · 非D字段 '+val('nonDrive')+' · 重复车速/加速度 '+val('speedDuplicate')+'/'+val('accelDuplicate')+
+      ' · 车速容错 '+val('speedGapTolerated')+' · 同毫秒合并 '+val('speedCoalesced')+
+      ' · 最近异常：'+last+(last!=='无'&&Number.isFinite(d.lastAgeMs)?'（'+(d.lastAgeMs/1000).toFixed(1)+'秒前）':'');
+  }
 }
 function renderLighting(s){
   const ready=!!s, busy=lightingBusy, highReady=ready&&s.highStrobeSupported!==false;

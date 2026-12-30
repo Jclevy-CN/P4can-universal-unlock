@@ -100,6 +100,7 @@ static String ffLightingConfigJson() {
   const int32_t decelRate=lightingAutomation.decel.decelX10;
   const uint32_t decelEvents=lightingAutomation.decel.events;
   const uint32_t decelRejected=lightingAutomation.decel.rejected;
+  const auto decelDiag=lightingAutomation.decel.diag;
   const bool autoFogRunning=lightingState.strobe.fogAutomatic&&lightingState.strobe.fogEdges!=0u;
   const auto ambOwner=lightingState.ambAppliedOwner;
   const bool ambApplied=lightingState.ambApplied;
@@ -216,6 +217,22 @@ static String ffLightingConfigJson() {
   j += ",\"fogAutoDecelX10\":"; if(decelRate<0)j += "-"; j += String((unsigned)(decelRate<0?-decelRate:decelRate));
   j += ",\"fogAutoEvents\":"; j += String((unsigned long)decelEvents);
   j += ",\"fogAutoRejected\":"; j += String((unsigned long)decelRejected);
+  j += ",\"fogAutoDiagnostic\":{\"speedRx\":"; j += String((unsigned long)decelDiag.speedRx);
+  j += ",\"accelRx\":"; j += String((unsigned long)decelDiag.accelRx);
+  j += ",\"nonDrive\":"; j += String((unsigned long)decelDiag.nonDrive);
+  j += ",\"speedDuplicate\":"; j += String((unsigned long)decelDiag.speedDuplicate);
+  j += ",\"accelDuplicate\":"; j += String((unsigned long)decelDiag.accelDuplicate);
+  j += ",\"speedGapTolerated\":"; j += String((unsigned long)decelDiag.speedGapTolerated);
+  j += ",\"speedCoalesced\":"; j += String((unsigned long)decelDiag.speedCoalesced);
+  j += ",\"lastReason\":\""; j += lightingDecelReasonName(decelDiag.lastReason); j += "\"";
+  j += ",\"lastAgeMs\":";
+  if(decelDiag.lastReason==LightingDecelReject::Count)j += "null";
+  else j += String((unsigned long)uint32_t(ambNow-decelDiag.lastRejectMs));
+  for(uint8_t i=0;i<LIGHTING_DECEL_REASON_COUNT;++i){
+    j += ",\""; j += lightingDecelReasonName(LightingDecelReject(i)); j += "\":";
+    j += String((unsigned long)decelDiag.rejectedByReason[i]);
+  }
+  j += "}";
   j += ",\"fogAuto\":"; j += ambConfig.fogAuto ? "true" : "false";
   j += ",\"fogMinKph\":"; j += String((unsigned)ambConfig.fogMinKph);
   j += ",\"fogDecelX10\":"; j += String((unsigned)ambConfig.fogDecelX10);

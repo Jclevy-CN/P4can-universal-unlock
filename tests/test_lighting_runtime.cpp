@@ -760,6 +760,49 @@ int main(){
    if(mode<2||mode==4)assert(d.hasRate&&!d.rejected);
    else assert(d.rejected);
  }
+ // Every rejected sample contributes exactly once to a primary category.
+ for(uint8_t f=0;f<LIGHTING_DECEL_REASON_COUNT;++f){
+   reset();assert(lightingConfigSave(integrated));now=100;
+   uint8_t invalid[8]={};
+   switch(LightingDecelReject(f)){
+     case LightingDecelReject::SpeedLength:
+       lightingObserve(P4_PARTY,0x257,7,invalid,3,now);break;
+     case LightingDecelReject::SpeedUnavailable:
+       invalid[1]=0xf0;invalid[2]=0xff;invalid[0]=lightingSpeedChecksumPure(invalid);
+       lightingObserve(P4_PARTY,0x257,8,invalid,3,now);break;
+     case LightingDecelReject::SpeedChecksum:speedFrame(6000,1,P4_PARTY,false);break;
+     case LightingDecelReject::SpeedRange:speedFrame(-80,1);break;
+     case LightingDecelReject::SpeedCounter:speedFrame(6000,1);now+=20;speedFrame(6000,4);break;
+     case LightingDecelReject::SpeedTimestamp:speedFrame(6000,1);speedFrame(6000,2);speedFrame(6000,3);break;
+     case LightingDecelReject::SpeedGap:speedFrame(6000,1);now+=201;speedFrame(6000,2);break;
+     case LightingDecelReject::SpeedPlausibility:speedFrame(6000,1);now+=20;speedFrame(0,2);break;
+     case LightingDecelReject::AccelLength:accelFrame(0,1,P4_CHASSIS,4,true,7);break;
+     case LightingDecelReject::AccelChecksum:accelFrame(0,1,P4_CHASSIS,4,false);break;
+     case LightingDecelReject::AccelUnavailable:accelFrame(-2048,1);break;
+     case LightingDecelReject::AccelCounter:accelFrame(0,1);now+=10;accelFrame(0,4);break;
+     case LightingDecelReject::AccelGap:accelFrame(0,1);now+=51;accelFrame(0,2);break;
+     default:assert(false);
+   }
+   const auto &d=lightingAutomation.decel;unsigned sum=0;
+   for(auto count:d.diag.rejectedByReason)sum+=count;
+   assert(sum==1&&d.rejected==1&&d.diag.rejectedByReason[f]==1);
+   assert(d.diag.lastReason==LightingDecelReject(f)&&d.diag.lastRejectMs==now);
+   now+=12;httpFfLightingStats();
+   assert(server.body.find("\"fogAutoRejected\":1")!=std::string::npos);
+   assert(server.body.find(std::string("\"lastReason\":\"")+lightingDecelReasonName(LightingDecelReject(f))+"\"")!=std::string::npos);
+   assert(server.body.find("\"lastAgeMs\":12")!=std::string::npos);
+ }
+ reset();assert(lightingConfigSave(integrated));now=100;
+ speedFrame(6000,1);speedFrame(6000,1);speedFrame(6000,2);
+ now+=20;speedFrame(6000,4);
+ accelFrame(0,1);accelFrame(0,1);accelFrame(0,2,P4_CHASSIS,3);
+ {
+   const auto &d=lightingAutomation.decel;
+   assert(!d.rejected&&d.diag.speedRx==4&&d.diag.accelRx==3&&d.diag.nonDrive==1);
+   assert(d.diag.speedDuplicate==1&&d.diag.speedCoalesced==1&&d.diag.speedGapTolerated==1&&d.diag.accelDuplicate==1);
+   assert(d.diag.lastReason==LightingDecelReject::Count);
+ }
+ httpFfLightingStats();assert(server.body.find("\"lastAgeMs\":null")!=std::string::npos);
  // Reordering, stale data, checksum failure and jumps remain hard breaks.
  for(int fault=0;fault<5;++fault){
    reset();assert(lightingConfigSave(integrated));now=100;speedFrame(6000,7);

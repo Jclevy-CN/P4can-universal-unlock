@@ -62,3 +62,13 @@ for(const [known,day,label,level] of [[true,true,'白天',30],[true,false,'夜�
   const text=el('lightingBlindDiagnostic').textContent;
   assert(text.includes('0x2D3 接收 7 帧')&&text.includes(label)&&text.includes('选用亮度 '+level+'%'));
 }
+
+render({...base,fogAutoRejected:3,fogAutoDiagnostic:{speedRx:40,accelRx:80,nonDrive:2,speedDuplicate:1,
+  accelDuplicate:3,speedGapTolerated:1,speedCoalesced:1,speedLength:0,speedUnavailable:0,speedChecksum:1,
+  speedRange:0,speedCounter:0,speedTimestamp:0,speedGap:1,speedPlausibility:0,
+  accelLength:0,accelChecksum:0,accelUnavailable:0,accelCounter:1,accelGap:0,lastReason:'accelCounter',lastAgeMs:2300}},false);
+for(const value of ['异常样本：3','车速 RX 40','加速度 RX 80','校验和 1','超间隔 1','非D字段 2','最近异常：加速度 计数器（2.3秒前）'])
+  assert(el('lightingFogAutoDiagnostic').textContent.includes(value));
+render({...base,blindAmbientSupported:true,blindSignalFresh:true,blindWarning:true,ambientOemBusy:true},false);
+assert(el('lightingBlindStatus').textContent.includes('盲区告警有效')&&el('lightingBlindStatus').textContent.includes('辅助输出暂停'));
+render(base,false);assert(!el('lightingFogAutoDiagnostic').textContent.includes('车速 RX'));

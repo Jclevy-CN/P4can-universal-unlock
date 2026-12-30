@@ -67,6 +67,30 @@ static inline bool lightingBlindWarningPure(const LightingBlindObservation &s,ui
 // PARTY speed qualifies the start of an episode. Only CHASSIS DI_systemStatus
 // advances confirmation and rearm. Neither stream can refresh the other.
 static constexpr uint32_t LIGHTING_ACCEL_MAX_AGE_MS=50u;
+// One primary reason per rejected sample; non-D and tolerated samples
+// remain separate from the existing rejection total.
+enum class LightingDecelReject : uint8_t {
+  SpeedLength, SpeedUnavailable, SpeedChecksum, SpeedRange, SpeedCounter,
+  SpeedTimestamp, SpeedGap, SpeedPlausibility, AccelLength, AccelChecksum,
+  AccelUnavailable, AccelCounter, AccelGap, Count
+};
+static constexpr uint8_t LIGHTING_DECEL_REASON_COUNT=uint8_t(LightingDecelReject::Count);
+static inline const char *lightingDecelReasonName(LightingDecelReject reason){
+  static constexpr const char *names[]={
+    "speedLength","speedUnavailable","speedChecksum","speedRange","speedCounter",
+    "speedTimestamp","speedGap","speedPlausibility","accelLength","accelChecksum",
+    "accelUnavailable","accelCounter","accelGap"};
+  static_assert(sizeof(names)/sizeof(names[0])==LIGHTING_DECEL_REASON_COUNT,"reason count");
+  const uint8_t i=uint8_t(reason);
+  return i<LIGHTING_DECEL_REASON_COUNT?names[i]:"none";
+}
+struct LightingDecelDiagnostics {
+  uint32_t speedRx=0,accelRx=0,nonDrive=0,speedDuplicate=0,accelDuplicate=0;
+  uint32_t speedGapTolerated=0,speedCoalesced=0;
+  uint32_t rejectedByReason[LIGHTING_DECEL_REASON_COUNT]={};
+  LightingDecelReject lastReason=LightingDecelReject::Count;
+  uint32_t lastRejectMs=0;
+};
 struct LightingDecelState {
   uint8_t counter=0,accelCounter=0;
   bool hasRaw=false,hasRate=false,latched=false,triggered=false,pending=false;
@@ -77,7 +101,13 @@ struct LightingDecelState {
   uint32_t rawMs=0,triggerMs=0,quietMs=0,events=0,rejected=0;
   int32_t rawSpeed=0,decelX10=0;
   int16_t accelX100=0;
+  LightingDecelDiagnostics diag={};
 };
+static inline void lightingDecelReject(LightingDecelState &s,LightingDecelReject reason,uint32_t now){
+  ++s.rejected;
+  ++s.diag.rejectedByReason[uint8_t(reason)];
+  s.diag.lastReason=reason;s.diag.lastRejectMs=now;
+}
 static inline void lightingDecelBreakConfirmation(LightingDecelState &s){
   s.confirming=false;s.pending=false;s.quiet=false;
 }
@@ -100,23 +130,27 @@ static inline uint8_t lightingSpeedChecksumPure(const uint8_t *data){
 }
 static inline void lightingDecelSpeedPure(LightingDecelState &s,
     const uint8_t *data,uint8_t dlc,uint32_t now,uint8_t window100ms){
+  ++s.diag.speedRx;
   uint16_t raw=0;
-  if(!data||dlc!=8u||!nagDecodePartySpeedRawPure(data,dlc,raw)||data[0]!=lightingSpeedChecksumPure(data)){
-    ++s.rejected;lightingDecelClearSamples(s);return;
+  const auto invalid=!data||dlc!=8u?LightingDecelReject::SpeedLength:
+    !nagDecodePartySpeedRawPure(data,dlc,raw)?LightingDecelReject::SpeedUnavailable:
+    data[0]!=lightingSpeedChecksumPure(data)?LightingDecelReject::SpeedChecksum:LightingDecelReject::Count;
+  if(invalid!=LightingDecelReject::Count){
+    lightingDecelReject(s,invalid,now);lightingDecelClearSamples(s);return;
   }
   const int32_t speed=nagPartySpeedKphX100Pure(raw);
-  if(speed<0||speed>28500){++s.rejected;lightingDecelClearSamples(s);return;}
+  if(speed<0||speed>28500){lightingDecelReject(s,LightingDecelReject::SpeedRange,now);lightingDecelClearSamples(s);return;}
   const uint32_t window=uint32_t(window100ms)*100u;
   const uint8_t counter=data[1]&15u;
   if(s.hasRaw){
     const uint32_t dt=now-s.rawMs;
     const uint8_t step=uint8_t((counter+16u-s.counter)&15u);
-    if(!step&&speed==(s.coalesced?s.coalescedSpeed:s.rawSpeed)&&dt<=200u)return;
+    if(!step&&speed==(s.coalesced?s.coalescedSpeed:s.rawSpeed)&&dt<=200u){++s.diag.speedDuplicate;return;}
     // A queue drain can timestamp two frames in one millisecond. Track only
     // the second counter for continuity. Never invent elapsed time, refresh
     // freshness, or replace the starting speed.
     if(!dt&&step==1u&&!s.coalesced){
-      s.counter=counter;s.coalesced=true;s.coalescedSpeed=speed;return;
+      ++s.diag.speedCoalesced;s.counter=counter;s.coalesced=true;s.coalescedSpeed=speed;return;
     }
     // Allow one missing counter per rolling window, including 15 -> 1.
     // Only measured samples count toward the window; no interpolation.
@@ -127,9 +161,12 @@ static inline void lightingDecelSpeedPure(LightingDecelState &s,
     // A 20 m/s^2 plausibility ceiling, with one quantization step of tolerance.
     if((step!=1u&&!isolatedGap)||!dt||dt>200u||
        uint64_t(magnitude)*1000u>uint64_t(7200u)*dt+8000u){
-      ++s.rejected;lightingDecelClearSamples(s);
+      const auto reason=dt>200u?LightingDecelReject::SpeedGap:
+        (step!=1u&&!isolatedGap)?LightingDecelReject::SpeedCounter:
+        !dt?LightingDecelReject::SpeedTimestamp:LightingDecelReject::SpeedPlausibility;
+      lightingDecelReject(s,reason,now);lightingDecelClearSamples(s);
     }else if(isolatedGap){
-      s.gapInWindow=true;s.gapMs=now;
+      ++s.diag.speedGapTolerated;s.gapInWindow=true;s.gapMs=now;
     }
   }
   s.coalesced=false;
@@ -138,18 +175,22 @@ static inline void lightingDecelSpeedPure(LightingDecelState &s,
 static inline void lightingDecelAccelPure(LightingDecelState &s,
     const uint8_t *data,uint8_t dlc,uint32_t now,bool enabled,
     uint8_t minKph,uint8_t thresholdX10,uint8_t window100ms,uint8_t cooldownSec){
+  ++s.diag.accelRx;
   int16_t accel=0;
-  if(!lightingDecodeDriveAccelPure(data,dlc,accel)||accel==-2048){
-    if(!data||dlc!=8u||((data[2]>>5)&7u)==4u)++s.rejected;
+  const bool decoded=lightingDecodeDriveAccelPure(data,dlc,accel);
+  if(!decoded||accel==-2048){
+    if(!data||dlc!=8u)lightingDecelReject(s,LightingDecelReject::AccelLength,now);
+    else if(((data[2]>>5)&7u)!=4u)++s.diag.nonDrive;
+    else lightingDecelReject(s,decoded?LightingDecelReject::AccelUnavailable:LightingDecelReject::AccelChecksum,now);
     s.hasRate=false;lightingDecelBreakConfirmation(s);return;
   }
   const uint8_t counter=data[1]&15u;
   if(s.hasRate){
     const uint32_t dt=now-s.accelMs;
     const uint8_t step=uint8_t((counter+16u-s.accelCounter)&15u);
-    if(!step&&accel==s.accelX100&&dt<=LIGHTING_ACCEL_MAX_AGE_MS)return;
+    if(!step&&accel==s.accelX100&&dt<=LIGHTING_ACCEL_MAX_AGE_MS){++s.diag.accelDuplicate;return;}
     if(step!=1u||dt>LIGHTING_ACCEL_MAX_AGE_MS){
-      ++s.rejected;lightingDecelBreakConfirmation(s);
+      lightingDecelReject(s,dt>LIGHTING_ACCEL_MAX_AGE_MS?LightingDecelReject::AccelGap:LightingDecelReject::AccelCounter,now);lightingDecelBreakConfirmation(s);
       if(!step){s.hasRate=false;return;}
     }
   }
