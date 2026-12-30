@@ -101,7 +101,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/p4-firmware" "$RUNNER_TEMP/p4-artifacts"
           sketch="$(python3 tools/prepare_dashboard_build.py --project "$PWD" --destination "$RUNNER_TEMP/p4-work" --output-root "$RUNNER_TEMP/p4-unused-output")"
           variant="NORMAL"
-          prefix="P4-CAN-FSD-Lite.4.24-REV3-$variant"
+          prefix="P4-CAN-FSD-Lite.4.25-REV3-$variant"
           echo "ARTIFACT_PREFIX=$prefix" >> "$GITHUB_ENV"
           arduino-cli compile --fqbn "$FQBN" --build-path "$RUNNER_TEMP/p4-build" --output-dir "$RUNNER_TEMP/p4-firmware" "$sketch" 2>&1 | tee "$RUNNER_TEMP/p4-artifacts/compile.log"
           name="$(basename "$sketch").ino"

@@ -867,6 +867,46 @@ int main(){
    if(mode<2||mode==4)assert(d.hasRate&&!d.rejected);
    else assert(d.rejected);
  }
+ // Compare the project's nibble extraction with openDBC's LE16 >> 4.
+ for(unsigned pair=0;pair<65536u;++pair){
+   uint8_t bytes[8]={0,uint8_t(pair),uint8_t(pair>>8)};
+   uint16_t raw=0;
+   const unsigned expected=pair>>4;
+   assert(nagDecodePartySpeedRawPure(bytes,8,raw)==(expected!=4095u));
+   if(expected!=4095u)assert(raw==expected&&nagPartySpeedKphX100Pure(raw)==(int(expected)-500)*8);
+ }
+ reset();assert(lightingConfigSave(integrated));now=100;
+ {
+   auto &d=lightingAutomation.decel;
+   auto unavailable=[](){speedFrame(28760,0);}; // 0xfff
+   unavailable();
+   accelFrame(0,1);unavailable();
+   accelFrame(0,2,P4_CHASSIS,2);unavailable();
+   speedFrame(28504,2);
+   speedFrame(-8,3);
+   assert(d.diag.abnormal()==1&&d.diag.lastAbnormalReason==LightingDecelReject::SpeedRange);
+   assert(d.diag.lastAbnormalGear==2&&d.diag.lastAbnormalSpeedRaw==4063);
+   assert(d.diag.lastNegativeGear==2&&d.diag.lastNegativeRaw==499);
+   httpFfLightingStats();
+   assert(server.body.find("\"lastAbnormalSpeedKphX100\":28504")!=std::string::npos);
+   now+=501;unavailable();
+   accelFrame(0,3,P4_CHASSIS,4,false);unavailable();
+   accelFrame(0,4,P4_CHASSIS,7);unavailable();
+   assert(d.diag.speedSnaDrive==1&&d.diag.speedSnaNonDrive==1&&d.diag.speedSnaUnknown==4);
+   assert(d.diag.unavailable()==6);
+   httpFfLightingStats();
+   for(auto field:{"\"speedSnaDrive\":1","\"speedSnaNonDrive\":1","\"speedSnaUnknown\":4",
+                   "\"lastNegativeKphX100\":-8","\"lastAbnormalSpeedKphX100\":null","\"speedNegative\":1"})
+     assert(server.body.find(field)!=std::string::npos);
+   accelFrame(0,5);speedFrame(28496,0);assert(d.hasRaw);
+   d.confirming=true;d.pending=true;
+   speedFrame(-4000,1);
+   assert(!d.hasRaw&&!d.confirming&&!d.pending&&d.diag.lastNegativeRaw==0&&d.diag.lastNegativeGear==4);
+   speedFrame(0,2);assert(d.hasRaw&&d.rawSpeed==0);
+   speedFrame(0,3,P4_PARTY,false);
+   httpFfLightingStats();
+   assert(server.body.find("\"lastAbnormalSpeedRaw\":null")!=std::string::npos);
+ }
  // Every rejected sample contributes exactly once to a primary category.
  for(uint8_t f=0;f<LIGHTING_DECEL_REASON_COUNT;++f){
    reset();assert(lightingConfigSave(integrated));now=100;
@@ -878,7 +918,8 @@ int main(){
        invalid[1]=0xf0;invalid[2]=0xff;invalid[0]=lightingSpeedChecksumPure(invalid);
        lightingObserve(P4_PARTY,0x257,8,invalid,3,now);break;
      case LightingDecelReject::SpeedChecksum:speedFrame(6000,1,P4_PARTY,false);break;
-     case LightingDecelReject::SpeedRange:speedFrame(-80,1);break;
+     case LightingDecelReject::SpeedRange:speedFrame(28504,1);break;
+     case LightingDecelReject::SpeedNegative:speedFrame(-80,1);break;
      case LightingDecelReject::SpeedCounter:speedFrame(6000,1);now+=20;speedFrame(6000,4);break;
      case LightingDecelReject::SpeedTimestamp:speedFrame(6000,1);speedFrame(6000,2);speedFrame(6000,3);break;
      case LightingDecelReject::SpeedGap:speedFrame(6000,1);now+=201;speedFrame(6000,2);break;

@@ -1320,7 +1320,7 @@ function renderAmbientSettings(s,busy){
   const fd=$('lightingFogAutoDiagnostic');if(fd)fd.textContent='减速度：'+(s?.fogAutoRateValid===true&&Number.isFinite(s.fogAutoDecelX10)?(s.fogAutoDecelX10/10).toFixed(1)+' m/s²':'—')+' · 事件：'+String(s?.fogAutoEvents??'—')+' · 异常样本：'+String(s?.fogAutoAbnormalSamples??s?.fogAutoRejected??'—')+(s?.fogAutoAbnormalSamples==null&&s?.fogAutoRejected!=null?'（含不可用）':'');
   if(fd&&s?.fogAutoDiagnostic){
     const d=s.fogAutoDiagnostic;
-    const labels={speedLength:'长度',speedUnavailable:'不可用',speedChecksum:'校验和',speedRange:'范围',
+    const labels={speedLength:'长度',speedUnavailable:'不可用',speedChecksum:'校验和',speedRange:Number.isInteger(d.speedNegative)?'超上限':'范围',
       speedCounter:'计数器',speedTimestamp:'同毫秒',speedGap:'超间隔',speedPlausibility:'变化合理性',
       accelLength:'长度',accelChecksum:'校验和',accelUnavailable:'不可用',accelCounter:'计数器',accelGap:'超间隔'};
     const val=k=>Number.isInteger(d[k])&&d[k]>=0?String(d[k]):'—';
@@ -1332,11 +1332,21 @@ function renderAmbientSettings(s,busy){
     const unavailable=describe(d.lastUnavailableReason);
     const ageText=(label,ms)=>label!=='无'&&Number.isFinite(ms)?'（'+(ms/1000).toFixed(1)+'秒前）':'';
     if(split)fd.textContent+=' · 信号不可用：'+s.fogAutoUnavailableSamples+'（车速 '+val('speedUnavailable')+' / 加速度 '+val('accelUnavailable')+'）';
+    const gear=g=>({1:'P 挡',2:'R 挡',3:'N 挡',4:'D 挡'})[g]||'挡位未知';
+    const sample=(prefix,g)=>{
+      const raw=d[prefix+'Raw'],v=d[prefix+'KphX100'];
+      return '〔'+gear(g)+(Number.isInteger(raw)&&Number.isInteger(v)?' · raw '+raw+' · '+(v/100).toFixed(2)+' km/h':'')+'〕';
+    };
+    if(Number.isInteger(d.speedNegative)){
+      fd.textContent+=' · 车速不可用分布〔D 挡 '+val('speedSnaDrive')+' / 非 D 挡 '+val('speedSnaNonDrive')+' / 挡位未知 '+val('speedSnaUnknown')+'〕'+
+        ' · 负车速 '+val('speedNegative')+(d.speedNegative?' · 最近负车速'+sample('lastNegative',d.lastNegativeGear):'');
+    }
+    const context=last!=='无'&&Number.isInteger(d.lastAbnormalGear)?sample('lastAbnormalSpeed',d.lastAbnormalGear):'';
     fd.textContent+=' · 车速 RX '+val('speedRx')+'〔'+group('speed')+'〕'+
       ' · 加速度 RX '+val('accelRx')+'〔'+group('accel')+'〕'+
       ' · 非D字段 '+val('nonDrive')+' · 重复车速/加速度 '+val('speedDuplicate')+'/'+val('accelDuplicate')+
       ' · 车速容错 '+val('speedGapTolerated')+' · 同毫秒合并 '+val('speedCoalesced')+
-      ' · 最近异常：'+last+ageText(last,age)+(split?' · 最近不可用：'+unavailable+ageText(unavailable,d.lastUnavailableAgeMs):'');
+      ' · 最近异常：'+last+ageText(last,age)+context+(split?' · 最近不可用：'+unavailable+ageText(unavailable,d.lastUnavailableAgeMs):'');
   }
 }
 function renderLighting(s){

@@ -1,3 +1,8 @@
+# FSD Lite 4.25 - speed sample diagnostics
+- Separate negative DI_vehicleSpeed from abnormal samples. Negative and unavailable speeds still interrupt automatic fog confirmation.
+- Split speed SNA by validated gear, including unknown. Show the latest negative speed and abnormal sample context when available.
+- Include the brief blind ambient release delay for previously owned zones. Offline and bench testing only.
+
 # FSD Lite 4.24 - retain blind warning on OEM refresh
 - Preserve blind-zone ownership across valid ordinary OEM refreshes, update each restore template, and reapply the warning when the OEM presentation differs.
 - Keep existing OEM fast-stream, invalid/off, freshness and transmission guards.

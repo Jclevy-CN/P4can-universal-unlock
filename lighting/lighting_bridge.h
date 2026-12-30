@@ -221,12 +221,28 @@ static String ffLightingConfigJson() {
   j += ",\"fogAutoDecelX10\":"; if(decelRate<0)j += "-"; j += String((unsigned)(decelRate<0?-decelRate:decelRate));
   j += ",\"fogAutoEvents\":"; j += String((unsigned long)decelEvents);
   j += ",\"fogAutoRejected\":"; j += String((unsigned long)decelRejected);
-  // Legacy total stays available; SNA remains rejected for trigger decisions.
+  // Legacy total includes unavailable and negative samples, both excluded from abnormal().
   j += ",\"fogAutoAbnormalSamples\":"; j += String((unsigned long)decelDiag.abnormal());
   j += ",\"fogAutoUnavailableSamples\":"; j += String((unsigned long)decelDiag.unavailable());
   j += ",\"fogAutoDiagnostic\":{\"speedRx\":"; j += String((unsigned long)decelDiag.speedRx);
   j += ",\"accelRx\":"; j += String((unsigned long)decelDiag.accelRx);
   j += ",\"nonDrive\":"; j += String((unsigned long)decelDiag.nonDrive);
+  j += ",\"speedSnaDrive\":"; j += String((unsigned long)decelDiag.speedSnaDrive);
+  j += ",\"speedSnaNonDrive\":"; j += String((unsigned long)decelDiag.speedSnaNonDrive);
+  j += ",\"speedSnaUnknown\":"; j += String((unsigned long)decelDiag.speedSnaUnknown);
+  j += ",\"lastAbnormalGear\":"; j += String((unsigned)decelDiag.lastAbnormalGear);
+  j += ",\"lastNegativeGear\":"; j += String((unsigned)decelDiag.lastNegativeGear);
+  auto appendSpeedSample=[&](const char *prefix,uint16_t raw){
+    j += ",\"";j += prefix;j += "Raw\":";
+    if(raw==UINT16_MAX)j += "null";else j += String((unsigned)raw);
+    j += ",\"";j += prefix;j += "KphX100\":";
+    if(raw==UINT16_MAX){j += "null";return;}
+    const int32_t speed=nagPartySpeedKphX100Pure(raw);
+    if(speed<0)j += "-";
+    j += String((unsigned)(speed<0?-speed:speed));
+  };
+  appendSpeedSample("lastAbnormalSpeed",decelDiag.lastAbnormalSpeedRaw);
+  appendSpeedSample("lastNegative",decelDiag.lastNegativeRaw);
   j += ",\"speedDuplicate\":"; j += String((unsigned long)decelDiag.speedDuplicate);
   j += ",\"accelDuplicate\":"; j += String((unsigned long)decelDiag.accelDuplicate);
   j += ",\"speedGapTolerated\":"; j += String((unsigned long)decelDiag.speedGapTolerated);

@@ -146,6 +146,13 @@ tesla_model3_party.dbc and model3dbc Model3CAN.dbc omit this field.
 Verify sign, scale and routing on recorded vehicle data before enabling.
 Physical lamp behavior remains unvalidated.
 
+DI_vehicleSpeed uses raw * 0.08 - 40 km/h. Negative values are counted
+separately and still cancel confirmation. Raw 4095 means unavailable.
+The three speed SNA counters use the latest checksum-valid CHASSIS 0x118
+gear within 500 ms. Missing, invalid or stale gear is unknown. This
+context never authorizes output. A speed fault displays its raw and decoded
+values only when the speed payload passed length and checksum checks.
+
 Both diagnostics are available in normal firmware. Blind ambient output may be
 explicitly enabled on a valid configured profile with supported standard BODY
 control topology; setup, profile errors and unsupported topology inhibit output.

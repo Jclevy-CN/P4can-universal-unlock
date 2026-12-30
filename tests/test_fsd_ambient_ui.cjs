@@ -73,6 +73,12 @@ render({...base,blindAmbientSupported:true,blindSignalFresh:true,blindWarning:tr
 assert(el('lightingBlindStatus').textContent.includes('盲区告警有效')&&el('lightingBlindStatus').textContent.includes('辅助输出暂停'));
 render(base,false);assert(!el('lightingFogAutoDiagnostic').textContent.includes('车速 RX'));
 
+render({...base,fogAutoAbnormalSamples:1,fogAutoUnavailableSamples:6,
+  fogAutoDiagnostic:{speedUnavailable:6,accelUnavailable:0,speedNegative:1,speedRange:1,
+    speedSnaDrive:1,speedSnaNonDrive:2,speedSnaUnknown:3,lastNegativeRaw:499,lastNegativeKphX100:-8,lastNegativeGear:2,
+    lastAbnormalReason:'speedRange',lastAbnormalGear:4,lastAbnormalSpeedRaw:4063,lastAbnormalSpeedKphX100:28504}},false);
+for(const value of ['D 挡 1 / 非 D 挡 2 / 挡位未知 3','负车速 1','R 挡 · raw 499 · -0.08 km/h','超上限 1','D 挡 · raw 4063 · 285.04 km/h'])
+  assert(el('lightingFogAutoDiagnostic').textContent.includes(value));
 render({...base,fogAutoRejected:3348,fogAutoAbnormalSamples:12,fogAutoUnavailableSamples:3336,
   fogAutoDiagnostic:{speedRx:8223,accelRx:16503,speedUnavailable:3336,accelUnavailable:0,
   speedCounter:9,accelCounter:3,nonDrive:15748,lastReason:'speedUnavailable',lastAgeMs:10,

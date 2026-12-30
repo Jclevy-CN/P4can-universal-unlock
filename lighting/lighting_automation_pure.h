@@ -84,14 +84,14 @@ static constexpr uint32_t LIGHTING_ACCEL_MAX_AGE_MS=50u;
 enum class LightingDecelReject : uint8_t {
   SpeedLength, SpeedUnavailable, SpeedChecksum, SpeedRange, SpeedCounter,
   SpeedTimestamp, SpeedGap, SpeedPlausibility, AccelLength, AccelChecksum,
-  AccelUnavailable, AccelCounter, AccelGap, Count
+  AccelUnavailable, AccelCounter, AccelGap, SpeedNegative, Count
 };
 static constexpr uint8_t LIGHTING_DECEL_REASON_COUNT=uint8_t(LightingDecelReject::Count);
 static inline const char *lightingDecelReasonName(LightingDecelReject reason){
   static constexpr const char *names[]={
     "speedLength","speedUnavailable","speedChecksum","speedRange","speedCounter",
     "speedTimestamp","speedGap","speedPlausibility","accelLength","accelChecksum",
-    "accelUnavailable","accelCounter","accelGap"};
+    "accelUnavailable","accelCounter","accelGap","speedNegative"};
   static_assert(sizeof(names)/sizeof(names[0])==LIGHTING_DECEL_REASON_COUNT,"reason count");
   const uint8_t i=uint8_t(reason);
   return i<LIGHTING_DECEL_REASON_COUNT?names[i]:"none";
@@ -99,6 +99,9 @@ static inline const char *lightingDecelReasonName(LightingDecelReject reason){
 struct LightingDecelDiagnostics {
   uint32_t speedRx=0,accelRx=0,nonDrive=0,speedDuplicate=0,accelDuplicate=0;
   uint32_t speedGapTolerated=0,speedCoalesced=0;
+  uint32_t speedSnaDrive=0,speedSnaNonDrive=0,speedSnaUnknown=0;
+  uint16_t lastAbnormalSpeedRaw=UINT16_MAX,lastNegativeRaw=UINT16_MAX;
+  uint8_t lastAbnormalGear=0,lastNegativeGear=0;
   uint32_t rejectedByReason[LIGHTING_DECEL_REASON_COUNT]={};
   LightingDecelReject lastReason=LightingDecelReject::Count;
   uint32_t lastRejectMs=0;
@@ -112,7 +115,7 @@ struct LightingDecelDiagnostics {
   uint32_t abnormal() const {
     uint32_t count=0;
     for(uint8_t i=0;i<LIGHTING_DECEL_REASON_COUNT;++i)
-      if(i!=uint8_t(LightingDecelReject::SpeedUnavailable)&&i!=uint8_t(LightingDecelReject::AccelUnavailable))
+      if(i!=uint8_t(LightingDecelReject::SpeedNegative)&&i!=uint8_t(LightingDecelReject::SpeedUnavailable)&&i!=uint8_t(LightingDecelReject::AccelUnavailable))
         count+=rejectedByReason[i];
     return count;
   }
@@ -127,15 +130,30 @@ struct LightingDecelState {
   uint32_t rawMs=0,triggerMs=0,quietMs=0,events=0,rejected=0;
   int32_t rawSpeed=0,decelX10=0;
   int16_t accelX100=0;
+  // Diagnostic context only. Never supplies gear for output authorization.
+  uint8_t sampleGear=0;
+  uint32_t sampleGearMs=0;
+  uint8_t diagnosticGear(uint32_t now) const {
+    return uint32_t(now-sampleGearMs)<=500u?sampleGear:0u;
+  }
   LightingDecelDiagnostics diag={};
 };
-static inline void lightingDecelReject(LightingDecelState &s,LightingDecelReject reason,uint32_t now){
+static inline void lightingDecelReject(LightingDecelState &s,LightingDecelReject reason,uint32_t now,uint16_t speedRaw=UINT16_MAX){
   ++s.rejected;
   ++s.diag.rejectedByReason[uint8_t(reason)];
   s.diag.lastReason=reason;s.diag.lastRejectMs=now;
-  if(reason==LightingDecelReject::SpeedUnavailable||reason==LightingDecelReject::AccelUnavailable){
+  const uint8_t gear=s.diagnosticGear(now);
+  if(reason==LightingDecelReject::SpeedNegative){
+    s.diag.lastNegativeRaw=speedRaw;s.diag.lastNegativeGear=gear;
+  }else if(reason==LightingDecelReject::SpeedUnavailable||reason==LightingDecelReject::AccelUnavailable){
+    if(reason==LightingDecelReject::SpeedUnavailable){
+      if(gear==4u)++s.diag.speedSnaDrive;
+      else if(gear)++s.diag.speedSnaNonDrive;
+      else ++s.diag.speedSnaUnknown;
+    }
     s.diag.lastUnavailableReason=reason;s.diag.lastUnavailableMs=now;
   }else{
+    s.diag.lastAbnormalSpeedRaw=speedRaw;s.diag.lastAbnormalGear=gear;
     s.diag.lastAbnormalReason=reason;s.diag.lastAbnormalMs=now;
   }
 }
@@ -170,7 +188,12 @@ static inline void lightingDecelSpeedPure(LightingDecelState &s,
     lightingDecelReject(s,invalid,now);lightingDecelClearSamples(s);return;
   }
   const int32_t speed=nagPartySpeedKphX100Pure(raw);
-  if(speed<0||speed>28500){lightingDecelReject(s,LightingDecelReject::SpeedRange,now);lightingDecelClearSamples(s);return;}
+  // DI_vehicleSpeed permits -40..285 km/h. Reverse motion still
+  // breaks confirmation and cannot provide a forward speed baseline.
+  if(speed<0||speed>28500){
+    lightingDecelReject(s,speed<0?LightingDecelReject::SpeedNegative:LightingDecelReject::SpeedRange,now,raw);
+    lightingDecelClearSamples(s);return;
+  }
   const uint32_t window=uint32_t(window100ms)*100u;
   const uint8_t counter=data[1]&15u;
   if(s.hasRaw){
@@ -195,7 +218,7 @@ static inline void lightingDecelSpeedPure(LightingDecelState &s,
       const auto reason=dt>200u?LightingDecelReject::SpeedGap:
         (step!=1u&&!isolatedGap)?LightingDecelReject::SpeedCounter:
         !dt?LightingDecelReject::SpeedTimestamp:LightingDecelReject::SpeedPlausibility;
-      lightingDecelReject(s,reason,now);lightingDecelClearSamples(s);
+      lightingDecelReject(s,reason,now,raw);lightingDecelClearSamples(s);
     }else if(isolatedGap){
       ++s.diag.speedGapTolerated;s.gapInWindow=true;s.gapMs=now;
     }
@@ -208,7 +231,8 @@ static inline void lightingDecelAccelPure(LightingDecelState &s,
     uint8_t minKph,uint8_t thresholdX10,uint8_t window100ms,uint8_t cooldownSec){
   ++s.diag.accelRx;
   int16_t accel=0;
-  const bool decoded=lightingDecodeDriveAccelPure(data,dlc,accel);
+  const bool decoded=lightingDecodeDriveAccelPure(data,dlc,accel,&s.sampleGear);
+  s.sampleGearMs=now;
   if(!decoded||accel==-2048){
     if(!data||dlc!=8u)lightingDecelReject(s,LightingDecelReject::AccelLength,now);
     else if(((data[2]>>5)&7u)!=4u)++s.diag.nonDrive;
