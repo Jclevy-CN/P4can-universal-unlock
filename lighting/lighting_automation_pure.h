@@ -31,11 +31,14 @@ struct LightingBlindObservation {
   bool seen=false, checksumOk=false;
   uint32_t jumps=0, tolerated=0;
   uint8_t gapRecovery=0;
+  // Only delays releasing an existing effect. Never qualifies a warning.
+  uint32_t confirmedMs[2]={};
+  uint8_t confirmedSides=0;
 };
 static inline void lightingBlindObservePure(LightingBlindObservation &s,
     const uint8_t *data,uint8_t dlc,uint32_t now){
   ++s.frames;
-  if(!data||dlc!=8u){++s.rejected;s.streak=0;s.checksumOk=false;return;}
+  if(!data||dlc!=8u){++s.rejected;s.confirmedSides=0;s.streak=0;s.checksumOk=false;return;}
   const uint8_t left=(data[0]>>4)&3u,right=(data[0]>>6)&3u,counter=data[6]>>4;
   const bool checksum=teslaAdditiveChecksumPure(0x39bu,data)==data[7];
   if(checksum&&s.seen&&s.checksumOk&&counter==s.counter&&
@@ -54,6 +57,15 @@ static inline void lightingBlindObservePure(LightingBlindObservation &s,
   else if(s.gapRecovery)--s.gapRecovery;
   s.streak=bridge?3u:checksum?(consecutive?(s.streak<3u?s.streak+1u:3u):1u):0u;
   if(!checksum)++s.rejected;
+  for(unsigned i=0;i<2;++i){
+    const uint8_t value=i?right:left,previous=i?s.right:s.left;
+    const uint8_t bit=uint8_t(1u<<i);
+    if(!checksum||value==3u||(value==0u&&previous==0u)){
+      s.confirmedSides&=~bit;
+    }else if(s.streak>=3u&&value!=0u){
+      s.confirmedSides|=bit;s.confirmedMs[i]=now;
+    }
+  }
   s.seen=true;s.checksumOk=checksum;s.ms=now;s.left=left;s.right=right;s.counter=counter;
 }
 static inline bool lightingBlindFreshPure(const LightingBlindObservation &s,uint32_t now){

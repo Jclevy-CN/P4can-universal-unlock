@@ -120,12 +120,14 @@ static inline const LightingAmbientIntent *lightingZoneIntent(const LightingAmbi
 // update the blind restore template; OFF/invalid and expiry still yield.
 // Only one compatible color/metadata group can be prepared per OEM frame.
 static inline LightingAmbientZonePlan lightingZonePlan(LightingAmbientZoneEngine &e,
-    const LightingAmbientIntent (&intents)[2],uint32_t now){
+    const LightingAmbientIntent (&intents)[2],uint32_t now,uint8_t deferRelease=0){
   lightingZoneExpire(e,now);
   LightingAmbientZonePlan p{};p.originalSeq=e.originalSeq;
   auto append=[&](uint8_t i,const LightingAmbientIntent *wanted){
     auto &z=e.zone[i];const uint8_t bit=uint8_t(1u<<i);
     if(!lightingZoneFresh(z,now))return;
+    if((deferRelease&bit)&&z.owner==LightingAmbientOwner::Blind&&
+       (!wanted||wanted->owner!=LightingAmbientOwner::Blind))return;
     if(wanted&&lightingZoneOemMatchesIntent(z,*wanted,bit,now))return;
     uint8_t frame[7];lightingZoneSyncPlanFrame(frame,z,wanted,bit);
     const auto owner=wanted?wanted->owner:LightingAmbientOwner::None;

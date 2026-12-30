@@ -467,7 +467,12 @@ int main(){
   assert(lightingState.ambTakeovers==0&&lightingState.ambMissed==1&&sent.size()==n+1);
  now+=100;blindFrame(1,0,k++);ambientScopedCar();now+=5;lightingService();
  assert(sent.size()==n+2);
+ // One clear sample must not restore an already lit panel.
  now+=100;blindFrame(0,0,k++);ambientScopedCar(0x20);now+=5;lightingService();
+ assert(!lightingState.ambRestores&&lightingState.ambBlindAppliedZones==0x10&&sent.size()==n+2);
+ now+=100;blindFrame(1,0,k++);ambientScopedCar(0x20);now+=5;lightingService();
+ assert(!lightingState.ambRestores&&sent.size()==n+2);
+ now+=50;blindFrame(0,0,k++);now+=50;blindFrame(0,0,k++);ambientScopedCar(0x20);now+=5;lightingService();
  assert(lightingState.ambRestores==1&&!lightingState.ambBlindAppliedZones);
  httpFfLightingStats();
  assert(server.body.find("\"blindFollowMissed\":1")!=std::string::npos&&
@@ -475,6 +480,21 @@ int main(){
  scopedTick(1,0);n=sent.size();
  now+=20;ambientScopedCar(0x3f,0,0);now+=5;lightingService();
  assert(sent.size()==n&&!lightingState.ambBlindAppliedZones&&!lightingZoneReadyMask(lightingState.ambZones,now));
+ reset();assert(lightingConfigSave(integrated));k=0;
+ // A counter discontinuity cannot authorize TX, even on a full OEM refresh.
+ scopedTick(1,0);scopedTick(1,0);scopedTick(1,0);n=sent.size();
+ now+=100;k+=2;blindFrame(1,0,k++);ambientScopedCar();now+=5;lightingService();
+ assert(!lightingBlindRequestedZones(canTxBarrierState.epoch,now));
+ assert(sent.size()==n&&!lightingState.ambRestores&&lightingState.ambBlindAppliedZones==0x10);
+ now+=100;blindFrame(1,0,k++);ambientScopedCar();now+=5;lightingService();
+ assert(lightingState.ambRestores==1&&!lightingState.ambBlindAppliedZones);
+ reset();assert(lightingConfigSave(integrated));k=0;
+ // Left clears twice while right has one transient clear. Restore only left.
+ scopedTick(1,1);scopedTick(1,1);scopedTick(1,1);
+ now+=50;blindFrame(0,1,k++);now+=50;blindFrame(0,0,k++);ambientScopedCar(1);now+=5;lightingService();
+ assert(lightingState.ambRestores==1&&lightingState.ambBlindAppliedZones==0x20);
+ now+=100;blindFrame(0,1,k++,P4_PARTY,false);ambientScopedCar(1);now+=5;lightingService();
+ assert(lightingState.ambRestores==2&&!lightingState.ambBlindAppliedZones);
  reset();assert(lightingConfigSave(integrated));k=0;
  // Solar position selects only the blind brightness, never the warning itself.
  {
@@ -696,6 +716,19 @@ int main(){
     uint8_t off[7]={};lightingZoneObserve(e,off,209);
     assert(!lightingZoneOwnerMask(e,LightingAmbientOwner::Blind)&&!lightingZoneReadyMask(e,209));
   }
+ // Night, panels + front doors. No active restore on one clear, even
+ // when a full OEM frame arrives. Reapply only on verified warning.
+ reset();LightingConfig night;night.blind=1;night.blindScope=BLIND_FRONT_AND_PANELS;
+ assert(lightingConfigSave(night));k=0;
+ uint8_t dark[8]={};lightingObserve(P4_CHASSIS,0x2d3,8,dark,canTxBarrierState.epoch,now);
+ scopedTick(1,0);scopedTick(1,0);scopedTick(1,0);n=sent.size();
+ assert(lightingState.ambBlindAppliedZones==0x11&&sent.back().data[4]==60);
+ now+=100;blindFrame(0,0,k++);ambientScopedCar();now+=5;lightingService();
+ assert(sent.size()==n&&!lightingState.ambRestores&&lightingState.ambBlindAppliedZones==0x11);
+ now+=100;blindFrame(2,0,k++);ambientScopedCar();now+=5;lightingService();
+ assert(sent.size()==n+1&&lightingAmbientZonesPure(sent.back().data)==0x11&&sent.back().data[4]==60);
+ now+=100;blindFrame(3,0,k++);ambientScopedCar(0x20);now+=5;lightingService();
+ assert(lightingState.ambRestores==1&&!lightingState.ambBlindAppliedZones);
  // All scopes on the actual runtime, with release against a disjoint OEM update.
  const uint8_t leftMasks[]={0x10,0x01,0x11,0x15};
  for(uint8_t scope=0;scope<4;scope++){

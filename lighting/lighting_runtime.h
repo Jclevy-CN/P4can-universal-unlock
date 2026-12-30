@@ -400,6 +400,18 @@ static bool lightingApActive(uint32_t now){
   portEXIT_CRITICAL(&stateMux);
   return engaged;
 }
+// Ignore one brief clear or a counter requalification gap only for zones
+// already owned. Do not extend the deadline with unconfirmed samples.
+static uint8_t lightingBlindDeferredRelease(const LightingRuntime &s,uint32_t now){
+  const auto &cfg=lightingAmbientConfig;
+  if(!lightingConfigOk||!cfg.blind||lightingAutomation.epoch!=s.epoch)return 0;
+  const auto &src=lightingAutomation.blind[P4_PARTY];
+  constexpr uint32_t graceMs=200u;
+  uint8_t mask=0;
+  if((src.confirmedSides&1u)&&uint32_t(now-src.confirmedMs[0])<graceMs)mask|=LIGHTING_LEFT_SIDE;
+  if((src.confirmedSides&2u)&&uint32_t(now-src.confirmedMs[1])<graceMs)mask|=LIGHTING_RIGHT_SIDE;
+  return mask&s.ambBlindAppliedZones&lightingBlindScopeMask(cfg.blindScope);
+}
 static uint8_t lightingBlindRequestedZones(uint32_t epoch,uint32_t now);
 static uint8_t lightingBlindOemMatchingZones(const LightingRuntime &s,uint32_t now);
 static LightingAmbientIntent lightingAmbientEffect(const LightingRuntime &s,
@@ -504,7 +516,7 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
           const uint8_t requested=lightingBlindRequestedZones(epoch,ms)&lightingZoneReadyMask(s.ambZones,ms);
           const LightingAmbientIntent intents[2]={
             lightingAmbientEffect(s,requested?LightingAmbientOwner::Blind:LightingAmbientOwner::None,ms,true,requested),{}};
-          const auto plan=lightingZonePlan(s.ambZones,intents,ms);
+          const auto plan=lightingZonePlan(s.ambZones,intents,ms,lightingBlindDeferredRelease(s,ms));
           s.ambBlindPending=plan.owner==LightingAmbientOwner::Blind?plan.zones:0u;
         }
         // 只有车机 0x679 的内容（RGB+亮度+模式）真正变化才算新事件。音潮律动
@@ -657,7 +669,7 @@ static bool lightingAmbientStepLocked(LightingRuntime &s,uint32_t now,CanFrame &
     const LightingAmbientIntent intents[2]={
       lightingAmbientEffect(s,warning?LightingAmbientOwner::Blind:LightingAmbientOwner::None,now,true,warning),
       lightingAmbientEffect(s,other?LightingAmbientOwner::Turn:LightingAmbientOwner::None,now,true,other)};
-    s.ambZonePlan=lightingZonePlan(s.ambZones,intents,now);
+    s.ambZonePlan=lightingZonePlan(s.ambZones,intents,now,lightingBlindDeferredRelease(s,now));
     if(!s.ambZonePlan.zones)return false;
     memcpy(frame,s.ambZonePlan.frame,7);s.ambScopedPrepared=true;
   }else if(owner==LightingAmbientOwner::None){
@@ -949,6 +961,8 @@ static void lightingService(){
         since>=LIGHTING_AMBIENT_FOLLOW_MIN_MS&&since<=LIGHTING_AMBIENT_FOLLOW_MAX_MS;
       safe=safe&&(s.ambZonePlan.zones&lightingZoneReadyMask(s.ambZones,checkNow))==s.ambZonePlan.zones;
       const uint8_t latest=lightingBlindRequestedZones(epoch,checkNow);
+      if(s.ambZonePlan.owner!=LightingAmbientOwner::Blind)
+        safe=safe&&!(lightingBlindDeferredRelease(s,checkNow)&s.ambZonePlan.zones);
       if(s.ambZonePlan.owner==LightingAmbientOwner::None){
         // A returning warning invalidates a pending restore for those zones.
         safe=safe&&!(latest&s.ambZonePlan.zones);
