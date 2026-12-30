@@ -60,10 +60,17 @@ static inline void lightingZoneObserve(LightingAmbientZoneEngine &e,const uint8_
   if(!mask){if(!valid)lightingZoneYield(e);return;}
   for(uint8_t i=0;i<6;i++)if(mask&(1u<<i)){
     auto &z=e.zone[i];
-    if(z.owner!=LightingAmbientOwner::None)++e.relinquished;
-    z.owner=LightingAmbientOwner::None;z.valid=valid;z.ms=now;
+    if(!valid||z.owner!=LightingAmbientOwner::Blind){
+      if(z.owner!=LightingAmbientOwner::None)++e.relinquished;
+      z.owner=LightingAmbientOwner::None;
+    }
+    z.valid=valid;z.ms=now;
     z.originalSeq=e.originalSeq;
     memcpy(z.frame,f,7);
+    // A normal OEM refresh updates the restore template while the warning
+    // remains active. Track the new command as the current presentation so
+    // the planner can reapply the warning if the OEM value differs.
+    if(valid&&z.owner==LightingAmbientOwner::Blind)memcpy(z.sent,f,7);
   }
 }
 static inline void lightingZoneExpire(LightingAmbientZoneEngine &e,uint32_t now){
@@ -109,10 +116,8 @@ static inline const LightingAmbientIntent *lightingZoneIntent(const LightingAmbi
   for(const auto &i:intents)if(i.owner!=LightingAmbientOwner::None&&(i.zones&bit))return &i;
   return nullptr;
 }
-// Intents are highest priority first: warning, turn. OEM supersedes all.
-// A genuine OEM update relinquishes the corresponding queued ownership, so
-// don't spend a second frame restoring a zone already addressed by OEM. For
-// other zones use fresh individual baselines; no arbitrary global color.
+// Intents are highest priority first: warning, turn. Valid OEM refreshes
+// update the blind restore template; OFF/invalid and expiry still yield.
 // Only one compatible color/metadata group can be prepared per OEM frame.
 static inline LightingAmbientZonePlan lightingZonePlan(LightingAmbientZoneEngine &e,
     const LightingAmbientIntent (&intents)[2],uint32_t now){
@@ -130,6 +135,24 @@ static inline LightingAmbientZonePlan lightingZonePlan(LightingAmbientZoneEngine
     p.zones|=bit;lightingAmbientSetZonesPure(p.frame,p.zones);
   };
   // The caller selects the scope. append() independently checks each baseline.
+  // Start new warnings first; then release ended effects before reapplying
+  // an existing warning, preventing full-cabin refreshes from starving a
+  // pending restore indefinitely.
+  if(intents[0].owner==LightingAmbientOwner::Blind){
+    for(uint8_t n=0;n<6;++n){
+      const uint8_t i=(e.cursor+n)%6u;
+      if((intents[0].zones&(1u<<i))&&e.zone[i].owner!=LightingAmbientOwner::Blind)append(i,&intents[0]);
+    }
+    if(p.zones){
+      for(uint8_t n=0;n<6;++n){
+        const uint8_t i=(e.cursor+n)%6u;
+        if((intents[0].zones&(1u<<i))&&e.zone[i].owner==LightingAmbientOwner::Blind)append(i,&intents[0]);
+      }
+      return p;
+    }
+  }
+  for(uint8_t n=0;n<6;n++){const uint8_t i=(e.cursor+n)%6u; if(!lightingZoneIntent(intents,1u<<i))append(i,nullptr);}
+  if(p.zones)return p;
   if(intents[0].owner==LightingAmbientOwner::Blind){
     for(uint8_t n=0;n<6;++n){
       const uint8_t i=(e.cursor+n)%6u;
@@ -137,8 +160,6 @@ static inline LightingAmbientZonePlan lightingZonePlan(LightingAmbientZoneEngine
     }
     if(p.zones)return p;
   }
-  for(uint8_t n=0;n<6;n++){const uint8_t i=(e.cursor+n)%6u; if(!lightingZoneIntent(intents,1u<<i))append(i,nullptr);}
-  if(p.zones)return p;
   for(uint8_t j=1;j<2;j++){
     for(uint8_t n=0;n<6;n++){const uint8_t i=(e.cursor+n)%6u; if(lightingZoneIntent(intents,1u<<i)==&intents[j])append(i,&intents[j]);}
     if(p.zones)return p;

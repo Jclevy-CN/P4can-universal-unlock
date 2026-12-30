@@ -381,8 +381,7 @@ static bool lightingHighHalfSave(uint32_t half){if(half>255u)return false;auto c
 static bool lightingHighShareSave(uint8_t share){auto c=lightingConfigSnapshot();c.share=share;return lightingConfigSave(c);}
 static bool lightingSecsSave(uint8_t highSec,uint8_t fogSec){auto c=lightingConfigSnapshot();c.highSec=highSec;c.fogSec=fogSec;return lightingConfigSave(c);}
 static bool lightingSettingsSave(uint8_t brakeMode,bool highStrobe=false,bool rearFog=false){auto c=lightingConfigSnapshot();c.brakeMode=brakeMode;c.high=highStrobe;c.fog=rearFog;return lightingConfigSave(c);}
-// Software ownership only; a genuine OEM command relinquishes its addressed
-// regions, but is not physical lamp feedback.
+// Software ownership only; it is not physical lamp feedback.
 static void lightingAmbientSyncZoneStatus(LightingRuntime &s){
   if(!s.ambScopedActive)return;
   s.ambBlindAppliedZones=lightingZoneOwnerMask(s.ambZones,LightingAmbientOwner::Blind);
@@ -403,6 +402,8 @@ static bool lightingApActive(uint32_t now){
 }
 static uint8_t lightingBlindRequestedZones(uint32_t epoch,uint32_t now);
 static uint8_t lightingBlindOemMatchingZones(const LightingRuntime &s,uint32_t now);
+static LightingAmbientIntent lightingAmbientEffect(const LightingRuntime &s,
+    LightingAmbientOwner owner,uint32_t now,bool scoped,uint8_t zones);
 static void lightingCheckFollowExpiry(LightingRuntime &s,uint32_t now){
   if(s.ambBlindPending&&int32_t(now-s.ambRxAnyMs)>int32_t(LIGHTING_AMBIENT_FOLLOW_MAX_MS)){
     if(lightingBlindRequestedZones(s.epoch,now)&s.ambBlindPending)++s.ambMissed;
@@ -500,8 +501,11 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
         lightingZoneObserve(s.ambZones,data,ms);lightingAmbientSyncZoneStatus(s);
         if(owned&~s.ambBlindAppliedZones)++s.ambTakeovers; // once per OEM frame
         if(s.ambRxIntervalMs>LIGHTING_AMBIENT_CAR_BUSY_MS&&lightingBlindAmbientSupported()){
-          s.ambBlindPending=lightingBlindRequestedZones(epoch,ms)&lightingZoneReadyMask(s.ambZones,ms)&
-            ~(s.ambBlindAppliedZones|lightingBlindOemMatchingZones(s,ms));
+          const uint8_t requested=lightingBlindRequestedZones(epoch,ms)&lightingZoneReadyMask(s.ambZones,ms);
+          const LightingAmbientIntent intents[2]={
+            lightingAmbientEffect(s,requested?LightingAmbientOwner::Blind:LightingAmbientOwner::None,ms,true,requested),{}};
+          const auto plan=lightingZonePlan(s.ambZones,intents,ms);
+          s.ambBlindPending=plan.owner==LightingAmbientOwner::Blind?plan.zones:0u;
         }
         // 只有车机 0x679 的内容（RGB+亮度+模式）真正变化才算新事件。音潮律动
         // 会以 20 ms 节奏持续推相同内容的帧，若每帧都置 pending，就等于每 10 ms

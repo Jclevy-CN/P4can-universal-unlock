@@ -464,7 +464,7 @@ int main(){
  assert(lightingNextDelayMs()==2&&sent.size()==n);
  now+=2;lightingService();assert(sent.size()==n+1&&lightingNextDelayMs()==5);
  now+=100;ambientScopedCar();now+=15;lightingService();lightingService();
- assert(lightingState.ambTakeovers==1&&lightingState.ambMissed==1&&sent.size()==n+1);
+  assert(lightingState.ambTakeovers==0&&lightingState.ambMissed==1&&sent.size()==n+1);
  now+=100;blindFrame(1,0,k++);ambientScopedCar();now+=5;lightingService();
  assert(sent.size()==n+2);
  now+=100;blindFrame(0,0,k++);ambientScopedCar(0x20);now+=5;lightingService();
@@ -529,11 +529,11 @@ int main(){
  assert(sent.back().data[5]==0x86&&sent.back().data[6]==0xa0);
  scopedTick(1,2);scopedExpect(0x30,false,0x30);
  assert(sent.back().data[5]==0x86&&sent.back().data[6]==0xa1);
- scopedTick(0,2);scopedExpect(0x20,false,0x20);
- assert(sent.back().data[5]==0x06&&sent.back().data[6]==0xa1);
+  // The ended left side is restored while the right side remains owned.
+  scopedTick(0,2);scopedExpect(0x10,true,0x20);
  // A failed release retains only the right panel until retry succeeds.
- txSuccess=false;scopedTick(0,0,0x10);scopedExpect(0x20,true,0x20);
- txSuccess=true;scopedTick(0,0,0x10);scopedExpect(0x20,true,0);
+  txSuccess=false;scopedTick(0,0,0x01);scopedExpect(0x20,true,0x20);
+  txSuccess=true;scopedTick(0,0,0x01);scopedExpect(0x20,true,0);
  // Door-only templates cannot arm either panel. Panel-only templates suffice.
  n=sent.size();scopedTick(1,0,0x3f,80,0x08);assert(sent.size()==n);
  scopedTick(1,0,0x3f,127);assert(sent.size()==n);
@@ -653,8 +653,8 @@ int main(){
    auto requested=lightingZonePlan(e,desired,15);
    assert(requested.zones==0x10&&lightingZoneAccept(e,requested));
    lightingZoneObserve(e,requested.frame,100);
-   assert(!lightingZoneOwnerMask(e,LightingAmbientOwner::Blind));
-   assert(lightingZoneOemMatchingMask(e,desired[0],100)==0x10);
+   assert(lightingZoneOwnerMask(e,LightingAmbientOwner::Blind)==0x10);
+   assert(!lightingZoneOemMatchingMask(e,desired[0],100));
    assert(!lightingZonePlan(e,desired,105).zones);
    assert(!memcmp(e.zone[4].frame,requested.frame,7));
    // Different genuine color refresh updates the original baseline without
@@ -665,6 +665,37 @@ int main(){
    uint8_t off[7]={};lightingZoneObserve(e,off,201);
    assert(!lightingZoneOemMatchingMask(e,desired[0],201));
  }
+  // Independent sides: each valid OEM refresh changes only its own restore
+  // template. An ended side must be restored despite continuous updates on
+  // the still-active side, then that side can be reapplied in the next slot.
+  {
+    LightingAmbientZoneEngine e{};
+    uint8_t left[7]={0x0a,11,22,33,25,6,0xa0};
+    uint8_t right[7]={0x0a,44,55,66,45,6,0xa0};
+    lightingAmbientSetZonesPure(left,0x10);lightingAmbientSetZonesPure(right,0x20);
+    lightingZoneObserve(e,left,100);lightingZoneObserve(e,right,101);
+    LightingAmbientIntent desired[2]={{LightingAmbientOwner::Blind,0x30,255,0,0,60,false},{}};
+    auto p=lightingZonePlan(e,desired,102);assert(p.zones==0x30&&lightingZoneAccept(e,p));
+    left[1]=71;left[4]=31;right[1]=81;right[4]=51;
+    lightingZoneObserve(e,left,200);lightingZoneObserve(e,right,201);
+    assert(lightingZoneOwnerMask(e,LightingAmbientOwner::Blind)==0x30);
+    assert(e.zone[4].frame[1]==71&&e.zone[5].frame[1]==81);
+    desired[0].zones=0x20;
+    p=lightingZonePlan(e,desired,202);
+    assert(p.owner==LightingAmbientOwner::None&&p.zones==0x10&&p.frame[1]==71&&p.frame[4]==31);
+    // A failed enqueue never commits the plan; the next refresh still yields
+    // the same restore, including an updated template.
+    left[1]=72;lightingZoneObserve(e,left,203);lightingZoneObserve(e,right,204);
+    p=lightingZonePlan(e,desired,205);
+    assert(p.zones==0x10&&p.frame[1]==72&&lightingZoneAccept(e,p));
+    lightingZoneObserve(e,right,206);
+    p=lightingZonePlan(e,desired,207);
+    assert(p.owner==LightingAmbientOwner::Blind&&p.zones==0x20&&lightingZoneAccept(e,p));
+    desired[0]={};p=lightingZonePlan(e,desired,208);
+    assert(p.owner==LightingAmbientOwner::None&&p.zones==0x20&&p.frame[1]==81&&p.frame[4]==51);
+    uint8_t off[7]={};lightingZoneObserve(e,off,209);
+    assert(!lightingZoneOwnerMask(e,LightingAmbientOwner::Blind)&&!lightingZoneReadyMask(e,209));
+  }
  // All scopes on the actual runtime, with release against a disjoint OEM update.
  const uint8_t leftMasks[]={0x10,0x01,0x11,0x15};
  for(uint8_t scope=0;scope<4;scope++){
@@ -675,7 +706,7 @@ int main(){
    assert(lightingAmbientZonesPure(sent.back().data)==left&&sent.back().data[4]==60);
    scopedTick(0,2);assert(lightingAmbientZonesPure(sent.back().data)==right);
    scopedTick(1,2);assert(lightingAmbientZonesPure(sent.back().data)==(left|right));
-   scopedTick(0,0,right);assert(lightingAmbientZonesPure(sent.back().data)==left&&sent.back().data[4]==80);
+   scopedTick(0,0,right);assert(lightingAmbientZonesPure(sent.back().data)==(left|right)&&sent.back().data[4]==80);
    assert(!lightingState.ambBlindAppliedZones);
  }
  reset();LightingConfig partial;partial.blind=1;assert(lightingConfigSave(partial));k=0;
@@ -701,7 +732,7 @@ int main(){
    assert(lightingZoneOwnerMask(lightingState.ambZones,LightingAmbientOwner::Turn)!=0);
    assert(lightingAmbientZonesPure(sent.back().data)==0x2a);
    n=sent.size();now+=20;ambientScopedCar();now+=5;lightingService();
-   assert(sent.size()==n&&!lightingState.ambBlindAppliedZones);
+   assert(sent.size()==n&&lightingState.ambBlindAppliedZones==0x10);
  }
  // Check the actual default and shortest window using 20 ms speed samples.
  assert(integrated.fogMinKph==10&&integrated.fogDecelX10==20&&integrated.fogWindow==2);

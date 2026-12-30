@@ -1,3 +1,7 @@
+# FSD Lite 4.24 - retain blind warning on OEM refresh
+- Preserve blind-zone ownership across valid ordinary OEM refreshes, update each restore template, and reapply the warning when the OEM presentation differs.
+- Keep existing OEM fast-stream, invalid/off, freshness and transmission guards.
+
 # FSD Lite 4.23 - task monitoring and memory regression tests
 
 - Show lighting, shift and web task timing and stack headroom in memory diagnostics.
