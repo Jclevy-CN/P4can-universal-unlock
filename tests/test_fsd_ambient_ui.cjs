@@ -79,3 +79,21 @@ assert(el('lightingBlindStatus').textContent.includes('原车指令与辅助目�
 render({...base,blindAmbientSupported:true,blindSignalFresh:true,blindWarning:true,
  blindIntentZones:17,blindWarningZones:17,blindOemMatchingZones:16,blindEnqueuedZones:0},false);
 assert(el('lightingBlindStatus').textContent.includes('部分区域原车指令一致'));
+
+// Linked limits are advertised by the backend; choices outside those limits are disabled.
+el('lightingBlindClearTicks').options=Array.from({length:10},(_,i)=>({value:String(i+1)}));
+el('lightingBlindHoldTicks').options=Array.from({length:18},(_,i)=>({value:String(i+3)}));
+render({...base,blindClearTicks:6,blindHoldTicks:8,limits:{blindClearMax:6,blindHoldMin:8,ambientHiMin:81,ambientLoMax:99}},false);
+assert.equal(el('lightingBlindClearTicks').options[5].disabled,false);
+assert.equal(el('lightingBlindClearTicks').options[6].disabled,true);
+assert.equal(el('lightingBlindHoldTicks').options[4].disabled,true);
+assert.equal(el('lightingBlindHoldTicks').options[5].disabled,false);
+assert.equal(JSON.stringify(context.ambientLinkedBounds('ambientHi',{limits:{ambientHiMin:81}})),'[81,255]');
+assert.equal(JSON.stringify(context.ambientLinkedBounds('ambientLo',{limits:{ambientLoMax:99}})),'[0,99]');
+const shiftContext=vm.createContext({});
+const nums=html.slice(html.indexOf('const autoShiftNumbers='),html.indexOf('const autoShiftSelects='));
+const bounds=html.slice(html.indexOf('function smartShiftNumberBounds('),html.indexOf('function renderSmartShift('));
+vm.runInContext(nums+bounds,shiftContext);
+assert.equal(JSON.stringify(shiftContext.smartShiftNumberBounds('maxKph',{limits:{maxKphMax:4}})),'[0,4]');
+assert.equal(JSON.stringify(shiftContext.smartShiftNumberBounds('hardCutKph',{limits:{hardCutKphMin:7}})),'[7,30]');
+console.log('PASS linked lighting and SmartShift parameter bounds');

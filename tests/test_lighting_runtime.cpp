@@ -311,6 +311,13 @@ int main(){
  server.args={{"blindClearTicks","6"}};httpFfLightingUpdate();assert(server.status==200);
  lightingSettingsLoad();assert(lightingAmbientConfig.blindClearTicks==6&&lightingAmbientConfig.blindHoldTicks==8);
  server.args={{"blindHoldTicks","7"}};httpFfLightingUpdate();assert(server.status==400&&lightingAmbientConfig.blindHoldTicks==8);
+ assert(server.body.find("invalid-blind-timing")!=String::npos);
+ server.args={{"ambientHi","80"},{"ambientLo","79"}};httpFfLightingUpdate();assert(server.status==200);
+ assert(server.body.find("\"ambientHiMin\":80")!=String::npos&&server.body.find("\"ambientLoMax\":79")!=String::npos);
+ assert(server.body.find("\"blindClearMax\":6")!=String::npos&&server.body.find("\"blindHoldMin\":8")!=String::npos);
+ server.args={{"ambientLo","80"}};httpFfLightingUpdate();assert(server.status==400&&server.body.find("invalid-ambient-brightness")!=String::npos);
+ assert(lightingConfigSnapshot().lo==79);
+ server.args={{"blindClearTicks","10"},{"blindHoldTicks","12"}};httpFfLightingUpdate();assert(server.status==200);
  // Canonical v1 migration keeps existing settings; all new permissions OFF.
  reset();
  LightingConfig legacy;legacy.version=1;legacy.fogSec=6;legacy.ambient=1;legacy.preset=4;

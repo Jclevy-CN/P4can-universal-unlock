@@ -157,16 +157,22 @@ static uint8_t lightingAmbTmpPrevPreset=5u;
 static bool lightingAmbTmpPrevEnabled=false;
 static uint8_t lightingAmbTmpActive=0u;
 static uint32_t lightingAmbTmpUntil=0u;
+static constexpr uint8_t BLIND_CLEAR_MIN=1, BLIND_CLEAR_MAX=10, BLIND_HOLD_MIN=3, BLIND_HOLD_MAX=20, BLIND_HOLD_MARGIN=2;
+static constexpr uint8_t AMBIENT_HI_MIN=32, AMBIENT_LO_MAX=128;
+static bool lightingBlindTimingValid(const LightingConfig &c){
+  return c.blindClearTicks>=BLIND_CLEAR_MIN&&c.blindClearTicks<=BLIND_CLEAR_MAX&&
+    c.blindHoldTicks>=BLIND_HOLD_MIN&&c.blindHoldTicks<=BLIND_HOLD_MAX&&
+    c.blindHoldTicks>=c.blindClearTicks+BLIND_HOLD_MARGIN;
+}
 static bool lightingConfigValid(const LightingConfig &c){
   return c.version==11&&c.apBeam<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
     (c.highSec==0||(c.highSec>=LIGHTING_SEC_MIN&&c.highSec<=LIGHTING_SEC_MAX))&&
     c.fogSec>=LIGHTING_SEC_MIN&&c.fogSec<=LIGHTING_SEC_MAX&&c.highTrig<=LIGHTING_HIGH_TRIG_MAX&&
     c.fogTrig<=1&&c.half>=LIGHTING_HIGH_HALF_MIN_MS&&c.half<=LIGHTING_HIGH_HALF_MAX_MS&&
     c.share>=20&&c.share<=80&&c.ambient<=1&&lightingAmbientPresetValidPure(c.preset)&&
-    c.mode<=1&&c.lo<=128&&c.hi>c.lo&&c.rate>=LIGHTING_AMBIENT_RATE_MIN&&
+    c.mode<=1&&c.lo<=AMBIENT_LO_MAX&&c.hi>c.lo&&c.rate>=LIGHTING_AMBIENT_RATE_MIN&&
     c.rate<=LIGHTING_AMBIENT_RATE_MAX&&c.color2<=LIGHTING_AMBIENT_PRESET_COUNT&&
-    c.blind<=1&&c.blindScope<=BLIND_FULL_SIDE&&c.blindClearTicks>=1&&c.blindClearTicks<=10&&
-    c.blindHoldTicks>=3&&c.blindHoldTicks<=20&&c.blindHoldTicks>=c.blindClearTicks+2u&&
+    c.blind<=1&&c.blindScope<=BLIND_FULL_SIDE&&lightingBlindTimingValid(c)&&
     lightingAmbientPresetValidPure(c.blindColor)&&c.blindDay<=100&&c.blindNight<=100&&
     c.fogAuto<=1&&
     c.fogDecelX10>=FOG_MIN_DECEL_X10&&c.fogDecelX10<=80&&c.fogWindow>=FOG_MIN_WINDOW&&c.fogWindow<=8&&

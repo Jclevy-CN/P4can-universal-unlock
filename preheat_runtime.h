@@ -587,7 +587,11 @@ static bool preheatSettingsQuiesceForMaintenance() {
   // Early boot failures may reboot before preheatMenuLoad creates the mutex;
   // no preheat owner or loaded setting exists at that startup boundary.
   if (!preheatSettingsMutex) return !preheatEnabled && !preheatAutoOffPersistPending;
-  PreheatSettingsLock settings(portMAX_DELAY);
+#ifdef ARDUINO
+  PreheatSettingsLock settings(pdMS_TO_TICKS(500));
+#else
+  PreheatSettingsLock settings(500u);
+#endif
   if (!settings.held) return false;
   // A plain reboot/OTA preserves settings, so flush an auto-off that has not
   // reached the web owner yet. Reset callers may erase the namespace afterwards.

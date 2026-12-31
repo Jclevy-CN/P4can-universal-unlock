@@ -2800,6 +2800,9 @@ static String otaStatusJson() {
     jw.u32("attempt", otaAttempt);
     jw.u32("receivedBytes", otaBytes);
     jw.u32("totalBytes", otaTotal);
+    jw.boolean("recovering", otaRecoveryPending);
+    jw.boolean("maintenance", canMaintenanceActive());
+    jw.boolean("canStopped", __atomic_load_n(&canMaintenanceStopped, __ATOMIC_ACQUIRE));
     jw.finish();
     return resp;
 }
@@ -2808,78 +2811,117 @@ static void httpOtaStatus() {
     server.send(200, "application/json", otaStatusJson());
 }
 
+// Keep the old boot partition selected until a *complete* HTTP request
+// reaches the finish handler. Abort only the writer owned by this attempt.
+static void otaAbortWriter() {
+    if (otaWriterOpen) {
+        Update.abort();
+        otaWriterOpen = false;
+    }
+}
+static void otaEndFailedAttempt() {
+    otaAbortWriter();
+    otaInProgress = false;
+    otaUploadEnded = false;
+    // An incomplete maintenance handshake is fail-closed, not an automatic
+    // reboot. The user can retry the upgrade or the safe reboot operation.
+    otaRecoveryPending = __atomic_load_n(&canMaintenanceReady, __ATOMIC_ACQUIRE);
+    otaRecoverySinceMs = millis();
+}
 static void httpOtaUpload() {
     HTTPUpload &up = server.upload();
-
     if (up.status == UPLOAD_FILE_START) {
-        // WebServer resets this client to 5 s before parsing. Set the payload
-        // read's idle timeout here, without changing other HTTP requests.
+        if (otaInProgress) {
+            otaRecordFailure("request", "Only one upload is accepted per request", 0);
+            otaAbortWriter();
+            return;
+        }
         server.client().setTimeout(30000);
         ++otaAttempt;
+        otaRecoveryPending = false;
         otaUploadEnded = false;
+        otaWriterOpen = false;
         otaInProgress = true;
-        otaSuccess    = false;
-        otaError      = false;
-        otaBytes      = 0;
-        otaTotal      = 0;
-        otaStage      = "begin";
+        otaSuccess = otaError = false;
+        otaBytes = otaTotal = 0;
+        otaStage = "begin";
         otaUpdateError = 0;
-        otaErrMsg[0]  = '\0';
-        P4CAN_SERIAL_PRINTF("[OTA] Start: %s\n", up.filename.c_str());
-
+        otaErrMsg[0] = '\0';
         if (!prepareCanForMaintenance()) {
-            otaRecordFailure("maintenance", "CAN stop not confirmed; OTA refused. Reboot required.", 0);
+            otaRecordFailure("maintenance", "Maintenance not ready; retry or safe reboot", 0);
             return;
         }
         if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
-            otaRecordFailure("begin", Update.getError() ? Update.errorString() : "Update begin failed without an error code", Update.getError());
-            P4CAN_SERIAL_PRINTF("[OTA] begin() failed: %s\n", otaErrMsg);
+            otaRecordFailure("begin", Update.getError() ? Update.errorString() : "Update begin failed", Update.getError());
+            return;
         }
-    } else if (up.status == UPLOAD_FILE_WRITE) {
-        otaBytes += up.currentSize; // Received payload, including failed writes.
-        if (!otaError) {
+        otaWriterOpen = true;
+    } else if (up.status == UPLOAD_FILE_WRITE && otaInProgress) {
+        otaBytes += up.currentSize;
+        if (otaUploadEnded) {
+            otaRecordFailure("request", "Unexpected data after upload end", 0);
+            otaAbortWriter();
+        }
+        if (!otaError && otaWriterOpen && !otaUploadEnded) {
             otaStage = "write";
             if (Update.write(up.buf, up.currentSize) != up.currentSize) {
                 otaRecordFailure("write", Update.errorString(), Update.getError());
-                Update.abort();
-                P4CAN_SERIAL_PRINTF("[OTA] write() failed: %s\n", otaErrMsg);
+                otaAbortWriter();
             }
         }
-    } else if (up.status == UPLOAD_FILE_END) {
+    } else if (up.status == UPLOAD_FILE_END && otaInProgress) {
         otaUploadEnded = true;
-        if (!otaError && Update.end(true)) {
-            otaSuccess = true;
-            otaStage   = "complete";
-            otaTotal   = otaBytes;
-            P4CAN_SERIAL_PRINTF("[OTA] Success: %u bytes\n", up.totalSize);
-        } else if (!otaError) {
-            otaRecordFailure("end", Update.errorString(), Update.getError());
-            Update.abort();
-            P4CAN_SERIAL_PRINTF("[OTA] end() failed: %s\n", otaErrMsg);
-        }
-        otaInProgress = false;
-    } else if (up.status == UPLOAD_FILE_ABORTED) {
-        // totalSize counts dispatched chunks; currentSize may contain a final
-        // undispatched partial chunk. Never count the same WRITE twice.
+        otaTotal = up.totalSize;
+        if (!otaError && (!otaBytes || otaBytes != otaTotal))
+            otaRecordFailure("upload", "Incomplete upload", 0);
+        // Do not call Update.end here: the multipart request can still fail.
+    } else if (up.status == UPLOAD_FILE_ABORTED && otaInProgress) {
         const uint32_t received = up.totalSize + (otaUploadEnded ? 0 : up.currentSize);
         if (received > otaBytes) otaBytes = received;
-        const uint8_t priorError = Update.getError();
-        Update.abort();
-        if (!otaError) {
-            otaRecordFailure("abort", "Upload interrupted (connection closed or receive timeout)",
-                             priorError ? priorError : Update.getError());
-        }
-        otaInProgress = false;
-        P4CAN_SERIAL_PRINTLN("[OTA] Aborted");
+        otaRecordFailure("abort", "Upload interrupted (connection closed or receive timeout)", Update.getError());
+        otaAbortWriter();
+        // Keep the request active until handleClient returns; its finish
+        // callback, if any, must not publish a successful upgrade.
     }
 }
 
 static void httpOtaFinish() {
-    bool ok = otaSuccess && !otaError;
     server.sendHeader("Connection", "close");
-    server.send(200, "application/json", otaStatusJson());
-    if (ok) {
+    if (!otaInProgress) {
+        server.send(400, "application/json", "{\"ok\":false,\"error\":\"no active upload\"}");
+        return;
+    }
+    if (!otaError && (!otaUploadEnded || !otaWriterOpen || otaBytes != otaTotal))
+        otaRecordFailure("request", "Upload did not finish", 0);
+    if (!otaError) {
+        if (Update.end(true)) {
+            otaWriterOpen = false;
+            otaSuccess = true;
+            otaStage = "complete";
+            otaInProgress = false;
+            otaUploadEnded = false;
+        } else {
+            otaRecordFailure("end", Update.errorString(), Update.getError());
+        }
+    }
+    if (otaError) otaEndFailedAttempt();
+    server.send(otaSuccess ? 200 : 500, "application/json", otaStatusJson());
+    if (otaSuccess) {
         delay(700);
+        restartP4CanSafely();
+    }
+}
+
+// WebServer processes multipart uploads synchronously in handleClient.
+// On return an active request without httpOtaFinish was abandoned, even
+// if the parser never delivered UPLOAD_FILE_ABORTED.
+static void otaServiceAfterClient() {
+    if (otaInProgress) {
+        otaRecordFailure("request", "Upload request abandoned", Update.getError());
+        otaEndFailedAttempt();
+    }
+    if (otaRecoveryPending && uint32_t(millis() - otaRecoverySinceMs) >= OTA_RECOVERY_DELAY_MS) {
+        otaRecoveryPending = false;
         restartP4CanSafely();
     }
 }
@@ -6780,6 +6822,7 @@ static void webTask(void *arg) {
   for (;;) {
     const uint64_t started=esp_timer_get_time();
     server.handleClient();
+    otaServiceAfterClient();
     p4R79TimingDriverPoll();
     researchCaptureService();
     preheatSettingsService();

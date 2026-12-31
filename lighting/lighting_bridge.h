@@ -276,6 +276,15 @@ static String ffLightingConfigJson() {
   j += ",\"blindScope\":"; j += String((unsigned)ambConfig.blindScope);
   j += ",\"blindClearTicks\":"; j += String((unsigned)ambConfig.blindClearTicks);
   j += ",\"blindHoldTicks\":"; j += String((unsigned)ambConfig.blindHoldTicks);
+  // Bounds for a single field update, derived from the same saved values
+  // and constants used by the firmware validator. Multi-field API writes
+  // still validate their final candidate atomically.
+  j += ",\"limits\":{";
+  j += "\"blindClearMax\":"; j += String((unsigned)(ambConfig.blindHoldTicks-BLIND_HOLD_MARGIN<BLIND_CLEAR_MAX?ambConfig.blindHoldTicks-BLIND_HOLD_MARGIN:BLIND_CLEAR_MAX));
+  j += ",\"blindHoldMin\":"; j += String((unsigned)(ambConfig.blindClearTicks+BLIND_HOLD_MARGIN));
+  j += ",\"ambientHiMin\":"; j += String((unsigned)(ambLo+1u>AMBIENT_HI_MIN?ambLo+1u:AMBIENT_HI_MIN));
+  j += ",\"ambientLoMax\":"; j += String((unsigned)(ambHi-1u<AMBIENT_LO_MAX?ambHi-1u:AMBIENT_LO_MAX));
+  j += "}";
   // 亮度诊断：车机当前 d4 / 车机用过的最大 d4。用来判断「暗」是我们写错值还是车机覆盖。
   j += ",\"ambientCarD4\":"; j += String((unsigned)ambCarD4);
   j += ",\"ambientBrightPeak\":"; j += String((unsigned)ambBrightPeak);
@@ -333,7 +342,7 @@ static void httpFfLightingUpdate() {
   if (hasAmbHi) {
     const String v = server.arg("ambientHi");
     const long n = ffLightStrictDecimal(v);
-    if (v.length() == 0 || n < 32 || n > 255) {
+    if (v.length() == 0 || n < AMBIENT_HI_MIN || n > 255) {
       server.send(400, "application/json", "{\"error\":\"invalid-ambient-hi\"}"); return;
     }
     ambHi = (uint8_t)n;
@@ -341,7 +350,7 @@ static void httpFfLightingUpdate() {
   if (hasAmbLo) {
     const String v = server.arg("ambientLo");
     const long n = ffLightStrictDecimal(v);
-    if (v.length() == 0 || n < 0 || n > 128) {
+    if (v.length() == 0 || n < 0 || n > AMBIENT_LO_MAX) {
       server.send(400, "application/json", "{\"error\":\"invalid-ambient-lo\"}"); return;
     }
     ambLo = (uint8_t)n;
@@ -473,7 +482,7 @@ static void httpFfLightingUpdate() {
   AmbientField fields[]={
     {"blindColor",&next.blindColor,1,7},{"blindDay",&next.blindDay,0,100},
     {"blindNight",&next.blindNight,0,100},{"blindScope",&next.blindScope,0,BLIND_FULL_SIDE},
-    {"blindClearTicks",&next.blindClearTicks,1,10},{"blindHoldTicks",&next.blindHoldTicks,3,20},
+    {"blindClearTicks",&next.blindClearTicks,BLIND_CLEAR_MIN,BLIND_CLEAR_MAX},{"blindHoldTicks",&next.blindHoldTicks,BLIND_HOLD_MIN,BLIND_HOLD_MAX},
     {"fogDecelX10",&next.fogDecelX10,FOG_MIN_DECEL_X10,80},
     {"fogWindow",&next.fogWindow,FOG_MIN_WINDOW,8},{"fogAutoCount",&next.fogAutoCount,1,LIGHTING_FOG_AUTO_MAX_COUNT},{"fogCooldown",&next.fogCooldown,1,60}};
   for(const auto &f:fields)if(server.hasArg(f.name)){
@@ -495,6 +504,8 @@ static void httpFfLightingUpdate() {
   }
   if(server.hasArg("blind")&&next.blind&&!lightingBlindAmbientSupported()){server.send(409,"application/json","{\"error\":\"blind-output-unsupported\"}");return;}
   if(server.hasArg("fogAuto")&&next.fogAuto&&!lightingAutoFogOutputSupported()){server.send(409,"application/json","{\"error\":\"fog-output-unsupported\"}");return;}
+  if(!lightingBlindTimingValid(next)){server.send(400,"application/json","{\"error\":\"invalid-blind-timing\"}");return;}
+  if(next.hi<=next.lo){server.send(400,"application/json","{\"error\":\"invalid-ambient-brightness\"}");return;}
   if(!lightingConfigValid(next)){server.send(400,"application/json","{\"error\":\"invalid-config\"}");return;}
   if(!lightingConfigSave(next)){server.send(503,"application/json","{\"error\":\"save-failed-or-busy\"}");return;}
   httpFfLightingStats();

@@ -136,6 +136,10 @@ static String gearShiftStatusToJson() {
   j.u32("parkSideThresholdCm",cfg.parkSideThresholdCm);
   j.u32("parkRearDeltaCm",cfg.parkRearDeltaCm);
   j.endObject();
+  j.beginObject("limits");
+  j.u32("maxKphMax",cfg.hardCutSpeedKph<gearshift::kMaxSpeedLimitKph?cfg.hardCutSpeedKph:gearshift::kMaxSpeedLimitKph);
+  j.u32("hardCutKphMin",cfg.maxSpeedKph>gearshift::kHardCutMinKph?cfg.maxSpeedKph:gearshift::kHardCutMinKph);
+  j.endObject();
   j.beginObject("prearm");
   j.boolean("ready",prearm.ready); j.boolean("speedCut",prearm.speedCut);
   j.string("candidate",gearhintv12live::candidateName(prearm.candidate));
@@ -252,7 +256,7 @@ static void httpGearShiftConfig() {
       {"brakeBypass",0,1,&brakeBypass},{"shiftLimit",0,255,&shiftLimit},
       {"scrollEnabled",0,1,&scrollEnabled},{"scrollBrakeAuth",0,1,&scrollBrakeAuth},
       {"scrollLP",0,4,&scrollLP},{"scrollLN",0,4,&scrollLN},{"scrollRP",0,4,&scrollRP},{"scrollRN",0,4,&scrollRN},
-      {"pressParkMode",0,2,&pressParkMode},{"maxKph",0,8,&maxKph},{"hardCutKph",1,30,&hardCut},{"cooldownMs",0,10000,&cooldown},
+      {"pressParkMode",0,2,&pressParkMode},{"maxKph",0,gearshift::kMaxSpeedLimitKph,&maxKph},{"hardCutKph",gearshift::kHardCutMinKph,gearshift::kHardCutMaxKph,&hardCut},{"cooldownMs",0,10000,&cooldown},
       {"pDeg",1,720,&pDeg},{"drDeg",1,720,&drDeg},{"obstacleDeg",1,720,&obstacle},
       {"obstacleCm",1,499,&obstacleCm},{"parkSideThresholdCm",10,200,&parkSideCm},
       {"parkRearDeltaCm",50,450,&parkRearDeltaCm}};

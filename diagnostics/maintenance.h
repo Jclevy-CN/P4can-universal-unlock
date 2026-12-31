@@ -30,6 +30,9 @@ static void maintenanceError(int code,const char *stage){
   j.boolean("ok",false);
   j.boolean("maintenance",canMaintenanceActive());
   j.boolean("canStopped",__atomic_load_n(&canMaintenanceStopped,__ATOMIC_ACQUIRE));
+  j.boolean("txHeld",__atomic_load_n(&canTxAdministrativeHold,__ATOMIC_ACQUIRE));
+  j.boolean("ready",__atomic_load_n(&canMaintenanceReady,__ATOMIC_ACQUIRE));
+  j.string("stage",canMaintenanceStage());
   j.boolean("rebootRequired",canMaintenanceActive());
   j.string("error",stage);j.finish();
   server.send(code,"application/json",body);
@@ -39,6 +42,9 @@ static void httpMaintenanceStatus(){
   JsonWriterArduino j(body);
   j.boolean("maintenance",canMaintenanceActive());
   j.boolean("canStopped",__atomic_load_n(&canMaintenanceStopped,__ATOMIC_ACQUIRE));
+  j.boolean("txHeld",__atomic_load_n(&canTxAdministrativeHold,__ATOMIC_ACQUIRE));
+  j.boolean("ready",__atomic_load_n(&canMaintenanceReady,__ATOMIC_ACQUIRE));
+  j.string("stage",canMaintenanceStage());
   j.string("error",maintenanceFailure);
   j.boolean("bleEraseFailed",__atomic_load_n(&bleEraseFailed,__ATOMIC_ACQUIRE));
   j.u32("configAttempts",__atomic_load_n(&configtxn::attempts,__ATOMIC_RELAXED));

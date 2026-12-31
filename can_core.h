@@ -351,6 +351,12 @@ static bool canMaintenanceRequested = false;
 static bool canMaintenanceSupervisorParked = false;
 static bool canMaintenancePreparing = false;
 static bool canMaintenanceStopped = false;
+// Physical stop and durable settings quiescence are distinct milestones.
+static bool canMaintenanceReady = false;
+static const char *canMaintenanceFailureStage = "";
+static const char *canMaintenanceStage() {
+  return __atomic_load_n(&canMaintenanceFailureStage, __ATOMIC_ACQUIRE);
+}
 // Owned by canMaintenancePreparing; sticky until reboot, including failed retries.
 static bool canMaintenanceObservedCanRuntime = false;
 static bool canMaintenanceActive() {

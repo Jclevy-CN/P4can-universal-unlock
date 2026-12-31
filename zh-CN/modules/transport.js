@@ -27,10 +27,10 @@ function showMaintenance(s){
    box.style.cssText='position:fixed;top:env(safe-area-inset-top,0px);left:3%;right:3%;z-index:99999;background:#fff3cb;color:#502b00;padding:12px;border-radius:10px;font-size:14px';
    document.body.appendChild(box);
  }
- const stages={'stop-unconfirmed':'停机尚未确认','reset-intent':'未能记录重置请求','reset-incomplete':'设置重置未完成，启动时将重试','maintenance-active':'维护中'};
+ const stages={'stop-unconfirmed':'停机尚未确认','reset-intent':'未能记录重置请求','reset-incomplete':'设置重置未完成，启动时将重试','maintenance-active':'维护中','tx-barrier-timeout':'等待发送屏障超时','supervisor-stop-timeout':'CAN 监控任务停机超时','rx-stop-timeout':'CAN 接收任务停机超时','controller-stop-failed':'CAN 控制器停止失败','settings-quiesce-failed':'预热配置尚未完成持久化'};
  box.hidden=false;
  box.textContent=(s.bleEraseFailed?'蓝牙记录删除未确认，请重试。':'')+
-   (s.maintenance?(s.canStopped?'CAN 已停止。':'CAN 停机未确认。')+(stages[s.error]||'请检查维护结果')+'。恢复前请勿使用控制功能。':'');
+   (s.maintenance?(s.canStopped?'CAN 已停止。':'CAN 停机未确认。')+(stages[s.stage]||stages[s.error]||'请检查维护结果')+'。恢复前请勿使用控制功能。':'');
  if(s.maintenance){
    const b=document.createElement('button');b.textContent='安全重启';b.onclick=()=>reboot();box.appendChild(b);
  }

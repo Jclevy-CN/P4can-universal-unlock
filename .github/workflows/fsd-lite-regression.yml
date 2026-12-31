@@ -48,6 +48,7 @@ jobs:
           python3 tests/test_wireless_save_host.py
           python3 tests/test_preheat_p4_host.py
           python3 tests/test_stability_host.py
+          python3 tests/test_maintenance_ota_host.py
           python3 tools/build_dashboard.py
           git diff --exit-code -- zh-CN/dashboard_source.zh-CN.html
           for test in task_metrics research_capture_host; do
@@ -101,7 +102,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/p4-firmware" "$RUNNER_TEMP/p4-artifacts"
           sketch="$(python3 tools/prepare_dashboard_build.py --project "$PWD" --destination "$RUNNER_TEMP/p4-work" --output-root "$RUNNER_TEMP/p4-unused-output")"
           variant="NORMAL"
-          prefix="P4-CAN-FSD-Lite.4.29-REV3-$variant"
+          prefix="P4-CAN-FSD-Lite.4.30-REV3-$variant"
           echo "ARTIFACT_PREFIX=$prefix" >> "$GITHUB_ENV"
           arduino-cli compile --fqbn "$FQBN" --build-path "$RUNNER_TEMP/p4-build" --output-dir "$RUNNER_TEMP/p4-firmware" "$sketch" 2>&1 | tee "$RUNNER_TEMP/p4-artifacts/compile.log"
           name="$(basename "$sketch").ino"

@@ -5400,3 +5400,7 @@ static const char       *otaStage = "idle";
 static uint8_t           otaUpdateError = 0;
 static uint32_t          otaAttempt = 0;
 static bool              otaUploadEnded = false;
+static bool              otaWriterOpen = false;
+static bool              otaRecoveryPending = false;
+static uint32_t          otaRecoverySinceMs = 0;
+static constexpr uint32_t OTA_RECOVERY_DELAY_MS = 5000u;

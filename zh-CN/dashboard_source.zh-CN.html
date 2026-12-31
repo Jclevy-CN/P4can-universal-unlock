@@ -1206,7 +1206,13 @@ const autoShiftSwitches=['enabled','requireSeatbelt','steeringFallback','parkSte
 const autoShiftNumbers={maxKph:['maxSpeedKph',0,8],hardCutKph:['hardCutSpeedKph',1,30],cooldownMs:['cooldownMs',0,10000],obstacleCm:['obstacleThresholdCm',1,499],pDeg:['parkConfirmDeg',1,720],drDeg:['driveReverseConfirmDeg',1,720],obstacleDeg:['obstacleConfirmDeg',1,720],shiftLimit:['shiftLimit',0,255],parkSideThresholdCm:['parkSideThresholdCm',10,200],parkRearDeltaCm:['parkRearDeltaCm',50,450]};
 const autoShiftSelects=['protocol','speedBus','pressParkMode','scrollLP','scrollLN','scrollRP','scrollRN'];
 const autoShiftKeys=[...autoShiftSwitches,...autoShiftSelects,...Object.keys(autoShiftNumbers)];
+function smartShiftNumberBounds(key,s){
+ const [,lo,hi]=autoShiftNumbers[key];
+ return [key==='hardCutKph'?(s?.limits?.hardCutKphMin??Math.max(lo,Number(s?.config?.maxSpeedKph??lo))):lo,
+         key==='maxKph'?(s?.limits?.maxKphMax??Math.min(hi,Number(s?.config?.hardCutSpeedKph??hi))):hi];
+}
 function renderSmartShift(s){ensureSmartShiftExtras();const cfg=s?.config||{};for(const key of autoShiftKeys){const el=$('autoShift_'+key);el.disabled=smartShiftBusy||!s||s.profileSupported!==true;if(autoShiftEditing.has(key)&&!smartShiftBusy)continue;if(autoShiftSwitches.includes(key))el.checked=key==='enabled'?!!s?.executionEnabled:!!cfg[key];else el.value=key==='protocol'?(s?.configuredProtocol||s?.protocol||'AUTO'):key==='speedBus'?(cfg.speedBus??''):(cfg[autoShiftNumbers[key]?.[0]||key]??el.defaultValue);}
+ for(const key of Object.keys(autoShiftNumbers)){const el=$('autoShift_'+key),[lo,hi]=smartShiftNumberBounds(key,s);el.min=String(lo);el.max=String(hi);}
  const bypass=$('autoShift_brakeBypass');if(bypass&&s?.brakeBypassSupported===false){bypass.disabled=true;bypass.checked=false;bypass.title='安全门控：必须满足有效物理制动条件';}
  // Lite 2 lets the selected profile edit the main switch. Validate before saving.
  const hint=$('autoShiftHint');
@@ -1226,7 +1232,7 @@ async function updateSmartShift(key){if(smartShiftBusy||!smartShiftSaved){autoSh
  }
  const value=autoShiftSwitches.includes(key)?(el.checked?'1':'0'):el.value;
  if(autoShiftNumbers[key]){
-   const [,lo,hi]=autoShiftNumbers[key];
+   const [lo,hi]=smartShiftNumberBounds(key,smartShiftSaved);
    if(!/^[0-9]+$/.test(value)||Number(value)<lo||Number(value)>hi){
      autoShiftEditing.delete(key);
      renderSmartShift(smartShiftSaved);
@@ -1257,6 +1263,14 @@ const ambientSettingFields={
   fogAuto:['lightingFogAuto',false],fogDecelX10:['lightingFogDecel',20],
   fogWindow:['lightingFogWindow',2],fogAutoCount:['lightingFogAutoCount',5],fogCooldown:['lightingFogCooldown',10]
 };
+function ambientLinkedBounds(key,s){
+ const l=s?.limits||{};
+ if(key==='blindClearTicks')return [1,l.blindClearMax??Math.min(10,Number(s?.blindHoldTicks??5)-2)];
+ if(key==='blindHoldTicks')return [l.blindHoldMin??Number(s?.blindClearTicks??3)+2,20];
+ if(key==='ambientHi')return [l.ambientHiMin??Math.max(32,Number(s?.ambientLo??0)+1),255];
+ if(key==='ambientLo')return [0,l.ambientLoMax??Math.min(128,Number(s?.ambientHi??255)-1)];
+ return null;
+}
 function renderAmbientSettings(s,busy){
   const ready=!!s&&s.configOk!==false;
   for(const [key,[id,fallback]] of Object.entries(ambientSettingFields)){
@@ -1269,6 +1283,8 @@ function renderAmbientSettings(s,busy){
       if(e.options&&!Array.from(e.options).some(o=>o.value===val)){
         const option=document.createElement('option');option.value=val;option.textContent=key==='fogDecelX10'?(Number(val)/10).toFixed(1)+' m/s²':key==='fogWindow'?Number(val)*100+' ms':key==='fogAutoCount'?val+' 次':key==='fogCooldown'||key.endsWith('Sec')?val+' 秒':val+'%';e.appendChild(option);
       }
+      const bounds=ambientLinkedBounds(key,s);
+      if(bounds&&e.options)for(const option of Array.from(e.options))option.disabled=Number(option.value)<bounds[0]||Number(option.value)>bounds[1];
       e.value=val;
     }
     e.disabled=busy||!s||!supported||(key==='blindScope'&&!Number.isInteger(s?.blindScope));
@@ -1371,6 +1387,9 @@ function renderLighting(s){
   lightingSetValue('lightingAmbientMode',s?.ambientMode??0);
   lightingSetValue('lightingAmbientColor2',s?.ambientColor2??0);
   ['lightingAmbientMode','lightingAmbientColor2'].forEach(id=>lightingSetDisabled(id,busy||!ready||!s?.ambientBlink));
+  for(const [key,id] of [['ambientHi','lightingAmbientHi'],['ambientLo','lightingAmbientLo']]){
+    const el=$(id),[lo,hi]=ambientLinkedBounds(key,s);if(el){el.min=String(lo);el.max=String(hi);}
+  }
   const ahi=window.ambientHiDirty?$("lightingAmbientHi"):lightingSetValue('lightingAmbientHi',s?.ambientHi??255);
   const alo=window.ambientLoDirty?$("lightingAmbientLo"):lightingSetValue('lightingAmbientLo',s?.ambientLo??0);
   const arate=window.ambientRateDirty?$("lightingAmbientRate"):lightingSetValue('lightingAmbientRate',s?.ambientRate??100);
@@ -1416,6 +1435,12 @@ async function updateLighting(key){
   else if(key==='ambientPreset')value=String(window.lightingAmbientPreset||5);
   else if(ambientSettingFields[key]){const e=$(ambientSettingFields[key][0]);if(!e||e.disabled)return;value=e.type==='checkbox'?(e.checked?'1':'0'):e.value;}
   else{const id={highTrig:'lightingHighTrig',highSec:'lightingHighSec',fogTrig:'lightingFogTrig',fogSec:'lightingFogSec',highHalf:'lightingHighHalf',ambientHi:'lightingAmbientHi',ambientLo:'lightingAmbientLo',ambientRate:'lightingAmbientRate',ambientMode:'lightingAmbientMode',ambientColor2:'lightingAmbientColor2'}[key]||map[key]||'lightingBrake';const e=$(id);value=e?.type==='checkbox'?(e.checked?'1':'0'):(e?.value??'0');}
+  const bounds=ambientLinkedBounds(key,lightingSaved);
+  if(bounds&&(!/^[0-9]+$/.test(value)||Number(value)<bounds[0]||Number(value)>bounds[1])){
+    window.ambientHiDirty=window.ambientLoDirty=false;
+    settingsError('lightingSaveError','参数不符合当前关联限制，请选择 '+bounds[0]+' 至 '+bounds[1]+' 的数值。');
+    renderLighting(lightingSaved);return;
+  }
   lightingBusy=true;lightingGeneration++;renderLighting(lightingSaved);
   const errorBox=$("lightingSaveError");
   try{
@@ -1536,10 +1561,10 @@ function showMaintenance(s){
    box.style.cssText='position:fixed;top:env(safe-area-inset-top,0px);left:3%;right:3%;z-index:99999;background:#fff3cb;color:#502b00;padding:12px;border-radius:10px;font-size:14px';
    document.body.appendChild(box);
  }
- const stages={'stop-unconfirmed':'停机尚未确认','reset-intent':'未能记录重置请求','reset-incomplete':'设置重置未完成，启动时将重试','maintenance-active':'维护中'};
+ const stages={'stop-unconfirmed':'停机尚未确认','reset-intent':'未能记录重置请求','reset-incomplete':'设置重置未完成，启动时将重试','maintenance-active':'维护中','tx-barrier-timeout':'等待发送屏障超时','supervisor-stop-timeout':'CAN 监控任务停机超时','rx-stop-timeout':'CAN 接收任务停机超时','controller-stop-failed':'CAN 控制器停止失败','settings-quiesce-failed':'预热配置尚未完成持久化'};
  box.hidden=false;
  box.textContent=(s.bleEraseFailed?'蓝牙记录删除未确认，请重试。':'')+
-   (s.maintenance?(s.canStopped?'CAN 已停止。':'CAN 停机未确认。')+(stages[s.error]||'请检查维护结果')+'。恢复前请勿使用控制功能。':'');
+   (s.maintenance?(s.canStopped?'CAN 已停止。':'CAN 停机未确认。')+(stages[s.stage]||stages[s.error]||'请检查维护结果')+'。恢复前请勿使用控制功能。':'');
  if(s.maintenance){
    const b=document.createElement('button');b.textContent='安全重启';b.onclick=()=>reboot();box.appendChild(b);
  }
@@ -1564,7 +1589,7 @@ let reconnectWatchSeq=0,wifiDirty=false,blinkTimingDirty=false,blinkTimingSaving
 function showReconnectScreen(title,sub,phase='rebooting'){const t=$('profileRebootTitle'),m=$('profileRebootSub'),w=$('profileRebootScreen');if(t)t.textContent=title||'正在重新连接 P4-CAN';if(m)m.textContent=sub||'等待仪表盘接入点…';if(w)w.classList.add('show');otaUiPhase=phase;setConn(true)}
 function forceHomeTop(){showPage('home');window.scrollTo({top:0,behavior:'auto'});requestAnimationFrame(()=>window.scrollTo(0,0));setTimeout(()=>window.scrollTo(0,0),80)}
 async function reconnectProbe(){const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),1100);try{const r=await dashboardFetch('/api/profile/status?probe='+Date.now(),{cache:'no-store',signal:ctl.signal});return r.ok}catch(e){return false}finally{clearTimeout(timer)}}
-async function waitForP4CanReconnect(opts={}){const seq=++reconnectWatchSeq,start=Date.now(),minWait=Number(opts.minWaitMs)||2200;showReconnectScreen(opts.title||'正在重新连接 P4-CAN',opts.sub||'If Wi-Fi Auto-Join is disabled, reconnect to the P4-CAN access point manually.\nThis page will resume automatically.',opts.phase||'rebooting');for(;;){if(seq!==reconnectWatchSeq)return;await new Promise(r=>setTimeout(r,900));const up=await reconnectProbe();if(!up){setConn(false);continue}if(Date.now()-start<minWait)continue;if('scrollRestoration' in history)history.scrollRestoration='manual';location.replace('/?resume='+Date.now()+(opts.otaSuccess?'&ota=1':''));return}}
+async function waitForP4CanReconnect(opts={}){const seq=++reconnectWatchSeq,start=Date.now(),minWait=Number(opts.minWaitMs)||2200;showReconnectScreen(opts.title||'正在重新连接 P4-CAN',opts.sub||'If Wi-Fi Auto-Join is disabled, reconnect to the P4-CAN access point manually.\nThis page will resume automatically.',opts.phase||'rebooting');for(;;){if(seq!==reconnectWatchSeq)return;await new Promise(r=>setTimeout(r,900));const up=await reconnectProbe();if(!up){setConn(false);continue}if(Date.now()-start<minWait)continue;if(opts.otaRecovery){const d=await readOtaStatus();if(!d||d.attempt!==0||d.inProgress)continue;}if('scrollRestoration' in history)history.scrollRestoration='manual';location.replace('/?resume='+Date.now()+(opts.otaSuccess?'&ota=1':opts.otaRecovery?'&ota=failed':''));return}}
 window.waitForP4CanReconnect=waitForP4CanReconnect;
 async function fetchWifi(force=false){try{const w=await jget('/api/wifi/status');$('wirelessWifiState').textContent='ON · '+w.ssid;$('wifiStatusSub').textContent=(w.ip||'192.168.4.1')+' · 仪表盘 AP'+(w.configReadOk===false?' · 配置读取异常':w.configRecovered===true?' · 已恢复上次有效配置，请重新保存':w.activeMatchesSaved===false?' · 正在使用恢复配置，保存值尚未应用':'');$('wirelessDesc').textContent='蓝牙按键自动连接 · Wi-Fi '+w.ssid;if($('wifiPasswordHint'))$('wifiPasswordHint').textContent=(w.passwordIsDefault?'DEFAULT PASSWORD · CHANGE RECOMMENDED. ':'')+'Wi-Fi 设置保存在 NVS 中，重置功能设置时会保留。应用更改只会重启接入点，不会重启 CAN、BLE 或 MCU。';if(force||!wifiDirty){$('wifiSsid').value=w.ssid||'';$('wifiPassword').value='';wifiDirty=false;$('wifiApply').textContent='应用 Wi-Fi 设置'}}catch(e){}}
 function utf8Bytes(v){return new TextEncoder().encode(v).length}
@@ -2040,11 +2065,14 @@ $('otaUpload').onclick=async()=>{
  otaUploading=true;otaUiPhase='uploading';setConn(true);pr.classList.add('show');bar.style.width='0%';msg.textContent='正在准备上传…';
  const fd=new FormData();fd.append('update',f,f.name);const x=new XMLHttpRequest();
  const baseline=await readOtaStatus();
- const otaFail=t=>{msg.textContent=t+'。若 OTA 已开始，CAN 会保持停止。使用前请重启 P4-CAN。';otaUploading=false;otaUiPhase='idle';setConn(Date.now()-lastOk<=4200)};
- const transportFail=async t=>{msg.textContent=t+' · 正在检查控制器诊断…';const d=baseline?await readOtaStatus():null;const detail=d&&d.attempt!==baseline.attempt&&!d.inProgress&&d.ok===false?otaFailureDetail(d):'';otaFail(detail?t+' · '+detail:t)};
+ const otaFail=(t,d)=>{msg.textContent=t;otaUploading=false;
+   if(d?.recovering===true){msg.textContent+='。设备将安全重启并保留原固件。';otaUiPhase='rebooting';waitForP4CanReconnect({title:'OTA 失败 · 正在恢复原固件',sub:t+'。等待设备安全重启后重新上传。',minWaitMs:7500,otaRecovery:true});return;}
+   msg.textContent+='。可重试上传；若仍处于维护模式，请安全重启。';otaUiPhase='idle';setConn(Date.now()-lastOk<=4200);refreshMaintenance();
+ };
+ const transportFail=async t=>{msg.textContent=t+' · 正在检查控制器诊断…';const d=baseline?await readOtaStatus():null;const detail=d&&d.attempt!==baseline.attempt&&!d.inProgress&&d.ok===false?otaFailureDetail(d):'';otaFail(detail?t+' · '+detail:t,d)};
  x.open('POST','/update',true);msg.textContent='Uploading…';
  x.upload.onprogress=e=>{if(e.lengthComputable){const p=Math.round(e.loaded/e.total*100);bar.style.width=p+'%';msg.textContent='正在上传 '+p+'%'}};
- x.onload=()=>{let d=null;try{d=JSON.parse(x.responseText)}catch(e){}if(x.status===200&&d&&d.ok===true){bar.style.width='100%';msg.textContent='刷写成功 · 正在重启';otaUiPhase='rebooting';setConn(true);waitForP4CanReconnect({title:'OTA 完成 · 正在重启',sub:'Firmware update succeeded. Waiting for P4-CAN Wi-Fi to return.\nThe dashboard will reopen at HOME automatically.',minWaitMs:2800,otaSuccess:true})}else{const detail=otaFailureDetail(d);otaFail(detail?'OTA 失败 · '+detail:'OTA 失败 · 响应无效或未成功')}};
+ x.onload=()=>{let d=null;try{d=JSON.parse(x.responseText)}catch(e){}if(x.status===200&&d&&d.ok===true){bar.style.width='100%';msg.textContent='刷写成功 · 正在重启';otaUiPhase='rebooting';setConn(true);waitForP4CanReconnect({title:'OTA 完成 · 正在重启',sub:'Firmware update succeeded. Waiting for P4-CAN Wi-Fi to return.\nThe dashboard will reopen at HOME automatically.',minWaitMs:2800,otaSuccess:true})}else{const detail=otaFailureDetail(d);otaFail(detail?'OTA 失败 · '+detail:'OTA 失败 · 响应无效或未成功',d)}};
  x.onerror=()=>transportFail('上传错误');x.onabort=()=>transportFail('上传已取消');x.ontimeout=()=>transportFail('上传超时');x.send(fd);
 };
 let pageSnapshotBusy=false;
@@ -2806,6 +2834,7 @@ q('s3xyFeatureToggle').checked=s3xyEnabled;q('s3xyFeatureDesc').textContent="给
     universalBootReady=true;otaUiPhase='idle';if(s.nagSupported){try{await loadNag()}catch(e){}}
     forceHomeTop();forcePoll();
     if(otaJustUpdated)history.replaceState(null,'',location.pathname);
+    if(new URLSearchParams(location.search).get('ota')==='failed'){$('otaMsg').textContent='上次上传失败，设备已重启恢复。请重新选择固件上传。';history.replaceState(null,'',location.pathname);}
   }
   boot();
 })();</script>

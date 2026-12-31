@@ -1020,8 +1020,9 @@ static bool recoveryTwaiFullReinit() {
 // Maintenance never deletes tasks while they may own controller/state locks and never
 // starts a controller. OTA must not touch flash until every owner has parked.
 static bool prepareCanForMaintenance() {
+  // Fail closed before any fallible operation (including NVS or mutex waits).
   __atomic_store_n(&canMaintenanceRequested, true, __ATOMIC_RELEASE);
-  if (!preheatSettingsQuiesceForMaintenance()) return false;
+  __atomic_store_n(&canTxAdministrativeHold, true, __ATOMIC_RELEASE);
   const bool supervisorSelf = canSupervisorHandle &&
       xTaskGetCurrentTaskHandle() == canSupervisorHandle;
   if (supervisorSelf)
@@ -1029,45 +1030,52 @@ static bool prepareCanForMaintenance() {
   bool expected = false;
   if (!__atomic_compare_exchange_n(&canMaintenancePreparing, &expected, true,
                                   false, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) return false;
-  const auto finish = [](bool ok) {
+  const auto finish = [](bool ok, const char *stage) {
+    __atomic_store_n(&canMaintenanceFailureStage, stage, __ATOMIC_RELEASE);
     __atomic_store_n(&canMaintenancePreparing, false, __ATOMIC_RELEASE);
     return ok;
   };
-  if (__atomic_load_n(&canMaintenanceStopped, __ATOMIC_ACQUIRE)) return finish(true);
+  if (__atomic_load_n(&canMaintenanceReady, __ATOMIC_ACQUIRE)) return finish(true, "");
   canMaintenanceObservedCanRuntime = canMaintenanceObservedCanRuntime ||
       nativeAReady || twaiReady || canSupervisorHandle ||
       canTaskNativeAHandle || canTaskTwaiHandle;
-  // Publish the hold first; then drain any sender that already owns the barrier.
-  __atomic_store_n(&canTxAdministrativeHold, true, __ATOMIC_RELEASE);
-  if (canTxBarrierMutex) {
-    if (xSemaphoreTake(canTxBarrierMutex, pdMS_TO_TICKS(500)) != pdTRUE) return finish(false);
-    __atomic_store_n(&canTxAdministrativeHold, true, __ATOMIC_RELEASE);
-    xSemaphoreGive(canTxBarrierMutex);
+  if (!__atomic_load_n(&canMaintenanceStopped, __ATOMIC_ACQUIRE)) {
+    // Drain any sender already admitted before the hold was published.
+    if (canTxBarrierMutex) {
+      if (xSemaphoreTake(canTxBarrierMutex, pdMS_TO_TICKS(500)) != pdTRUE)
+        return finish(false, "tx-barrier-timeout");
+      __atomic_store_n(&canTxAdministrativeHold, true, __ATOMIC_RELEASE);
+      xSemaphoreGive(canTxBarrierMutex);
+    }
+    uint32_t started = (uint32_t)millis();
+    while (canSupervisorHandle &&
+           !__atomic_load_n(&canMaintenanceSupervisorParked, __ATOMIC_ACQUIRE)) {
+      if ((uint32_t)((uint32_t)millis() - started) >= 2000u)
+        return finish(false, "supervisor-stop-timeout");
+      vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    started = (uint32_t)millis();
+    while ((canTaskNativeAHandle && !canTaskNativeAQuiesced) ||
+           (canTaskTwaiHandle && !canTaskTwaiQuiesced)) {
+      if ((uint32_t)((uint32_t)millis() - started) >= 500u)
+        return finish(false, "rx-stop-timeout");
+      vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    nativeAReady = false;
+    twaiReady = false; p4CanOnline[p4CanBusB()] = false;
+    p4CanExtraFresh = false;
+    if (!p4CanStopAll()) return finish(false, "controller-stop-failed");
+    invalidateCanTxStateForFullRecovery();
+    __atomic_store_n(&canMaintenanceStopped, true, __ATOMIC_RELEASE);
+    // Once per physical stop, never after an erase/reset.
+    canBusOffPersistenceService((uint32_t)millis());
   }
-  uint32_t started = (uint32_t)millis();
-  while (canSupervisorHandle &&
-         !__atomic_load_n(&canMaintenanceSupervisorParked, __ATOMIC_ACQUIRE)) {
-    if ((uint32_t)((uint32_t)millis() - started) >= 2000u) return finish(false);
-    vTaskDelay(pdMS_TO_TICKS(5));
-  }
-  started = (uint32_t)millis();
-  while ((canTaskNativeAHandle && !canTaskNativeAQuiesced) ||
-         (canTaskTwaiHandle && !canTaskTwaiQuiesced)) {
-    if ((uint32_t)((uint32_t)millis() - started) >= 500u) return finish(false);
-    vTaskDelay(pdMS_TO_TICKS(5));
-  }
-  // Both RX tasks are parked; their three physical controllers can be stopped.
-  nativeAReady = false;
-  twaiReady = false; p4CanOnline[p4CanBusB()] = false;
-  p4CanExtraFresh = false;
-  if (!p4CanStopAll()) return finish(false);
-  invalidateCanTxStateForFullRecovery();
-  __atomic_store_n(&canMaintenanceStopped, true, __ATOMIC_RELEASE);
-  // Best-effort once at the first confirmed stop, before OTA/reset flash work.
-  // Do not retry from the stopped early return: factory reset may already have
-  // erased NVS. A diagnostic write failure must not prevent controlled reboot.
-  canBusOffPersistenceService((uint32_t)millis());
-  return finish(true);
+  // A failed durable OFF must not prevent physical CAN stop or allow OTA to
+  // proceed. Retry only this stage; the controller teardown is not repeated.
+  if (!preheatSettingsQuiesceForMaintenance())
+    return finish(false, "settings-quiesce-failed");
+  __atomic_store_n(&canMaintenanceReady, true, __ATOMIC_RELEASE);
+  return finish(true, "");
 }
 
 static void restartP4CanSafely() {

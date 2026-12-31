@@ -1,3 +1,9 @@
+# FSD Lite 4.30 - maintenance and OTA recovery, linked settings
+- Hold CAN TX immediately on maintenance entry, confirm physical teardown before settings quiescence, and retry only incomplete stages. Report the stop/ready/failure state separately.
+- Abort incomplete OTA requests, finalize only after the full request, reject stale success and automatically reboot the existing firmware after failed uploads when maintenance is confirmed. Otherwise retain maintenance hold and offer retry or safe reboot.
+- Advertise and enforce linked lighting timing/brightness and SmartShift speed configuration bounds in the dashboard. No change to runtime driving thresholds, no added firmware signature or source verification.
+- Host regression added; hardware validation pending.
+
 # FSD Lite 4.29 - automatic fog without speed detection
 - Remove the speed threshold, speed signal checks and speed-derived comparison from automatic fog triggering and diagnostics.
 - Keep valid D-gear acceleration, freshness, confirmation, cooldown, output arbitration and OEM template guards.

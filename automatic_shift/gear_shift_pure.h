@@ -94,9 +94,10 @@ constexpr size_t kConfigV5Size = 32;
 // payload. Normal configurations remain source-compatible v5 records.
 constexpr size_t kConfigV6Size = 35;
 
+constexpr uint8_t kMaxSpeedLimitKph=8, kHardCutMinKph=1, kHardCutMaxKph=30;
 inline bool configValid(const Config &c) {
-  return c.maxSpeedKph <= 8 && c.speedBus <= 2 && c.cooldownMs <= 10000 &&
-      c.hardCutSpeedKph >= 1 && c.hardCutSpeedKph >= c.maxSpeedKph && c.hardCutSpeedKph <= 30 &&
+  return c.maxSpeedKph <= kMaxSpeedLimitKph && c.speedBus <= 2 && c.cooldownMs <= 10000 &&
+      c.hardCutSpeedKph >= kHardCutMinKph && c.hardCutSpeedKph >= c.maxSpeedKph && c.hardCutSpeedKph <= kHardCutMaxKph &&
       c.parkConfirmDeg >= 1 && c.parkConfirmDeg <= 720 &&
       c.driveReverseConfirmDeg >= 1 && c.driveReverseConfirmDeg <= 720 &&
       c.obstacleConfirmDeg >= 1 && c.obstacleConfirmDeg <= 720 &&
