@@ -283,8 +283,10 @@ static String ffLightingConfigJson() {
   // and constants used by the firmware validator. Multi-field API writes
   // still validate their final candidate atomically.
   j += ",\"limits\":{";
-  j += "\"blindClearMax\":"; j += String((unsigned)(ambConfig.blindHoldTicks-BLIND_HOLD_MARGIN<BLIND_CLEAR_MAX?ambConfig.blindHoldTicks-BLIND_HOLD_MARGIN:BLIND_CLEAR_MAX));
-  j += ",\"blindHoldMin\":"; j += String((unsigned)(ambConfig.blindClearTicks+BLIND_HOLD_MARGIN));
+  j += "\"blindClearMin\":"; j += String((unsigned)BLIND_CLEAR_MIN);
+  j += "\"blindClearMax\":"; j += String((unsigned)(ambConfig.blindHoldTicks<BLIND_CLEAR_MAX?ambConfig.blindHoldTicks:BLIND_CLEAR_MAX));
+  j += ",\"blindHoldMin\":"; j += String((unsigned)((ambConfig.blindClearTicks>BLIND_HOLD_MIN?ambConfig.blindClearTicks:BLIND_HOLD_MIN)));
+  j += ",\"blindHoldMax\":"; j += String((unsigned)BLIND_HOLD_MAX);
   j += ",\"ambientHiMin\":"; j += String((unsigned)(ambLo+1u>AMBIENT_HI_MIN?ambLo+1u:AMBIENT_HI_MIN));
   j += ",\"ambientLoMax\":"; j += String((unsigned)(ambHi-1u<AMBIENT_LO_MAX?ambHi-1u:AMBIENT_LO_MAX));
   j += "}";

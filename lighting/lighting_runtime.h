@@ -130,6 +130,13 @@ struct LightingAutomationDiagnostics {
   LightingDecelState decel={};
 };
 static LightingAutomationDiagnostics lightingAutomation;
+// Same in-place reconstruction pattern as lightingResetRuntime: avoid the
+// ESP32-P4 GCC gimplify ICE caused by nested aggregate assignment at RX reset.
+static __attribute__((noinline)) void lightingResetAutomation(uint32_t epoch=0){
+  lightingAutomation.~LightingAutomationDiagnostics();
+  new (&lightingAutomation) LightingAutomationDiagnostics{};
+  lightingAutomation.epoch=epoch;
+}
 static inline LightingAmbientBlindSample lightingAmbientBlindSnapshot(uint32_t now){
   const auto &s=lightingAutomation.blind[P4_PARTY];
   const auto &sun=lightingAutomation.solar;
@@ -139,12 +146,14 @@ static inline LightingAmbientBlindSample lightingAmbientBlindSnapshot(uint32_t n
 // Canonical byte-only schema; older individual keys are read-only migration inputs.
 // Persist speed in km/h, deceleration in tenths of m/s² and window in 100 ms ticks.
 static constexpr uint8_t FOG_MIN_DECEL_X10=5, FOG_DEFAULT_DECEL_X10=20, FOG_MIN_WINDOW=1;
+static constexpr uint8_t BLIND_CLEAR_MIN=1, BLIND_CLEAR_MAX=50, BLIND_HOLD_MIN=3, BLIND_HOLD_MAX=50;
+static constexpr uint8_t BLIND_CLEAR_DEFAULT=20, BLIND_HOLD_DEFAULT=20;
 struct LightingConfig {
   uint8_t version=11, apBeam=0, brakeMode=0, high=0, fog=0,
       highSec=6, fogSec=6, highTrig=0, fogTrig=1, half=70, share=50,
       ambient=0, preset=5, mode=0, hi=255, lo=0, rate=100, color2=0;
   uint8_t blind=0, blindColor=5, blindDay=100, blindNight=60;
-  uint8_t blindScope=BLIND_FRONT_AND_PANELS, blindClearTicks=3, blindHoldTicks=5, reserved[5]={};
+  uint8_t blindScope=BLIND_FRONT_AND_PANELS, blindClearTicks=BLIND_CLEAR_DEFAULT, blindHoldTicks=BLIND_HOLD_DEFAULT, reserved[5]={};
   uint8_t fogAuto=0, reservedFogMinKph=10, fogDecelX10=FOG_DEFAULT_DECEL_X10, fogWindow=2, fogAutoCount=5, fogCooldown=10;
 };
 static_assert(sizeof(LightingConfig)==36,"lighting record format");
@@ -157,12 +166,11 @@ static uint8_t lightingAmbTmpPrevPreset=5u;
 static bool lightingAmbTmpPrevEnabled=false;
 static uint8_t lightingAmbTmpActive=0u;
 static uint32_t lightingAmbTmpUntil=0u;
-static constexpr uint8_t BLIND_CLEAR_MIN=1, BLIND_CLEAR_MAX=10, BLIND_HOLD_MIN=3, BLIND_HOLD_MAX=20, BLIND_HOLD_MARGIN=2;
 static constexpr uint8_t AMBIENT_HI_MIN=32, AMBIENT_LO_MAX=128;
 static bool lightingBlindTimingValid(const LightingConfig &c){
   return c.blindClearTicks>=BLIND_CLEAR_MIN&&c.blindClearTicks<=BLIND_CLEAR_MAX&&
     c.blindHoldTicks>=BLIND_HOLD_MIN&&c.blindHoldTicks<=BLIND_HOLD_MAX&&
-    c.blindHoldTicks>=c.blindClearTicks+BLIND_HOLD_MARGIN;
+    c.blindHoldTicks>=c.blindClearTicks;
 }
 static bool lightingConfigValid(const LightingConfig &c){
   return c.version==11&&c.apBeam<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
@@ -193,7 +201,7 @@ static LightingConfig lightingConfigSnapshot(){
 // Caller owns settings lock (or is at startup).
 static void lightingConfigApplyLocked(const LightingConfig &c){
   lightingAmbientConfig=c;
-  lightingAutomation=LightingAutomationDiagnostics{};
+  lightingResetAutomation();
   lightingBrakeMode=c.brakeMode;lightingHighStrobePermission=c.high;
   lightingRearFogPermission=c.fog;lightingHighSec=c.highSec;lightingFogSec=c.fogSec;
   lightingHighTrigger=c.highTrig;lightingFogTrigger=c.fogTrig;lightingHighHalfMs=c.half;lightingHighShare=c.share;
@@ -223,7 +231,7 @@ static void lightingSettingsLoad(){
   // Earlier firmware used byte 1 for incompatible overrides. Never inherit opt-in.
   if(c.version<10u)c.apBeam=0;
   if(c.version==9u&&n==sizeof(c))c.version=10;
-  if(c.version<11u){c.blindClearTicks=3;c.blindHoldTicks=5;}
+  if(c.version<11u){c.blindClearTicks=BLIND_CLEAR_DEFAULT;c.blindHoldTicks=BLIND_HOLD_DEFAULT;}
   if(c.version==10u&&n==sizeof(c))c.version=11;
   memset(c.reserved,0,sizeof(c.reserved));
   // v1-v5 stored manual seconds; v6 stored complete cycles for both.
@@ -468,7 +476,7 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
   auto &s=lightingState;
   if(lightingAutomation.epoch!=epoch){
     if(!lightingAutomation.epoch||int32_t(epoch-lightingAutomation.epoch)>0){
-      lightingAutomation=LightingAutomationDiagnostics{};lightingAutomation.epoch=epoch;
+      lightingResetAutomation(epoch);
     }
   }
   if(lightingAutomation.epoch==epoch){

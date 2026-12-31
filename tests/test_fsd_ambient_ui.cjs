@@ -13,6 +13,8 @@ const base={configOk:true,blindDecoderSupported:true,blindAmbientSupported:false
 render(base,false);
 assert.equal(String(el('lightingFogAutoCount').value),'5');
 assert.equal(String(el('lightingBlindNight').value),'60');
+assert.equal(String(el('lightingBlindClearTicks').value),'20');
+assert.equal(String(el('lightingBlindHoldTicks').value),'20');
 render({...base,blindNight:40},false);
 assert.equal(String(el('lightingBlindNight').value),'40');
 render(base,false);
@@ -84,13 +86,27 @@ render({...base,blindAmbientSupported:true,blindSignalFresh:true,blindWarning:tr
 assert(el('lightingBlindStatus').textContent.includes('部分区域原车指令一致'));
 
 // Linked limits are advertised by the backend; choices outside those limits are disabled.
-el('lightingBlindClearTicks').options=Array.from({length:10},(_,i)=>({value:String(i+1)}));
-el('lightingBlindHoldTicks').options=Array.from({length:18},(_,i)=>({value:String(i+3)}));
+el('lightingBlindClearTicks').options=Array.from({length:50},(_,i)=>({value:String(i+1)}));
+el('lightingBlindHoldTicks').options=Array.from({length:48},(_,i)=>({value:String(i+3)}));
 render({...base,blindClearTicks:6,blindHoldTicks:8,limits:{blindClearMax:6,blindHoldMin:8,ambientHiMin:81,ambientLoMax:99}},false);
 assert.equal(el('lightingBlindClearTicks').options[5].disabled,false);
 assert.equal(el('lightingBlindClearTicks').options[6].disabled,true);
 assert.equal(el('lightingBlindHoldTicks').options[4].disabled,true);
 assert.equal(el('lightingBlindHoldTicks').options[5].disabled,false);
+render({...base,blindClearTicks:20,blindHoldTicks:20},false);
+assert.equal(el('lightingBlindClearTicks').options[19].disabled,false);
+assert.equal(el('lightingBlindClearTicks').options[20].disabled,true);
+assert.equal(el('lightingBlindHoldTicks').options[16].disabled,true);
+assert.equal(el('lightingBlindHoldTicks').options[17].disabled,false);
+render({...base,blindClearTicks:50,blindHoldTicks:50,limits:{blindClearMin:1,blindClearMax:50,blindHoldMin:50,blindHoldMax:50}},false);
+assert.equal(el('lightingBlindClearTicks').options[49].disabled,false);
+assert.equal(el('lightingBlindHoldTicks').options[47].disabled,false);
+for(const id of ['lightingBlindClearTicks','lightingBlindHoldTicks']){
+ const opts=html.split('id="'+id+'"')[1].split('</select>')[0];
+ assert(opts.includes('<option value="20" selected>2000 毫秒</option>'));
+ assert(opts.includes('<option value="50">5000 毫秒</option>'));
+}
+
 assert.equal(JSON.stringify(context.ambientLinkedBounds('ambientHi',{limits:{ambientHiMin:81}})),'[81,255]');
 assert.equal(JSON.stringify(context.ambientLinkedBounds('ambientLo',{limits:{ambientLoMax:99}})),'[0,99]');
 const shiftContext=vm.createContext({});

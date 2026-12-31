@@ -1,3 +1,9 @@
+# FSD Lite 4.32 - blind timing defaults and expanded bounds
+- Default clear confirmation and bounded hold to 2000 ms for new or pre-v11 settings; retain valid saved v11 values.
+- Allow 100–5000 ms clear and 300–5000 ms hold in 100 ms steps; hold must be at least clear. Preserve the hard deadline and transport/ownership guards.
+- Reconstruct lighting automation diagnostics in place to avoid the REV3 GCC internal compiler error reported by 4.31 CI.
+- Advertise linked bounds in firmware and synchronize the dashboard options, fallback defaults and timing explanation. Equality and bounds covered by offline tests.
+
 # FSD Lite 4.31 - explicit independent blind warning states
 - Centralize warning, clear-pending, bounded signal hold, confirmed clear and expiry in separate left/right state machines. Keep shared transport checks and the configured timing values.
 - Derive live intent, hold permission, restore reason and diagnostics from one decision. Hold remains restricted to previously owned zones; stale or unconfirmed data cannot start a new effect.

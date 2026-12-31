@@ -298,7 +298,7 @@ int main(){
  now+=20;fresh();gear118Raw=4;body();pedal(false,false);lightingService();assert(!lightingState.brakeDecision.requested);
 
  // Missing records use the new night default. Existing explicit brightness stays unchanged.
- reset();lightingSettingsLoad();assert(lightingConfigSnapshot().blindNight==60);
+ reset();lightingSettingsLoad();assert(lightingConfigSnapshot().blindNight==60&&lightingConfigSnapshot().blindClearTicks==20&&lightingConfigSnapshot().blindHoldTicks==20);
  LightingConfig oldNight;oldNight.blindNight=40;
  assert(lightingConfigSave(oldNight));lightingSettingsLoad();
  assert(lightingConfigSnapshot().blindNight==40);
@@ -306,18 +306,31 @@ int main(){
  reset();LightingConfig v10;v10.version=10;v10.blind=1;v10.blindClearTicks=99;v10.blindHoldTicks=1;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v10),sizeof(v10)));
  lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.blind&&lightingAmbientConfig.version==11);
- assert(lightingAmbientConfig.blindClearTicks==3&&lightingAmbientConfig.blindHoldTicks==5);
- server.args={{"blindHoldTicks","8"}};httpFfLightingUpdate();assert(server.status==200);
- server.args={{"blindClearTicks","6"}};httpFfLightingUpdate();assert(server.status==200);
+ assert(lightingAmbientConfig.blindClearTicks==20&&lightingAmbientConfig.blindHoldTicks==20);
+ // Allow equal limits including default and maximum; retain atomic save.
+ server.args={{"blindClearTicks","6"},{"blindHoldTicks","8"}};httpFfLightingUpdate();assert(server.status==200);
  lightingSettingsLoad();assert(lightingAmbientConfig.blindClearTicks==6&&lightingAmbientConfig.blindHoldTicks==8);
- server.args={{"blindHoldTicks","7"}};httpFfLightingUpdate();assert(server.status==400&&lightingAmbientConfig.blindHoldTicks==8);
+ server.args={{"blindHoldTicks","5"}};httpFfLightingUpdate();assert(server.status==400&&lightingAmbientConfig.blindHoldTicks==8);
  assert(server.body.find("invalid-blind-timing")!=String::npos);
  server.args={{"ambientHi","80"},{"ambientLo","79"}};httpFfLightingUpdate();assert(server.status==200);
  assert(server.body.find("\"ambientHiMin\":80")!=String::npos&&server.body.find("\"ambientLoMax\":79")!=String::npos);
- assert(server.body.find("\"blindClearMax\":6")!=String::npos&&server.body.find("\"blindHoldMin\":8")!=String::npos);
+ assert(server.body.find("\"blindClearMax\":8")!=String::npos&&server.body.find("\"blindHoldMin\":6")!=String::npos);
+ assert(server.body.find("\"blindClearMin\":1")!=String::npos&&server.body.find("\"blindHoldMax\":50")!=String::npos);
  server.args={{"ambientLo","80"}};httpFfLightingUpdate();assert(server.status==400&&server.body.find("invalid-ambient-brightness")!=String::npos);
  assert(lightingConfigSnapshot().lo==79);
- server.args={{"blindClearTicks","10"},{"blindHoldTicks","12"}};httpFfLightingUpdate();assert(server.status==200);
+ server.args={{"blindClearTicks","20"},{"blindHoldTicks","20"}};httpFfLightingUpdate();assert(server.status==200);
+ server.args={{"blindClearTicks","50"},{"blindHoldTicks","50"}};httpFfLightingUpdate();assert(server.status==200);
+ lightingSettingsLoad();assert(lightingConfigSnapshot().blindClearTicks==50&&lightingConfigSnapshot().blindHoldTicks==50);
+ server.args={{"blindHoldTicks","51"}};httpFfLightingUpdate();assert(server.status==400&&lightingConfigSnapshot().blindHoldTicks==50);
+ server.args={{"blindClearTicks","0"},{"blindHoldTicks","3"}};httpFfLightingUpdate();assert(server.status==400&&lightingConfigSnapshot().blindClearTicks==50);
+ server.args={{"blindClearTicks","1"},{"blindHoldTicks","3"}};httpFfLightingUpdate();assert(server.status==200);
+ server.args={{"blindHoldTicks","2"}};httpFfLightingUpdate();assert(server.status==400);
+ // Both timers are valid at equality; the hard window still wins if clear starts later.
+ LightingBlindSide equalTiming{};
+ lightingBlindSideStepPure(equalTiming,LightingBlindEvidence::Warning,100,2000,2000);
+ for(uint32_t t=200;t<=2100;t+=100)lightingBlindSideStepPure(equalTiming,LightingBlindEvidence::Clear,t,2000,2000);
+ assert(lightingBlindDecisionPure(equalTiming,2100,2000).hold);
+ assert(lightingBlindDecisionPure(equalTiming,2101,2000).state==LightingBlindState::Expired);
  // Canonical v1 migration keeps existing settings; all new permissions OFF.
  reset();
  LightingConfig legacy;legacy.version=1;legacy.fogSec=6;legacy.ambient=1;legacy.preset=4;
@@ -417,7 +430,7 @@ int main(){
  assert(!lightingState.strobe.fogEdges&&!lightingState.strobe.fogOn);
  // Read-only 39B decoder: physical routes are separate, checksum/counter
  // continuity and both SNA values cannot produce a valid warning.
- reset();LightingConfig integrated;integrated.blind=1;integrated.blindScope=BLIND_PANELS;integrated.blindNight=60;integrated.fogAuto=1;assert(lightingConfigSave(integrated));
+ reset();LightingConfig integrated;integrated.blindClearTicks=3;integrated.blindHoldTicks=5;integrated.blind=1;integrated.blindScope=BLIND_PANELS;integrated.blindNight=60;integrated.fogAuto=1;assert(lightingConfigSave(integrated));
  for(int i=0;i<3;i++){now+=50;blindFrame(1,0,i,P4_BODY);lightingService();}
  assert(lightingAutomation.blind[P4_BODY].frames==3&&!lightingBlindFreshPure(lightingAutomation.blind[P4_PARTY],now));
  now+=50;blindFrame(1,0,0,P4_PARTY,false);
@@ -844,7 +857,7 @@ int main(){
  const uint8_t leftMasks[]={0x10,0x01,0x11,0x15};
  for(uint8_t scope=0;scope<4;scope++){
    reset();LightingConfig cfg;assert(cfg.blindScope==2&&!cfg.blind&&cfg.blindNight==60);
-   cfg.blind=1;cfg.blindScope=scope;assert(lightingConfigSave(cfg));k=0;
+   cfg.blindClearTicks=3;cfg.blindHoldTicks=5;cfg.blind=1;cfg.blindScope=scope;assert(lightingConfigSave(cfg));k=0;
    const uint8_t left=leftMasks[scope],right=left<<1;
    scopedTick(1,0);scopedTick(1,0);scopedTick(1,0);
    assert(lightingAmbientZonesPure(sent.back().data)==left&&sent.back().data[4]==60);
