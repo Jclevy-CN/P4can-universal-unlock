@@ -1186,6 +1186,52 @@ int main(){
  now+=100;fresh();fogTemplate();speedFrame(4800,6);lightingService();assert(sent.empty());
 
  // AP permission, genuine push, feedback, failed TX, four successful frames and exit.
+ auto longBeamButton=[&](bool withBody){
+   button(false);button(true);
+   for(int i=0;i<20;++i){
+     now+=100;fresh();button(true);if(withBody)body();lightingService();
+   }
+   assert(lightingState.beam.running);
+ };
+ // Button gesture needs a deliberate released-to-pressed edge and continuous
+ // fresh samples for two seconds. A later tap cancels, and stale input or AP
+ // exit cannot restart a held key.
+ {
+   ApBeam b{};
+   b.buttonInput(true,true,100);b.buttonTick(true,2200);assert(!b.running);
+   b.buttonInput(true,false,2201);b.buttonInput(true,true,2202);
+   for(uint32_t t=2302;t<4202;t+=100){b.buttonInput(true,true,t);b.buttonTick(true,t);assert(!b.running);}
+   b.buttonInput(true,true,4202);b.buttonTick(true,4202);assert(b.running);
+   b.buttonInput(true,true,4252);assert(b.running);
+   b.buttonInput(true,false,4302);b.buttonInput(true,true,4402);assert(!b.running);
+   b.buttonInput(true,false,4502);b.buttonInput(true,true,4602);b.buttonTick(true,4853);
+   b.buttonInput(true,true,6700);b.buttonTick(true,6700);assert(!b.running);
+   b.buttonInput(false,true,6800);b.buttonInput(true,true,6900);b.buttonTick(true,9000);assert(!b.running);
+   b.buttonInput(true,false,9100);b.buttonInput(true,true,9200);
+   b.buttonInput(true,true,11200);b.buttonTick(true,11200);assert(!b.running);
+ }
+ {
+   reset();testVehicleProfile=VEHICLE_MODEL_Y_JUNIPER;apSample(3);
+   LightingConfig cfg;cfg.apBeam=1;cfg.high=1;cfg.highTrig=1;assert(lightingConfigSave(cfg));
+   button(false);button(true);assert(!lightingState.strobe.high.armed&&!lightingState.beam.running);
+   for(int i=0;i<19;++i){now+=100;fresh();button(true);lightingService();assert(!lightingState.beam.running&&!lightingState.strobe.high.armed);}
+   now+=100;fresh();button(true);lightingService();assert(lightingState.beam.running&&!lightingState.strobe.high.armed);
+   now+=100;button(false);now+=100;button(true);lightingService();assert(!lightingState.beam.running);
+ }
+ {
+   reset();testVehicleProfile=VEHICLE_MODEL_Y_JUNIPER;apSample(3);
+   LightingConfig cfg;cfg.apBeam=1;assert(lightingConfigSave(cfg));
+   button(false);button(true);
+   now+=1000;fresh();lightingService();assert(!lightingState.beam.running);
+   now+=1000;fresh();button(true);lightingService();assert(!lightingState.beam.running);
+   // A real release is needed after the interrupted hold.
+   button(false);button(true);
+   for(int i=0;i<10;++i){now+=100;fresh();button(true);lightingService();}
+   apSample(1);lightingService();assert(!lightingState.beam.running);
+   apSample(3);
+   for(int i=0;i<25;++i){now+=100;fresh();button(true);lightingService();}
+   assert(!lightingState.beam.running);
+ }
  reset();apSample(3);server.args={{"apForcedHighBeam","1"}};httpFfLightingUpdate();
  assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.apBeam);
  uint8_t apLamp[8]={};
@@ -1206,7 +1252,7 @@ int main(){
  body();lightingService();assert(sent.back().can_id==0x3e9&&sent.back().data[1]==0x11&&sent.back().data[3]==0xa0);
  apSample(1);lightingService();assert(!lightingState.beam.running&&sent.back().data[1]==1);
  reset();apSample(3);testVehicleProfile=VEHICLE_MODEL_Y_JUNIPER;
- assert(lightingConfigSave(lightingAmbientConfig));button(false);button(true);lightingService();
+ assert(lightingConfigSave(lightingAmbientConfig));longBeamButton(false);
  assert(sent.size()==1&&sent.back().can_id==0x3c2&&sent.back().data[5]==0x80);
  button(false);now+=19;lightingService();assert(sent.size()==1);
  ++now;lightingService();assert(sent.size()==2);
@@ -1220,7 +1266,7 @@ int main(){
  // Two output paths share one activation. Explicit disable releases both once.
  reset();testVehicleProfile=VEHICLE_MODEL_3_HIGHLAND;apSample(3);
  LightingConfig apCfg;apCfg.apBeam=1;assert(lightingConfigSave(apCfg));
- body();button(true);lightingService();
+ longBeamButton(true);
  assert(sent.size()==2&&sent[0].can_id==0x3e9&&sent[1].can_id==0x3c2);
  now+=20;apCfg.apBeam=0;assert(lightingConfigSave(apCfg));lightingService();
  assert(sent.size()==4&&sent[2].can_id==0x3e9&&!(sent[2].data[1]&0x18u));
@@ -1231,7 +1277,7 @@ int main(){
  for(int scenario=0;scenario<5;++scenario){
    reset();testVehicleProfile=VEHICLE_MODEL_3_HIGHLAND;apSample(3);
    apCfg.apBeam=1;assert(lightingConfigSave(apCfg));
-   body();button(true);lightingService();assert(sent.size()==2);
+   longBeamButton(true);assert(sent.size()==2);
    now+=20;button(false);writeOk=false;
    server.args={{"apForcedHighBeam","0"}};httpFfLightingUpdate();writeOk=true;
    auto &beam=lightingState.beam;

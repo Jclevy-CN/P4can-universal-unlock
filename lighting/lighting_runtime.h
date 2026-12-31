@@ -1,4 +1,5 @@
 #pragma once
+#include <new>
 #include "../config_transaction.h"
 #include "lighting_reference_pure.h"
 #include "lighting_brake_state_pure.h"
@@ -75,6 +76,14 @@ struct LightingRuntime {
   // 直接写 255 可能被当成非法值被降级成暗光。
   uint8_t ambBrightPeak=160, ambCarD4=0;
 };
+// Reconstruct in place instead of assigning a large temporary. This avoids
+// an ESP32-P4 GCC internal compiler error at the transport-reset site while
+// preserving the type's default member initializers.
+static __attribute__((noinline)) void lightingResetRuntime(LightingRuntime &state,uint32_t epoch){
+  state.~LightingRuntime();
+  new (&state) LightingRuntime{};
+  state.epoch=epoch;
+}
 static portMUX_TYPE lightingSettingsMux=portMUX_INITIALIZER_UNLOCKED;
 static LightingRuntime lightingState;
 static uint8_t lightingBrakeMode=0;
@@ -185,7 +194,7 @@ static void lightingConfigApplyLocked(const LightingConfig &c){
   lightingAmbientEnabled=c.ambient;lightingAmbientPreset=c.preset;lightingAmbientMode=c.mode;
   lightingAmbientHi=c.hi;lightingAmbientLo=c.lo;lightingAmbientRate=c.rate;lightingAmbientColor2=c.color2;
   lightingAmbTmpActive=0;lightingAmbTmpUntil=0;
-  lightingState=LightingRuntime{};lightingState.strobe.manualStop=(c.highSec==0);
+  lightingResetRuntime(lightingState,0);lightingState.strobe.manualStop=(c.highSec==0);
 }
 static void lightingSettingsLoad(){
   LightingConfig c;size_t n=0;
@@ -435,7 +444,7 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
   portENTER_CRITICAL(&lightingSettingsMux);
   if(lightingState.epoch!=epoch){
     if(lightingState.epoch&&int32_t(epoch-lightingState.epoch)<0){portEXIT_CRITICAL(&lightingSettingsMux);return;}
-    lightingState=LightingRuntime{};lightingState.epoch=epoch;lightingState.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);
+    lightingResetRuntime(lightingState,epoch);lightingState.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);
   }
   auto &s=lightingState;
   if(lightingAutomation.epoch!=epoch){
@@ -469,15 +478,17 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
     if(id==0x3f5u&&dlc>=6){b.mirrorMs=ms;b.mirrorLit=(data[4]&0x30u)!=0;}
     if(id==0x3f6u&&dlc>=1){b.lampMs=ms;b.lamp=(data[0]>>4)&3u;}
     const bool mux1=id==0x3c2u&&dlc==8&&(data[0]&3u)==1u;
-    const bool ownButton=mux1&&b.button.sent&&apBeamRecent(ms,b.button.sentMs,199)&&!memcmp(b.button.last,data,8);
+    const bool ownButton=mux1&&b.button.sent&&!b.buttonEchoUsed&&
+      uint32_t(ms-b.button.sentMs)<=12u&&!memcmp(b.button.last,data,8);
+    if(ownButton)b.buttonEchoUsed=true;
     const bool wasArmed=s.strobe.high.armed;
-    if(!ownButton)lightingStrobeObserveFog(s.strobe,id,dlc,data,ms);
+    if(!ownButton)lightingStrobeObserveFog(s.strobe,id,dlc,data,ms,
+      enabled&&apInput&&activeProfileHighBeamInput()==HIGH_BEAM_INPUT_BUTTON);
     if(enabled&&mux1&&!ownButton&&activeProfileHighBeamInput()==HIGH_BEAM_INPUT_BUTTON&&
        !(s.strobe.vcleft.sent&&apBeamRecent(ms,s.strobe.vcleft.sentMs,199)&&!memcmp(data,s.strobe.vcleft.last,8))){
       b.button.valid=true;b.button.ms=ms;memcpy(b.button.data,data,8);
       const bool pressed=(data[5]>>6)==2u;
-      b.step(apInput,pressed&&!b.pressed&&!(wasArmed&&!s.strobe.high.armed),ms);
-      b.pressed=pressed;
+      b.buttonInput(apInput&&!(wasArmed&&!s.strobe.high.armed),pressed,ms);
     }
     // 转向灯两组灯：抓包无法证明哪个 ID 对应哪一侧，两个相位都独立喂。
     if(id==0x3e2u&&dlc>=1u)lightingAmbientPhaseObservePure(s.ambPhase2,(data[0]&0x10u)!=0u,ms);
@@ -755,14 +766,14 @@ static void lightingService(){
   CanFrame bodyOut={};bodyOut.bus=P4_BODY;bool bodySend=false;uint8_t bodyCounter=0;uint32_t bodyTemplateMs=0;uint8_t bodyTemplateData[8]={};
   portENTER_CRITICAL(&lightingSettingsMux);
   auto &s=lightingState;
-  if(s.epoch!=epoch){s=LightingRuntime{};s.epoch=epoch;s.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);}
+  if(s.epoch!=epoch){lightingResetRuntime(s,epoch);s.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);}
   const bool diagnosticEpoch=lightingAutomation.epoch==epoch;
   // Retire expired values so a full millis() wrap cannot revive a stopped stream.
   auto &solar=lightingAutomation.solar;
   const uint32_t solarNow=millis();
   if(solar.state<=1u&&uint32_t(solarNow-solar.ms)>LIGHTING_SOLAR_MAX_AGE_MS)solar.state=3u;
   const bool decelEvent=diagnosticEpoch&&lightingDecelConsume(lightingAutomation.decel,now);
-  if(!transport){s=LightingRuntime{};s.epoch=epoch;s.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);}
+  if(!transport){lightingResetRuntime(s,epoch);s.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);}
   else if(!lightingConfigOk){
     // Persistence fault: no new effects. Only relinquish previously owned outputs.
     if(s.ambApplied||s.ambScopedActive){
@@ -808,7 +819,9 @@ static void lightingService(){
       if(age>1500u)b.buttonOwned=false;
       if(age>3000u)b.bodyOwned=false;
     }
-    b.step(lightingConfigOk&&lightingAmbientConfig.apBeam&&lightingApSupported()&&apActive,false,now);
+    const bool beamAllowed=lightingConfigOk&&lightingAmbientConfig.apBeam&&lightingApSupported()&&apActive;
+    if(activeProfileHighBeamInput()==HIGH_BEAM_INPUT_BUTTON)b.buttonTick(beamAllowed,now);
+    else b.step(beamAllowed,false,now);
     const bool busy=lightingStrobeOwns249(s.strobe);
     beamOn=b.running&&!busy;
     bool lit=false;
@@ -950,7 +963,7 @@ static void lightingService(){
         ++lightingTxOk;
         auto &target=button?b.button:s.stalk;
         target.sent=true;target.sentMs=now;memcpy(target.last,apOut.data,apOut.can_dlc);
-        if(button)b.buttonOwned=apOn;
+        if(button){b.buttonOwned=apOn;b.buttonEchoUsed=false;}
         else{target.counter=apOut.data[1]&15u;b.record(apOut.data,now);}
       }else ++lightingTxFail;
       portEXIT_CRITICAL(&lightingSettingsMux);

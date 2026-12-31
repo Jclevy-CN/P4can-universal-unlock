@@ -1,3 +1,8 @@
+# FSD Lite 4.28 - deliberate AP high-beam button gesture
+- On button-equipped vehicles, require a fresh continuous 2 s press during AP to start the AP high-beam request; release and press once to cancel.
+- Give this gesture priority over button-operated high-beam strobe during AP; retain the existing stalk gesture and AP exit behavior.
+- Hardware verification pending; an enqueued CAN command is not lamp feedback.
+
 # FSD Lite 4.27 - bounded independent blind warning hold
 - Confirm each side's clear independently; retain and reapply already-owned zones through bounded signal gaps, never start a warning from stale data.
 - Add transactional clear/hold timing settings with v10 migration and per-side restore/signal diagnostics.

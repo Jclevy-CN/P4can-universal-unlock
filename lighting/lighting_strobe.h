@@ -371,7 +371,7 @@ static bool lightingStrobeEcho3c2(LightingStrobeRuntime &s,const uint8_t *data,u
 }
 // 0x3C2 MUX1（VCLEFT 左开关模块）的全部分发：远光按钮 + 后雾灯键 + 模板缓存。
 // 注意：这一帧全系都有，有杆/无杆车都会发，所以这里不能按车型短路。
-static void lightingStrobeObserveFog(LightingStrobeRuntime &s,uint32_t id,uint8_t dlc,const uint8_t *data,uint32_t ms){
+static void lightingStrobeObserveFog(LightingStrobeRuntime &s,uint32_t id,uint8_t dlc,const uint8_t *data,uint32_t ms,bool suppressHighButton=false){
   if(id==0x273u&&dlc==8u){
     if(!s.fog.sent||uint32_t(ms-s.fog.sentMs)>200u||memcmp(data,s.fog.last,8)!=0){s.fog.valid=true;s.fog.ms=ms;memcpy(s.fog.data,data,8);}
   }
@@ -380,7 +380,12 @@ static void lightingStrobeObserveFog(LightingStrobeRuntime &s,uint32_t id,uint8_
   const bool echo=lightingStrobeEcho3c2(s,data,ms);
   if(!echo){
     // 无杆车远光按钮：d5 bit7。必须先排掉自己的回显，避免重复计入按键。
-    if(lightingHighUsesButton(s))lightingStrobeObserveButton(s,data,ms);
+    if(lightingHighUsesButton(s)){
+      if(suppressHighButton){
+        if(s.high.armed||s.holdPending)lightingStrobeStopHigh(s);
+        s.btnPrev=(data[5]&0x80u)!=0u;s.btnHeld=false;s.holdPending=false;
+      }else lightingStrobeObserveButton(s,data,ms);
+    }
     // 模板缓存：只翻 d5 bit7，其余原样照抄（车机的 d6/d7 带隐藏状态，不能改）。
     s.vcleft.valid=true;s.vcleft.ms=ms;memcpy(s.vcleft.data,data,8);
     // 车机每 100 ms 才发一次 MUX1，而车身控制器按「后到为准」解释这一槽。
