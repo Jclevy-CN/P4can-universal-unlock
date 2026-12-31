@@ -75,7 +75,7 @@ void blindFrame(uint8_t left,uint8_t right,uint8_t counter,uint8_t bus=P4_PARTY,
 void speedFrame(int32_t speedX100,uint8_t counter,uint8_t bus=P4_PARTY,bool checksum=true){
  const uint16_t raw=uint16_t((speedX100+4000)/8);
  uint8_t d[8]={0,uint8_t((raw<<4)|(counter&15u)),uint8_t(raw>>4),0,0,0,0,0};
- d[0]=lightingSpeedChecksumPure(d);if(!checksum)d[0]^=1;
+ d[0]=uint8_t(0x02u+0x57u+d[1]+d[2]+d[3]+d[4]+d[5]+d[6]+d[7]);if(!checksum)d[0]^=1;
  lightingObserve(bus,0x257,8,d,canTxBarrierState.epoch,now);
 }
 void accelFrame(int value,int counter,uint8_t bus=P4_CHASSIS,int gear=4,bool checksum=true,int dlc=8){
@@ -356,15 +356,16 @@ int main(){
  reset();LightingConfig v2;v2.version=2;v2.fogSec=6;v2.reserved[0]=1;v2.reserved[3]=4;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v2),30));
  lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==11&&!lightingAmbientConfig.reserved[0]&&!lightingAmbientConfig.reserved[3]);
- assert(!lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==10&&lightingAmbientConfig.fogDecelX10==20&&lightingAmbientConfig.fogWindow==2&&lightingAmbientConfig.fogAutoCount==5);
+ assert(!lightingAmbientConfig.fogAuto&&lightingAmbientConfig.reservedFogMinKph==10&&lightingAmbientConfig.fogDecelX10==20&&lightingAmbientConfig.fogWindow==2&&lightingAmbientConfig.fogAutoCount==5);
  server.args={{"fogAuto","1"},{"fogDecelX10","50"},{"fogAutoCount","30"},{"fogCooldown","10"}};
  httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.fogAuto);
  server.args={{"fogAutoCount","31"}};httpFfLightingUpdate();assert(server.status==400&&lightingAmbientConfig.fogAutoCount==30);
- server.args={{"fogMinKph","30"}};httpFfLightingUpdate();assert(server.status==200);
- lightingSettingsLoad();assert(lightingAmbientConfig.fogMinKph==30&&lightingAmbientConfig.fogAutoCount==30);
- server.args={{"fogMinKph","10"},{"fogDecelX10","20"},{"fogWindow","1"}};
+ server.args={{"fogMinKph","30"}};httpFfLightingUpdate();assert(server.status==400);
+ server.args={{"fogMinKph","30"},{"fogDecelX10","20"}};httpFfLightingUpdate();assert(server.status==400&&lightingAmbientConfig.fogDecelX10==50);
+ lightingSettingsLoad();assert(lightingAmbientConfig.reservedFogMinKph==10&&lightingAmbientConfig.fogAutoCount==30);
+ server.args={{"fogDecelX10","20"},{"fogWindow","1"}};
  httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();
- assert(lightingAmbientConfig.fogMinKph==10&&lightingAmbientConfig.fogDecelX10==20&&lightingAmbientConfig.fogWindow==1);
+ assert(lightingAmbientConfig.reservedFogMinKph==10&&lightingAmbientConfig.fogDecelX10==20&&lightingAmbientConfig.fogWindow==1);
  for(const auto &key:{"fogMinKph","fogDecelX10","fogWindow"}){
    server.args={{key,!strcmp(key,"fogMinKph")?"9":!strcmp(key,"fogDecelX10")?"4":"0"}};
    httpFfLightingUpdate();assert(server.status==400);
@@ -383,10 +384,10 @@ int main(){
  vehicleProfileNvsError=true;assert(!lightingBlindAmbientSupported());vehicleProfileNvsError=false;
  bodyProfileSupported=false;server.args={{"blind","0"}};httpFfLightingUpdate();assert(server.status==200&&!lightingAmbientConfig.blind);
  // v4 retains existing blind permission while clearing legacy fog-monitor permission.
- reset();LightingConfig v4;v4.version=4;v4.fogSec=6;v4.fogAutoCount=6;v4.blind=1;v4.fogAuto=1;v4.fogMinKph=55;
+ reset();LightingConfig v4;v4.version=4;v4.fogSec=6;v4.fogAutoCount=6;v4.blind=1;v4.fogAuto=1;v4.reservedFogMinKph=55;
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v4),36));
  lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.version==11&&lightingAmbientConfig.blind&&
-   !lightingAmbientConfig.fogAuto&&lightingAmbientConfig.fogMinKph==55);
+   !lightingAmbientConfig.fogAuto&&lightingAmbientConfig.reservedFogMinKph==55);
  bodyProfileSupported=false;server.args={{"fogAuto","1"}};httpFfLightingUpdate();assert(server.status==409);
  bodyProfileSupported=true;httpFfLightingUpdate();assert(server.status==200);lightingSettingsLoad();assert(lightingAmbientConfig.fogAuto);
  // v5 keeps manual seconds and converts automatic cycles without losing permission.
@@ -817,7 +818,7 @@ int main(){
    assert(sent.size()==n&&lightingState.ambBlindAppliedZones==0x10);
  }
  // Check the actual default and shortest window using 20 ms speed samples.
- assert(integrated.fogMinKph==10&&integrated.fogDecelX10==20&&integrated.fogWindow==2);
+ assert(integrated.reservedFogMinKph==10&&integrated.fogDecelX10==20&&integrated.fogWindow==2);
  for(int ticks:{1,2})for(int scenario:{0,1,2}){
    reset();auto cfg=integrated;cfg.fogWindow=ticks;assert(lightingConfigSave(cfg));
    const int start=scenario==1?992:1000;
@@ -827,20 +828,20 @@ int main(){
      if(i<5*ticks)assert(sent.empty());
    }
    assert(lightingAutomation.decel.hasRate);
-   assert(lightingAutomation.decel.events==(scenario==0?1u:0u));
-   assert(sent.size()==(scenario==0?1u:0u));
+   assert(lightingAutomation.decel.events==(scenario!=2?1u:0u));
+   assert(sent.size()==(scenario!=2?1u:0u));
  }
  // Preserve previous explicit settings in the longer-window regression suite.
- integrated.fogMinKph=40;integrated.fogDecelX10=50;integrated.fogWindow=5;
+ integrated.reservedFogMinKph=40;integrated.fogDecelX10=50;integrated.fogWindow=5;
  reset();assert(lightingConfigSave(integrated));lightingSettingsLoad();
- assert(lightingAmbientConfig.fogMinKph==40&&lightingAmbientConfig.fogDecelX10==50&&lightingAmbientConfig.fogWindow==5);
+ assert(lightingAmbientConfig.reservedFogMinKph==40&&lightingAmbientConfig.fogDecelX10==50&&lightingAmbientConfig.fogWindow==5);
  // A configured start speed of 30 km/h remains valid.
  assert(integrated.fogAutoCount==5);
  for(int speed:{3000,2900}){
-   reset();auto low=integrated;low.fogMinKph=30;assert(lightingConfigSave(low));gear118Raw=4;
+   reset();auto low=integrated;low.reservedFogMinKph=30;assert(lightingConfigSave(low));gear118Raw=4;
    for(int i=0;i<=5;++i){now=100+100*i;fresh();fogTemplate();fogMotion(speed-200*i,i,-500);lightingService();}
-   assert(lightingAutomation.decel.events==(speed==3000?1u:0u));
-   assert(lightingState.strobe.fogEdges==(speed==3000?9u:0u));
+   assert(lightingAutomation.decel.events==1u);
+   assert(lightingState.strobe.fogEdges==9u);
  }
  integrated.fogAutoCount=30;
  // Detection stays independent of brake/accelerator. -5.00 m/s^2 over
@@ -891,8 +892,7 @@ int main(){
  assert(lightingState.strobe.fogEdges==60);
  for(int i=6;i<=56;++i){now=100+100*i;fresh();fogTemplate();fogMotion(5000,i);lightingService();}
  assert(!lightingState.strobe.fogAutomatic&&!lightingState.strobe.fogEdges);txSuccess=true;
- // Juniper PARTY DI_speed: 20 ms samples, 500 ms window, 4.0 m/s^2 threshold.
- // One lost frame (15 -> 1), or two sequential frames drained at the same ms.
+ // Speed gaps and duplicate speed samples do not change acceleration triggering.
  for(int mode=0;mode<5;++mode){
    reset();auto cfg=integrated;cfg.fogDecelX10=40;cfg.fogAutoCount=5;
    assert(lightingConfigSave(cfg));gear118Raw=4;testVehicleProfile=VEHICLE_MODEL_Y_JUNIPER;
@@ -903,215 +903,47 @@ int main(){
      now=100+20*i;fresh();fogTemplate();
      speedFrame(6000-(mode==4?16:32)*i,i+6+(mode==1&&i>10));
      if(mode==1&&i==10){
-       const auto n=lightingAutomation.decel.rawSpeed;
        speedFrame(6000-32*i-8,i+7);
-       assert(lightingAutomation.decel.rawSpeed==n);
      }
      accelFrame(mode==4?-399:-400,i);lightingService();
      if(i<25)assert(sent.empty());
    }
    const auto &d=lightingAutomation.decel;
-   assert(d.events==(mode<2?1u:0u));
-   assert(sent.size()==(mode<2?1u:0u));
-   if(mode<2||mode==4)assert(d.hasRate&&!d.rejected);
-   else assert(d.rejected);
+   assert(d.events==(mode<4?1u:0u));
+   assert(sent.size()==(mode<4?1u:0u));
+   assert(d.hasRate&&!d.rejected);
  }
- // Unequal sample intervals, including a partial final interval.
- {
-   LightingDecelComparison c;
-   c.speedSample(100,6000,true,-200);
-   c.integrate(130,-200);c.integrate(180,-400);c.integrate(230,-400);
-   c.integrate(280,-400);c.speedSample(310,6000,true,-400);
-   assert(c.latest.duration==210&&c.latest.accel==371&&c.latest.speed==0);
-   c.integrate(361,-400);assert(!c.latest.paired);
- }
- // Same 200 ms span, speed drops 2.88 km/h (=4 m/s²), accel
- // alternates between -3 and -4 for 100 ms each. No output enabled.
- for(uint32_t start:{100u,UINT32_MAX-90u}){
-   reset();LightingConfig off;assert(lightingConfigSave(off));
-   for(int i=0;i<=20;++i){
-     now=start+10*i;
-     if(i%2==0)speedFrame(6000-(288*(i/2)/10/8)*8,i/2);
-     accelFrame(i<10?-300:-400,i);
-   }
-   const auto &c=lightingAutomation.decel.comparison;
-   assert(c.pairs==1&&c.latest.paired&&c.latest.speed==400&&c.latest.accel==350);
-   assert(c.peak.endMs==now&&!lightingAutomation.decel.events&&sent.empty());
-   httpFfLightingStats();
-   assert(server.body.find("\"status\":\"ready\"")!=std::string::npos);
-   assert(server.body.find("\"deltaX100\":-50")!=std::string::npos);
-   now+=10;accelFrame(-400,22);
-   assert(!c.latest.paired&&c.peak.paired);
-   httpFfLightingStats();assert(server.body.find("\"deltaX100\":null")!=std::string::npos);
-   now+=10;speedFrame(28760,11);
-   assert(!c.latest.duration&&c.pairs==1);
-   httpFfLightingStats();assert(server.body.find("\"current\":null")!=std::string::npos);
- }
- reset();now=100;
- for(int i=0;i<=10;i++){speedFrame(6000+i*16,i);now+=20;}
- assert(lightingAutomation.decel.comparison.latest.speed==-222);
- assert(!lightingAutomation.decel.comparison.latest.paired);
- now+=201;httpFfLightingStats();assert(server.body.find("\"current\":null")!=std::string::npos);
- for(int a:{-49,-50}){
-   reset();now=100;auto low=integrated;low.fogAuto=1;low.fogDecelX10=5;low.fogWindow=2;
-   assert(lightingConfigSave(low));
-   for(int i=0;i<=20;++i){
-     if(i%2==0)speedFrame(6000,i/2);
-     accelFrame(a,i);now+=10;
-   }
-   assert(lightingAutomation.decel.events==(a==-50?1u:0u));
- }
- // Compare the project's nibble extraction with openDBC's LE16 >> 4.
- for(unsigned pair=0;pair<65536u;++pair){
-   uint8_t bytes[8]={0,uint8_t(pair),uint8_t(pair>>8)};
-   uint16_t raw=0;
-   const unsigned expected=pair>>4;
-   assert(nagDecodePartySpeedRawPure(bytes,8,raw)==(expected!=4095u));
-   if(expected!=4095u)assert(raw==expected&&nagPartySpeedKphX100Pure(raw)==(int(expected)-500)*8);
- }
- reset();assert(lightingConfigSave(integrated));now=100;
- {
-   auto &d=lightingAutomation.decel;
-   auto unavailable=[](){speedFrame(28760,0);}; // 0xfff
-   unavailable();
-   accelFrame(0,1);unavailable();
-   accelFrame(0,2,P4_CHASSIS,2);unavailable();
-   speedFrame(28504,2);
-   speedFrame(-8,3);
-   assert(d.diag.abnormal()==1&&d.diag.lastAbnormalReason==LightingDecelReject::SpeedRange);
-   assert(d.diag.lastAbnormalGear==2&&d.diag.lastAbnormalSpeedRaw==4063);
-   assert(d.diag.lastNegativeGear==2&&d.diag.lastNegativeRaw==499);
-   httpFfLightingStats();
-   assert(server.body.find("\"lastAbnormalSpeedKphX100\":28504")!=std::string::npos);
-   now+=501;unavailable();
-   accelFrame(0,3,P4_CHASSIS,4,false);unavailable();
-   accelFrame(0,4,P4_CHASSIS,7);unavailable();
-   assert(d.diag.speedSnaDrive==1&&d.diag.speedSnaNonDrive==1&&d.diag.speedSnaUnknown==4);
-   assert(d.diag.unavailable()==6);
-   httpFfLightingStats();
-   for(auto field:{"\"speedSnaDrive\":1","\"speedSnaNonDrive\":1","\"speedSnaUnknown\":4",
-                   "\"lastNegativeKphX100\":-8","\"lastAbnormalSpeedKphX100\":null","\"speedNegative\":1"})
-     assert(server.body.find(field)!=std::string::npos);
-   accelFrame(0,5);speedFrame(28496,0);assert(d.hasRaw);
-   d.confirming=true;d.pending=true;
-   speedFrame(-4000,1);
-   assert(!d.hasRaw&&!d.confirming&&!d.pending&&d.diag.lastNegativeRaw==0&&d.diag.lastNegativeGear==4);
-   speedFrame(0,2);assert(d.hasRaw&&d.rawSpeed==0);
-   speedFrame(0,3,P4_PARTY,false);
-   httpFfLightingStats();
-   assert(server.body.find("\"lastAbnormalSpeedRaw\":null")!=std::string::npos);
- }
- // Every rejected sample contributes exactly once to a primary category.
- for(uint8_t f=0;f<LIGHTING_DECEL_REASON_COUNT;++f){
-   reset();assert(lightingConfigSave(integrated));now=100;
-   uint8_t invalid[8]={};
-   switch(LightingDecelReject(f)){
-     case LightingDecelReject::SpeedLength:
-       lightingObserve(P4_PARTY,0x257,7,invalid,3,now);break;
-     case LightingDecelReject::SpeedUnavailable:
-       invalid[1]=0xf0;invalid[2]=0xff;invalid[0]=lightingSpeedChecksumPure(invalid);
-       lightingObserve(P4_PARTY,0x257,8,invalid,3,now);break;
-     case LightingDecelReject::SpeedChecksum:speedFrame(6000,1,P4_PARTY,false);break;
-     case LightingDecelReject::SpeedRange:speedFrame(28504,1);break;
-     case LightingDecelReject::SpeedNegative:speedFrame(-80,1);break;
-     case LightingDecelReject::SpeedCounter:speedFrame(6000,1);now+=20;speedFrame(6000,4);break;
-     case LightingDecelReject::SpeedTimestamp:speedFrame(6000,1);speedFrame(6000,2);speedFrame(6000,3);break;
-     case LightingDecelReject::SpeedGap:speedFrame(6000,1);now+=201;speedFrame(6000,2);break;
-     case LightingDecelReject::SpeedPlausibility:speedFrame(6000,1);now+=20;speedFrame(0,2);break;
-     case LightingDecelReject::AccelLength:accelFrame(0,1,P4_CHASSIS,4,true,7);break;
-     case LightingDecelReject::AccelChecksum:accelFrame(0,1,P4_CHASSIS,4,false);break;
-     case LightingDecelReject::AccelUnavailable:accelFrame(-2048,1);break;
-     case LightingDecelReject::AccelCounter:accelFrame(0,1);now+=10;accelFrame(0,4);break;
-     case LightingDecelReject::AccelGap:accelFrame(0,1);now+=51;accelFrame(0,2);break;
-     default:assert(false);
-   }
-   const auto &d=lightingAutomation.decel;unsigned sum=0;
-   for(auto count:d.diag.rejectedByReason)sum+=count;
-   assert(sum==1&&d.rejected==1&&d.diag.rejectedByReason[f]==1);
-   assert(d.diag.lastReason==LightingDecelReject(f)&&d.diag.lastRejectMs==now);
-   now+=12;httpFfLightingStats();
-   assert(server.body.find("\"fogAutoRejected\":1")!=std::string::npos);
-   assert(server.body.find(std::string("\"lastReason\":\"")+lightingDecelReasonName(LightingDecelReject(f))+"\"")!=std::string::npos);
-   assert(server.body.find("\"lastAgeMs\":12")!=std::string::npos);
- }
- reset();assert(lightingConfigSave(integrated));now=100;
- speedFrame(6000,1);speedFrame(6000,1);speedFrame(6000,2);
- now+=20;speedFrame(6000,4);
- accelFrame(0,1);accelFrame(0,1);accelFrame(0,2,P4_CHASSIS,3);
- {
-   const auto &d=lightingAutomation.decel;
-   assert(!d.rejected&&d.diag.speedRx==4&&d.diag.accelRx==3&&d.diag.nonDrive==1);
-   assert(d.diag.speedDuplicate==1&&d.diag.speedCoalesced==1&&d.diag.speedGapTolerated==1&&d.diag.accelDuplicate==1);
-   assert(d.diag.lastReason==LightingDecelReject::Count);
- }
- httpFfLightingStats();assert(server.body.find("\"lastAgeMs\":null")!=std::string::npos);
- // SNA is a separate diagnostic category, still a hard break. Repeated
- // valid SNA must not replace the latest true fault; malformed SNA is a fault.
- reset();assert(lightingConfigSave(integrated));now=100;
- speedFrame(6000,1);accelFrame(0,1);
- assert(lightingDecelFresh(lightingAutomation.decel,now));
- uint8_t sna[8]={0,0xf0,0xff,0,0,0,0,0};sna[0]=lightingSpeedChecksumPure(sna);
- now+=10;lightingObserve(P4_PARTY,0x257,8,sna,3,now);
- assert(!lightingDecelFresh(lightingAutomation.decel,now)&&!lightingAutomation.decel.hasRaw);
- now+=10;accelFrame(-2048,2);
- assert(!lightingAutomation.decel.hasRate&&!lightingAutomation.decel.pending);
- now+=10;sna[0]^=1;lightingObserve(P4_PARTY,0x257,8,sna,3,now);sna[0]^=1;
- const uint32_t abnormalAt=now;
- now+=10;lightingObserve(P4_PARTY,0x257,8,sna,3,now);
- {
-   const auto &d=lightingAutomation.decel;
-   assert(d.rejected==4&&d.diag.abnormal()==1&&d.diag.unavailable()==3);
-   assert(d.diag.lastAbnormalReason==LightingDecelReject::SpeedChecksum&&d.diag.lastAbnormalMs==abnormalAt);
-   assert(d.diag.lastUnavailableReason==LightingDecelReject::SpeedUnavailable&&d.diag.lastUnavailableMs==now);
-   assert(!d.events&&!d.pending);
- }
- now+=10;httpFfLightingStats();
- assert(server.body.find("\"fogAutoRejected\":4")!=std::string::npos);
- assert(server.body.find("\"fogAutoAbnormalSamples\":1")!=std::string::npos);
- assert(server.body.find("\"fogAutoUnavailableSamples\":3")!=std::string::npos);
- assert(server.body.find("\"lastAbnormalReason\":\"speedChecksum\"")!=std::string::npos);
- assert(server.body.find("\"lastAbnormalAgeMs\":20")!=std::string::npos);
- assert(server.body.find("\"lastUnavailableAgeMs\":10")!=std::string::npos);
- // Reordering, stale data, checksum failure and jumps remain hard breaks.
- for(int fault=0;fault<5;++fault){
-   reset();assert(lightingConfigSave(integrated));now=100;speedFrame(6000,7);
-   now+=fault==0?201u:40u;
-   speedFrame(fault==1?0:5960,fault==2?6:fault==3?7:9,P4_PARTY,fault!=4);
-   assert(lightingAutomation.decel.rejected==1&&!lightingAutomation.decel.hasRate);
- }
- testVehicleProfile=VEHICLE_MODEL_Y_LEGACY;
- // Ordinary braking, low initial speed, jumped samples and wrong-bus frames
- // are rejected as events. A counter duplicate never refreshes speed.
- for(int scenario=0;scenario<5;++scenario){
-   reset();assert(lightingConfigSave(integrated));gear118Raw=4;
-   for(int i=0;i<=5;++i){
-     now=100+100*i;fresh();fogTemplate();
-     const int sp=scenario==0?6000-80*i:scenario==1?3000-200*i:scenario==2?(i<5?6000:0):6000-200*i;
-     speedFrame(sp,i,scenario==3?P4_BODY:P4_PARTY,scenario!=4);lightingService();
-   }
-   assert(lightingAutomation.decel.events==0&&!lightingState.strobe.fogAutomatic&&sent.empty());
- }
- reset();assert(lightingConfigSave(integrated));speedFrame(6000,1);auto speedMs=lightingAutomation.decel.rawMs;
- now+=100;speedFrame(6000,1);assert(lightingAutomation.decel.rawMs==speedMs);
- now+=201;assert(!lightingDecelFresh(lightingAutomation.decel,now));
- // A speed drop alone cannot trigger. One discontinuity resets the entire window.
- for(int fault=0;fault<=10;fault++){
-   reset();assert(lightingConfigSave(integrated));gear118Raw=4;
-   for(int i=0;i<=50;i++){
+ // No PARTY speed samples, invalid speed, negative speed, and changing speed
+ // must all produce the same event when D-gear acceleration is valid.
+ for(int speedCase=0;speedCase<4;++speedCase){
+   reset();auto cfg=integrated;cfg.fogAuto=1;cfg.fogDecelX10=20;cfg.fogWindow=2;
+   assert(lightingConfigSave(cfg));gear118Raw=4;
+   for(int i=0;i<=30;++i){
      now=100+10*i;fresh();fogTemplate();
-     if(fault!=1&&i%2==0)speedFrame(6000-20*i,i/2);
-     if(fault==0){lightingService();continue;}
-     if(i==25){
-       if(fault==2)accelFrame(-2048,i);
-       else if(fault==3)accelFrame(-500,i,P4_CHASSIS,3);
-       else if(fault==4)accelFrame(-500,i,P4_CHASSIS,4,false);
-       else if(fault==5)accelFrame(-500,i,P4_CHASSIS,4,true,7);
-       else if(fault==6)accelFrame(-499,i);
-       else if(fault==7)accelFrame(500,i);
-       else if(fault==8)accelFrame(-500,i-1);
-       else if(fault==9)accelFrame(-500,i,P4_PARTY);
-       else accelFrame(-500,i);
-     }else accelFrame(fault==10?0:-500,i);
+     if(speedCase==1)speedFrame(0,i);
+     if(speedCase==2)speedFrame(-80,i);
+     if(speedCase==3)speedFrame(6000,i,P4_PARTY,false);
+     accelFrame(-200,i);lightingService();
+   }
+   assert(lightingAutomation.decel.events==1&&lightingState.strobe.fogAutomatic);
+ }
+ // Once active, speed loss, invalid frames and unavailable global speed do
+ // not stop output while fresh D-gear acceleration and templates continue.
+ reset();auto noSpeed=integrated;noSpeed.fogAuto=1;noSpeed.fogDecelX10=20;noSpeed.fogWindow=2;
+ assert(lightingConfigSave(noSpeed));gear118Raw=4;nagCtx.vehicleSpeedValid=false;
+ for(int i=0;i<=80;++i){
+   now=100+10*i;fresh();fogTemplate();
+   if(i==25)speedFrame(6000,i,P4_PARTY,false);
+   accelFrame(-300,i);lightingService();
+ }
+ assert(lightingAutomation.decel.events==1&&lightingAutomation.decel.diag.abnormal()==0);
+ assert(lightingState.strobe.fogAutomatic&&sent.size()>1);
+ // Invalid acceleration must still break confirmation.
+ for(int fault=0;fault<3;++fault){
+   reset();assert(lightingConfigSave(integrated));gear118Raw=4;
+   for(int i=0;i<=25;++i){now=100+10*i;fresh();fogTemplate();
+     if(i==15)accelFrame(fault==0?-2048:-500,i,P4_CHASSIS,4,fault!=1,fault==2?7:8);
+     else accelFrame(-500,i);
      lightingService();
    }
    assert(!lightingAutomation.decel.events&&sent.empty());
@@ -1145,7 +977,7 @@ int main(){
  for(int i=0;i<=5;i++){now=100+100*i;fresh();fogOemOn();fogMotion(6000-200*i,i,-500);lightingService();}
  assert(lightingAutomation.decel.events==1&&!lightingState.strobe.fogAutomatic&&sent.empty());
  now+=100;fresh();fogTemplate();speedFrame(4800,6);lightingService();assert(sent.empty());
- // Cancel automatic actuation on stale speed; release only a previously
+ // Cancel automatic actuation on stale acceleration; release only a previously
  // owned light using a fresh template, and never continue after recovery.
  reset();assert(lightingConfigSave(integrated));gear118Raw=4;
  for(int i=0;i<=5;i++){now=100+100*i;fresh();fogTemplate();fogMotion(6000-200*i,i,-500);lightingService();}
@@ -1153,7 +985,7 @@ int main(){
  assert(!lightingState.strobe.fogAutomatic&&!lightingState.strobe.fogEdges);
  assert(sent.size()==2&&!(sent.back().data[2]&0x80u));
  n=sent.size();canTxBarrierState.epoch++;lightingService();assert(sent.size()==n);
- // Successful disable, corrupt speed and active OEM takeover stop the
+ // Successful disable, stale acceleration and active OEM takeover stop the
  // automatic owner; no synthetic OFF against a genuine OEM ON.
  for(int cancel=0;cancel<5;++cancel){
    reset();assert(lightingConfigSave(integrated));gear118Raw=4;

@@ -914,7 +914,7 @@ body.p4-2027 #preheatRaw .listkey{overflow-wrap:anywhere}
 <div class="labControlRow"><div><div class="labControlTitle">呼吸最低亮度</div><div class="labControlSub">设为 0 时完全熄灭。</div></div><div class="labRangeWrap"><input aria-label="Breath low brightness" class="labRange" id="lightingAmbientLo" type="range" min="0" max="128" step="1" value="0" disabled/><div class="labRangeVal" id="lightingAmbientLoVal">0%</div></div></div>
 <div class="labControlRow"><div><div class="labControlTitle">呼吸速度</div><div class="labControlSub">100% 表示跟随转向灯节奏。</div></div><div class="labRangeWrap"><input aria-label="Breath speed" class="labRange" id="lightingAmbientRate" type="range" min="20" max="200" step="10" value="100" disabled/><div class="labRangeVal" id="lightingAmbientRateVal">1.0×</div></div></div>
 </section>
-<section class="card"><div class="labControlRow"><div><div class="labControlTitle">急减速后雾灯爆闪</div><div class="labControlSub">D 挡下读取原车纵向加速度（0x118），减速度连续达标后触发，不依赖刹车踏板；独立事件追加次数，默认每次追加 5 次，剩余上限 30 次。默认关闭，仅供封闭场地测试，勿在公共道路使用。</div></div><label class="toggle"><input id="lightingFogAuto" aria-label="急减速后雾灯爆闪" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div class="labControlTitle">最低起始车速</div><select id="lightingFogMinKph" aria-label="最低起始车速" class="selectArrow labSelect" disabled><option value="10" selected>10 km/h</option><option value="20">20 km/h</option><option value="30">30 km/h</option><option value="40">40 km/h</option><option value="50">50 km/h</option><option value="60">60 km/h</option><option value="70">70 km/h</option><option value="80">80 km/h</option><option value="90">90 km/h</option><option value="100">100 km/h</option><option value="110">110 km/h</option><option value="120">120 km/h</option></select></div><div class="labControlRow"><div class="labControlTitle">减速度阈值</div><select id="lightingFogDecel" aria-label="减速度阈值" class="selectArrow labSelect" disabled><option value="5">0.5 m/s²</option><option value="10">1.0 m/s²</option><option value="15">1.5 m/s²</option><option value="20" selected>2.0 m/s²</option><option value="25">2.5 m/s²</option><option value="30">3.0 m/s²</option><option value="35">3.5 m/s²</option><option value="40">4.0 m/s²</option><option value="45">4.5 m/s²</option><option value="50">5.0 m/s²</option><option value="55">5.5 m/s²</option><option value="60">6.0 m/s²</option><option value="65">6.5 m/s²</option><option value="70">7.0 m/s²</option><option value="75">7.5 m/s²</option><option value="80">8.0 m/s²</option></select></div><div class="labControlRow"><div class="labControlTitle">连续达标时间</div><select id="lightingFogWindow" aria-label="连续达标时间" class="selectArrow labSelect" disabled><option value="1">100 ms</option><option value="2" selected>200 ms</option><option value="3">300 ms</option><option value="4">400 ms</option><option value="5">500 ms</option><option value="6">600 ms</option><option value="7">700 ms</option><option value="8">800 ms</option></select></div><div class="labControlRow"><div class="labControlTitle">每次急减速追加次数</div><select id="lightingFogAutoCount" aria-label="每次急减速追加次数" class="selectArrow labSelect" disabled><option value="1">1 次</option><option value="3">3 次</option><option value="5">5 次</option><option value="10">10 次</option><option value="15">15 次</option><option value="20">20 次</option><option value="25">25 次</option><option value="30">30 次</option></select></div><div class="labControlRow"><div class="labControlTitle">冷却时间</div><select id="lightingFogCooldown" aria-label="冷却时间" class="selectArrow labSelect" disabled><option value="1">1 秒</option><option value="2">2 秒</option><option value="3">3 秒</option><option value="5">5 秒</option><option value="10">10 秒</option><option value="20">20 秒</option><option value="30">30 秒</option><option value="40">40 秒</option><option value="50">50 秒</option><option value="60">60 秒</option></select></div><div class="softNote">低阈值可能在轻微减速时触发，仅供封闭场地测试。</div><div class="softNote" id="lightingFogAutoStatus" role="status">加载中…</div><div class="softNote" id="lightingFogComparison" style="white-space:pre-line" hidden></div><div class="softNote" id="lightingFogAutoDiagnostic" role="status">减速度：— · 事件：—</div></section>
+<section class="card"><div class="labControlRow"><div><div class="labControlTitle">急减速后雾灯爆闪</div><div class="labControlSub">D 挡下读取原车纵向加速度（0x118），减速度连续达标后触发，不检测车速或刹车踏板；独立事件追加次数，默认每次追加 5 次，剩余上限 30 次。默认关闭，仅供封闭场地测试，勿在公共道路使用。</div></div><label class="toggle"><input id="lightingFogAuto" aria-label="急减速后雾灯爆闪" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div class="labControlTitle">减速度阈值</div><select id="lightingFogDecel" aria-label="减速度阈值" class="selectArrow labSelect" disabled><option value="5">0.5 m/s²</option><option value="10">1.0 m/s²</option><option value="15">1.5 m/s²</option><option value="20" selected>2.0 m/s²</option><option value="25">2.5 m/s²</option><option value="30">3.0 m/s²</option><option value="35">3.5 m/s²</option><option value="40">4.0 m/s²</option><option value="45">4.5 m/s²</option><option value="50">5.0 m/s²</option><option value="55">5.5 m/s²</option><option value="60">6.0 m/s²</option><option value="65">6.5 m/s²</option><option value="70">7.0 m/s²</option><option value="75">7.5 m/s²</option><option value="80">8.0 m/s²</option></select></div><div class="labControlRow"><div class="labControlTitle">连续达标时间</div><select id="lightingFogWindow" aria-label="连续达标时间" class="selectArrow labSelect" disabled><option value="1">100 ms</option><option value="2" selected>200 ms</option><option value="3">300 ms</option><option value="4">400 ms</option><option value="5">500 ms</option><option value="6">600 ms</option><option value="7">700 ms</option><option value="8">800 ms</option></select></div><div class="labControlRow"><div class="labControlTitle">每次急减速追加次数</div><select id="lightingFogAutoCount" aria-label="每次急减速追加次数" class="selectArrow labSelect" disabled><option value="1">1 次</option><option value="3">3 次</option><option value="5">5 次</option><option value="10">10 次</option><option value="15">15 次</option><option value="20">20 次</option><option value="25">25 次</option><option value="30">30 次</option></select></div><div class="labControlRow"><div class="labControlTitle">冷却时间</div><select id="lightingFogCooldown" aria-label="冷却时间" class="selectArrow labSelect" disabled><option value="1">1 秒</option><option value="2">2 秒</option><option value="3">3 秒</option><option value="5">5 秒</option><option value="10">10 秒</option><option value="20">20 秒</option><option value="30">30 秒</option><option value="40">40 秒</option><option value="50">50 秒</option><option value="60">60 秒</option></select></div><div class="softNote">低阈值可能在轻微减速时触发，仅供封闭场地测试。</div><div class="softNote" id="lightingFogAutoStatus" role="status">加载中…</div><div class="softNote" id="lightingFogAutoDiagnostic" role="status">减速度：— · 事件：—</div></section>
 <section class="card"><div class="labControlRow"><div><div class="labControlTitle">盲区氛围灯</div><div class="labControlSub">按告警方向点亮所选区域，双侧告警时两侧均提示。整侧包含仪表台和前后车门。仅作辅助提示，分区效果需验证。</div></div><label class="toggle"><input id="lightingBlind" aria-label="盲区氛围灯" type="checkbox" disabled/><span class="track"></span></label></div><div class="labControlRow"><div class="labControlTitle">点亮范围</div><select id="lightingBlindScope" aria-label="盲区点亮范围" class="selectArrow labSelect" disabled><option value="0">仅仪表台</option><option value="1">仅前车门</option><option value="2">仪表台＋前车门</option><option value="3">整侧氛围灯</option></select></div><div class="labControlRow"><div class="labControlTitle">提示颜色</div><select id="lightingBlindColor" aria-label="提示颜色" class="selectArrow labSelect" disabled><option value="1">暖白</option><option value="2">蓝色</option><option value="3">紫色</option><option value="4">品红</option><option value="5">红色</option><option value="6">橙色</option><option value="7">薄荷绿</option></select></div><div class="labControlRow"><div class="labControlTitle">白天亮度</div><select id="lightingBlindDay" aria-label="白天亮度" class="selectArrow labSelect" disabled><option value="0">0%</option><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option></select></div><div class="labControlRow"><div class="labControlTitle">夜间亮度</div><select id="lightingBlindNight" aria-label="夜间亮度" class="selectArrow labSelect" disabled><option value="0">0%</option><option value="10">10%</option><option value="20">20%</option><option value="30">30%</option><option value="40">40%</option><option value="50">50%</option><option value="60">60%</option><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option></select></div><div class="labControlRow"><div class="labControlTitle">无告警确认时间</div><select id="lightingBlindClearTicks" class="selectArrow labSelect" disabled><option value="1">100 毫秒</option><option value="2">200 毫秒</option><option value="3" selected>300 毫秒</option><option value="4">400 毫秒</option><option value="5">500 毫秒</option><option value="6">600 毫秒</option><option value="7">700 毫秒</option><option value="8">800 毫秒</option><option value="9">900 毫秒</option><option value="10">1000 毫秒</option></select></div><div class="labControlRow"><div class="labControlTitle">信号保持上限</div><select id="lightingBlindHoldTicks" class="selectArrow labSelect" disabled><option value="3">300 毫秒</option><option value="4">400 毫秒</option><option value="5" selected>500 毫秒</option><option value="6">600 毫秒</option><option value="7">700 毫秒</option><option value="8">800 毫秒</option><option value="9">900 毫秒</option><option value="10">1000 毫秒</option><option value="11">1100 毫秒</option><option value="12">1200 毫秒</option><option value="13">1300 毫秒</option><option value="14">1400 毫秒</option><option value="15">1500 毫秒</option><option value="16">1600 毫秒</option><option value="17">1700 毫秒</option><option value="18">1800 毫秒</option><option value="19">1900 毫秒</option><option value="20">2000 毫秒</option></select></div><div class="softNote">保持上限须比确认时间至少长 200 毫秒；调整较长确认时间时请先增加保持上限。</div><div class="softNote" id="lightingBlindStatus" role="status">待验证</div><div class="softNote" id="lightingBlindDiagnostic" role="status">PARTY 左 / 右：—</div></section>
 <div class="softNote" id="lightingStatus" role="status">加载中…</div>
 </div></section>
@@ -1254,7 +1254,7 @@ function lightingSetValue(id,value){const e=$(id);if(e&&value!==undefined&&value
 function lightingSetDisabled(id,disabled){const e=$(id);if(e)e.disabled=!!disabled;}
 const ambientSettingFields={
   blind:['lightingBlind',false],blindScope:['lightingBlindScope',0],blindColor:['lightingBlindColor',5],blindDay:['lightingBlindDay',100],blindNight:['lightingBlindNight',60],blindClearTicks:['lightingBlindClearTicks',3],blindHoldTicks:['lightingBlindHoldTicks',5],
-  fogAuto:['lightingFogAuto',false],fogMinKph:['lightingFogMinKph',10],fogDecelX10:['lightingFogDecel',20],
+  fogAuto:['lightingFogAuto',false],fogDecelX10:['lightingFogDecel',20],
   fogWindow:['lightingFogWindow',2],fogAutoCount:['lightingFogAutoCount',5],fogCooldown:['lightingFogCooldown',10]
 };
 function renderAmbientSettings(s,busy){
@@ -1267,7 +1267,7 @@ function renderAmbientSettings(s,busy){
       const val=String(s?.[key]??fallback);
       // Preserve exact API settings, even if not aligned to 10% UI steps.
       if(e.options&&!Array.from(e.options).some(o=>o.value===val)){
-        const option=document.createElement('option');option.value=val;option.textContent=key==='fogMinKph'?val+' km/h':key==='fogDecelX10'?(Number(val)/10).toFixed(1)+' m/s²':key==='fogWindow'?Number(val)*100+' ms':key==='fogAutoCount'?val+' 次':key==='fogCooldown'||key.endsWith('Sec')?val+' 秒':val+'%';e.appendChild(option);
+        const option=document.createElement('option');option.value=val;option.textContent=key==='fogDecelX10'?(Number(val)/10).toFixed(1)+' m/s²':key==='fogWindow'?Number(val)*100+' ms':key==='fogAutoCount'?val+' 次':key==='fogCooldown'||key.endsWith('Sec')?val+' 秒':val+'%';e.appendChild(option);
       }
       e.value=val;
     }
@@ -1321,54 +1321,21 @@ function renderAmbientSettings(s,busy){
     else if(s.fogAutoOutputSupported!==true)fog.textContent='只读监测 · 当前车型不支持后雾灯输出';
     else if(!s.fogAuto)fog.textContent='未启用';
     else if(s.fogAutoRunning)fog.textContent='爆闪请求中 · 剩余 '+String(s.fogRemaining??0)+' 次（非物理反馈）';
-    else if(!s.fogAutoRateValid)fog.textContent='等待 D 挡纵向加速度（0x118）和车速（0x257）';
+    else if(!s.fogAutoRateValid)fog.textContent='等待 D 挡纵向加速度（0x118）';
     else fog.textContent='待机 · 封闭场地测试';
-  }
-  const compare=$('lightingFogComparison'),c=s?.fogAutoComparison;
-  if(compare){
-    compare.hidden=!c;
-    compare.textContent='';
-    if(c){
-      const why={speed:'等待有效车速',gear:'等待 D 挡',accel:'等待有效加速度',collecting:'正在采集完整窗口'};
-      const rate=v=>Number.isFinite(v)?(v/100).toFixed(2):'—';
-      const row=p=>'0x118 均值 '+rate(p?.accelX100)+' · 0x257 差分 '+rate(p?.speedX100)+' · 差值 '+rate(p?.deltaX100);
-      const lines=['减速度对照（m/s²，减速为正，差值为前者减后者）',
-        (c.current?c.current.windowMs+' ms · ':'')+row(c.current),
-        '有效对照 '+c.pairs+' 组'+(c.status==='ready'?'':' · '+(why[c.status]||'等待数据'))];
-      if(c.peak)lines.push('车速差分峰值时（'+(c.peak.ageMs/1000).toFixed(1)+' 秒前，'+c.peak.windowMs+' ms）',row(c.peak));
-      compare.textContent=lines.join('\n');
-    }
   }
   const fd=$('lightingFogAutoDiagnostic');if(fd)fd.textContent='减速度：'+(s?.fogAutoRateValid===true&&Number.isFinite(s.fogAutoDecelX10)?(s.fogAutoDecelX10/10).toFixed(1)+' m/s²':'—')+' · 事件：'+String(s?.fogAutoEvents??'—')+' · 异常样本：'+String(s?.fogAutoAbnormalSamples??s?.fogAutoRejected??'—')+(s?.fogAutoAbnormalSamples==null&&s?.fogAutoRejected!=null?'（含不可用）':'');
   if(fd&&s?.fogAutoDiagnostic){
     const d=s.fogAutoDiagnostic;
-    const labels={speedLength:'长度',speedUnavailable:'不可用',speedChecksum:'校验和',speedRange:Number.isInteger(d.speedNegative)?'超上限':'范围',
-      speedCounter:'计数器',speedTimestamp:'同毫秒',speedGap:'超间隔',speedPlausibility:'变化合理性',
-      accelLength:'长度',accelChecksum:'校验和',accelUnavailable:'不可用',accelCounter:'计数器',accelGap:'超间隔'};
+    const labels={accelLength:'长度',accelChecksum:'校验和',accelUnavailable:'不可用',accelCounter:'计数器',accelGap:'超间隔'};
     const val=k=>Number.isInteger(d[k])&&d[k]>=0?String(d[k]):'—';
-    const split=Number.isInteger(s.fogAutoAbnormalSamples)&&Number.isInteger(s.fogAutoUnavailableSamples);
-    const group=prefix=>Object.keys(labels).filter(k=>k.startsWith(prefix)&&(!split||!k.endsWith('Unavailable'))).map(k=>labels[k]+' '+val(k)).join(' / ');
-    const describe=k=>Object.prototype.hasOwnProperty.call(labels,k)?(k.startsWith('speed')?'车速':'加速度')+' '+labels[k]:'无';
-    const last=describe(split?d.lastAbnormalReason:d.lastReason);
-    const age=split?d.lastAbnormalAgeMs:d.lastAgeMs;
-    const unavailable=describe(d.lastUnavailableReason);
+    const describe=k=>Object.prototype.hasOwnProperty.call(labels,k)?'加速度 '+labels[k]:'无';
+    const last=describe(d.lastAbnormalReason),unavailable=describe(d.lastUnavailableReason);
     const ageText=(label,ms)=>label!=='无'&&Number.isFinite(ms)?'（'+(ms/1000).toFixed(1)+'秒前）':'';
-    if(split)fd.textContent+=' · 信号不可用：'+s.fogAutoUnavailableSamples+'（车速 '+val('speedUnavailable')+' / 加速度 '+val('accelUnavailable')+'）';
-    const gear=g=>({1:'P 挡',2:'R 挡',3:'N 挡',4:'D 挡'})[g]||'挡位未知';
-    const sample=(prefix,g)=>{
-      const raw=d[prefix+'Raw'],v=d[prefix+'KphX100'];
-      return '〔'+gear(g)+(Number.isInteger(raw)&&Number.isInteger(v)?' · raw '+raw+' · '+(v/100).toFixed(2)+' km/h':'')+'〕';
-    };
-    if(Number.isInteger(d.speedNegative)){
-      fd.textContent+=' · 车速不可用分布〔D 挡 '+val('speedSnaDrive')+' / 非 D 挡 '+val('speedSnaNonDrive')+' / 挡位未知 '+val('speedSnaUnknown')+'〕'+
-        ' · 负车速 '+val('speedNegative')+(d.speedNegative?' · 最近负车速'+sample('lastNegative',d.lastNegativeGear):'');
-    }
-    const context=last!=='无'&&Number.isInteger(d.lastAbnormalGear)?sample('lastAbnormalSpeed',d.lastAbnormalGear):'';
-    fd.textContent+=' · 车速 RX '+val('speedRx')+'〔'+group('speed')+'〕'+
-      ' · 加速度 RX '+val('accelRx')+'〔'+group('accel')+'〕'+
-      ' · 非D字段 '+val('nonDrive')+' · 重复车速/加速度 '+val('speedDuplicate')+'/'+val('accelDuplicate')+
-      ' · 车速容错 '+val('speedGapTolerated')+' · 同毫秒合并 '+val('speedCoalesced')+
-      ' · 最近异常：'+last+ageText(last,age)+context+(split?' · 最近不可用：'+unavailable+ageText(unavailable,d.lastUnavailableAgeMs):'');
+    fd.textContent+=' · 信号不可用：'+String(s.fogAutoUnavailableSamples??'—')+
+      ' · 加速度 RX '+val('accelRx')+'〔长度 '+val('accelLength')+' / 校验和 '+val('accelChecksum')+' / 计数器 '+val('accelCounter')+' / 超间隔 '+val('accelGap')+'〕'+
+      ' · 非D字段 '+val('nonDrive')+' · 重复加速度 '+val('accelDuplicate')+
+      ' · 最近异常：'+last+ageText(last,d.lastAbnormalAgeMs)+' · 最近不可用：'+unavailable+ageText(unavailable,d.lastUnavailableAgeMs);
   }
 }
 function renderLighting(s){

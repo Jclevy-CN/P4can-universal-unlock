@@ -138,14 +138,14 @@ static inline LightingAmbientBlindSample lightingAmbientBlindSnapshot(uint32_t n
 }
 // Canonical byte-only schema; older individual keys are read-only migration inputs.
 // Persist speed in km/h, deceleration in tenths of m/s² and window in 100 ms ticks.
-static constexpr uint8_t FOG_MIN_KPH=10, FOG_MIN_DECEL_X10=5, FOG_DEFAULT_DECEL_X10=20, FOG_MIN_WINDOW=1;
+static constexpr uint8_t FOG_MIN_DECEL_X10=5, FOG_DEFAULT_DECEL_X10=20, FOG_MIN_WINDOW=1;
 struct LightingConfig {
   uint8_t version=11, apBeam=0, brakeMode=0, high=0, fog=0,
       highSec=6, fogSec=6, highTrig=0, fogTrig=1, half=70, share=50,
       ambient=0, preset=5, mode=0, hi=255, lo=0, rate=100, color2=0;
   uint8_t blind=0, blindColor=5, blindDay=100, blindNight=60;
   uint8_t blindScope=BLIND_FRONT_AND_PANELS, blindClearTicks=3, blindHoldTicks=5, reserved[5]={};
-  uint8_t fogAuto=0, fogMinKph=FOG_MIN_KPH, fogDecelX10=FOG_DEFAULT_DECEL_X10, fogWindow=2, fogAutoCount=5, fogCooldown=10;
+  uint8_t fogAuto=0, reservedFogMinKph=10, fogDecelX10=FOG_DEFAULT_DECEL_X10, fogWindow=2, fogAutoCount=5, fogCooldown=10;
 };
 static_assert(sizeof(LightingConfig)==36,"lighting record format");
 static constexpr configtxn::Keys lightingConfigKeys{"ltCfgA","ltCfgB","ltCfgCommit"};
@@ -168,7 +168,7 @@ static bool lightingConfigValid(const LightingConfig &c){
     c.blind<=1&&c.blindScope<=BLIND_FULL_SIDE&&c.blindClearTicks>=1&&c.blindClearTicks<=10&&
     c.blindHoldTicks>=3&&c.blindHoldTicks<=20&&c.blindHoldTicks>=c.blindClearTicks+2u&&
     lightingAmbientPresetValidPure(c.blindColor)&&c.blindDay<=100&&c.blindNight<=100&&
-    c.fogAuto<=1&&c.fogMinKph>=FOG_MIN_KPH&&c.fogMinKph<=120&&
+    c.fogAuto<=1&&
     c.fogDecelX10>=FOG_MIN_DECEL_X10&&c.fogDecelX10<=80&&c.fogWindow>=FOG_MIN_WINDOW&&c.fogWindow<=8&&
     c.fogAutoCount>=1&&c.fogAutoCount<=LIGHTING_FOG_AUTO_MAX_COUNT&&c.fogCooldown>=1&&c.fogCooldown<=60;
 }
@@ -287,9 +287,9 @@ static bool lightingConfigSave(const LightingConfig &candidate){
     lightingAutomation.epoch=canTxBarrierState.epoch;
     lightingAutomation.decel=decelBeforeSave;
     lightingDecelBreakConfirmation(lightingAutomation.decel);
-    if(previousConfig.fogMinKph!=candidate.fogMinKph||previousConfig.fogDecelX10!=candidate.fogDecelX10||
+    if(previousConfig.fogDecelX10!=candidate.fogDecelX10||
        previousConfig.fogWindow!=candidate.fogWindow){
-      lightingDecelClearSamples(lightingAutomation.decel);
+      lightingDecelBreakConfirmation(lightingAutomation.decel);
       lightingAutomation.decel.hasRate=false;
     }
   }
@@ -455,13 +455,10 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
   if(lightingAutomation.epoch==epoch){
     if(id==0x2d3u&&bus==P4_CHASSIS)lightingSolarObservePure(lightingAutomation.solar,data,dlc,ms);
     if(id==0x39bu&&bus<3u)lightingBlindObservePure(lightingAutomation.blind[bus],data,dlc,ms,uint32_t(lightingAmbientConfig.blindClearTicks)*100u);
-    if(id==0x257u&&bus==P4_PARTY){
-      const auto &c=lightingAmbientConfig;
-      lightingDecelSpeedPure(lightingAutomation.decel,data,dlc,ms,c.fogWindow);
-    }else if(id==0x118u&&bus==P4_CHASSIS){
+    if(id==0x118u&&bus==P4_CHASSIS){
       const auto &c=lightingAmbientConfig;
       lightingDecelAccelPure(lightingAutomation.decel,data,dlc,ms,lightingConfigOk&&c.fogAuto,
-          c.fogMinKph,c.fogDecelX10,c.fogWindow,c.fogCooldown);
+          c.fogDecelX10,c.fogWindow,c.fogCooldown);
     }
   }
   if(bus==P4_CHASSIS&&id==0x118u)lightingObserveAcceleration(s.brakeContext,data,dlc,ms);

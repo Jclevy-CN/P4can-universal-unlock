@@ -90,211 +90,50 @@ static inline bool lightingBlindWarningPure(const LightingBlindObservation &s,ui
   return lightingBlindFreshPure(s,now)&&(s.left==1u||s.left==2u||s.right==1u||s.right==2u);
 }
 
-// PARTY speed qualifies the start of an episode. Only CHASSIS DI_systemStatus
-// advances confirmation and rearm. Neither stream can refresh the other.
+// Automatic fog uses only validated CHASSIS acceleration in D gear.
 static constexpr uint32_t LIGHTING_ACCEL_MAX_AGE_MS=50u;
-// One primary reason per rejected sample; non-D and tolerated samples
-// remain separate from the existing rejection total.
-enum class LightingDecelReject : uint8_t {
-  SpeedLength, SpeedUnavailable, SpeedChecksum, SpeedRange, SpeedCounter,
-  SpeedTimestamp, SpeedGap, SpeedPlausibility, AccelLength, AccelChecksum,
-  AccelUnavailable, AccelCounter, AccelGap, SpeedNegative, Count
-};
+enum class LightingDecelReject : uint8_t { AccelLength, AccelChecksum, AccelUnavailable, AccelCounter, AccelGap, Count };
 static constexpr uint8_t LIGHTING_DECEL_REASON_COUNT=uint8_t(LightingDecelReject::Count);
 static inline const char *lightingDecelReasonName(LightingDecelReject reason){
-  static constexpr const char *names[]={
-    "speedLength","speedUnavailable","speedChecksum","speedRange","speedCounter",
-    "speedTimestamp","speedGap","speedPlausibility","accelLength","accelChecksum",
-    "accelUnavailable","accelCounter","accelGap","speedNegative"};
-  static_assert(sizeof(names)/sizeof(names[0])==LIGHTING_DECEL_REASON_COUNT,"reason count");
+  static constexpr const char *names[]={"accelLength","accelChecksum","accelUnavailable","accelCounter","accelGap"};
   const uint8_t i=uint8_t(reason);
   return i<LIGHTING_DECEL_REASON_COUNT?names[i]:"none";
 }
 struct LightingDecelDiagnostics {
-  uint32_t speedRx=0,accelRx=0,nonDrive=0,speedDuplicate=0,accelDuplicate=0;
-  uint32_t speedGapTolerated=0,speedCoalesced=0;
-  uint32_t speedSnaDrive=0,speedSnaNonDrive=0,speedSnaUnknown=0;
-  uint16_t lastAbnormalSpeedRaw=UINT16_MAX,lastNegativeRaw=UINT16_MAX;
-  uint8_t lastAbnormalGear=0,lastNegativeGear=0;
+  uint32_t accelRx=0,nonDrive=0,accelDuplicate=0;
   uint32_t rejectedByReason[LIGHTING_DECEL_REASON_COUNT]={};
   LightingDecelReject lastReason=LightingDecelReject::Count;
-  uint32_t lastRejectMs=0;
   LightingDecelReject lastAbnormalReason=LightingDecelReject::Count;
   LightingDecelReject lastUnavailableReason=LightingDecelReject::Count;
-  uint32_t lastAbnormalMs=0,lastUnavailableMs=0;
-  uint32_t unavailable() const {
-    return rejectedByReason[uint8_t(LightingDecelReject::SpeedUnavailable)]+
-      rejectedByReason[uint8_t(LightingDecelReject::AccelUnavailable)];
-  }
-  uint32_t abnormal() const {
-    uint32_t count=0;
-    for(uint8_t i=0;i<LIGHTING_DECEL_REASON_COUNT;++i)
-      if(i!=uint8_t(LightingDecelReject::SpeedNegative)&&i!=uint8_t(LightingDecelReject::SpeedUnavailable)&&i!=uint8_t(LightingDecelReject::AccelUnavailable))
-        count+=rejectedByReason[i];
-    return count;
-  }
-};
-// Read-only comparison. Adjacent windows use actual speed timestamps.
-// Keep signed centi-m/s^2 (positive means slowing down) for both channels.
-struct LightingDecelComparison {
-  struct Pair {
-    int32_t speed=0,accel=0;
-    uint32_t endMs=0,duration=0;
-    bool paired=false;
-  };
-  Pair latest={},peak={};
-  uint32_t startMs=0,integratedMs=0,pairs=0;
-  int32_t startSpeed=0,area=0;
-  bool started=false,tracking=false;
-  void breakAccel(){tracking=false;latest.paired=false;}
-  void breakSpeed(){started=false;tracking=false;latest=Pair{};}
-  static int32_t rounded(int32_t n,int32_t d){
-    return (n+(n<0?-d/2:d/2))/d;
-  }
-  // Hold the previous acceleration until the next accepted observation.
-  void integrate(uint32_t now,int16_t previous){
-    if(!tracking)return;
-    const uint32_t dt=now-integratedMs;
-    if(dt>LIGHTING_ACCEL_MAX_AGE_MS){breakAccel();return;}
-    area-=int32_t(previous)*int32_t(dt);
-    integratedMs=now;
-  }
-  void speedSample(uint32_t now,int32_t speed,bool fresh,int16_t accel){
-    const uint32_t dt=now-startMs;
-    if(started&&dt<200u)return;
-    if(started&&dt<=400u){
-      if(!fresh)breakAccel();
-      integrate(now,accel);
-      latest.endMs=now;latest.duration=dt;
-      latest.speed=rounded((startSpeed-speed)*10000,36*int32_t(dt));
-      latest.paired=tracking;
-      if(tracking){
-        latest.accel=rounded(area,int32_t(dt));
-        ++pairs;
-        if(latest.speed>peak.speed)peak=latest;
-      }
-    }
-    started=true;startMs=integratedMs=now;startSpeed=speed;area=0;tracking=fresh;
-  }
+  uint32_t lastRejectMs=0,lastAbnormalMs=0,lastUnavailableMs=0;
+  uint32_t unavailable()const{return rejectedByReason[uint8_t(LightingDecelReject::AccelUnavailable)];}
+  uint32_t abnormal()const{uint32_t n=0;for(uint8_t i=0;i<LIGHTING_DECEL_REASON_COUNT;++i)if(i!=uint8_t(LightingDecelReject::AccelUnavailable))n+=rejectedByReason[i];return n;}
 };
 struct LightingDecelState {
-  LightingDecelComparison comparison={};
-  uint8_t counter=0,accelCounter=0;
-  bool hasRaw=false,hasRate=false,latched=false,triggered=false,pending=false;
-  bool quiet=false,confirming=false;
-  bool gapInWindow=false,coalesced=false;
-  uint32_t gapMs=0,accelMs=0,startMs=0;
-  int32_t coalescedSpeed=0;
-  uint32_t rawMs=0,triggerMs=0,quietMs=0,events=0,rejected=0;
-  int32_t rawSpeed=0,decelX10=0;
+  uint8_t accelCounter=0;
+  bool hasRate=false,latched=false,triggered=false,pending=false,quiet=false,confirming=false;
+  uint32_t accelMs=0,startMs=0,triggerMs=0,quietMs=0,events=0,rejected=0;
+  int32_t decelX10=0;
   int16_t accelX100=0;
-  // Diagnostic context only. Never supplies gear for output authorization.
-  uint8_t sampleGear=0;
-  uint32_t sampleGearMs=0;
-  uint8_t diagnosticGear(uint32_t now) const {
-    return uint32_t(now-sampleGearMs)<=500u?sampleGear:0u;
-  }
   LightingDecelDiagnostics diag={};
 };
-static inline void lightingDecelReject(LightingDecelState &s,LightingDecelReject reason,uint32_t now,uint16_t speedRaw=UINT16_MAX){
-  ++s.rejected;
-  ++s.diag.rejectedByReason[uint8_t(reason)];
+static inline void lightingDecelReject(LightingDecelState &s,LightingDecelReject reason,uint32_t now){
+  ++s.rejected;++s.diag.rejectedByReason[uint8_t(reason)];
   s.diag.lastReason=reason;s.diag.lastRejectMs=now;
-  const uint8_t gear=s.diagnosticGear(now);
-  if(reason==LightingDecelReject::SpeedNegative){
-    s.diag.lastNegativeRaw=speedRaw;s.diag.lastNegativeGear=gear;
-  }else if(reason==LightingDecelReject::SpeedUnavailable||reason==LightingDecelReject::AccelUnavailable){
-    if(reason==LightingDecelReject::SpeedUnavailable){
-      if(gear==4u)++s.diag.speedSnaDrive;
-      else if(gear)++s.diag.speedSnaNonDrive;
-      else ++s.diag.speedSnaUnknown;
-    }
-    s.diag.lastUnavailableReason=reason;s.diag.lastUnavailableMs=now;
-  }else{
-    s.diag.lastAbnormalSpeedRaw=speedRaw;s.diag.lastAbnormalGear=gear;
-    s.diag.lastAbnormalReason=reason;s.diag.lastAbnormalMs=now;
-  }
+  if(reason==LightingDecelReject::AccelUnavailable){s.diag.lastUnavailableReason=reason;s.diag.lastUnavailableMs=now;}
+  else{s.diag.lastAbnormalReason=reason;s.diag.lastAbnormalMs=now;}
 }
-static inline void lightingDecelBreakConfirmation(LightingDecelState &s){
-  s.confirming=false;s.pending=false;s.quiet=false;
-}
-static inline void lightingDecelClearSamples(LightingDecelState &s){
-  s.comparison.breakSpeed();
-  s.gapInWindow=false;s.coalesced=false;s.hasRaw=false;
-  lightingDecelBreakConfirmation(s);
-}
-static inline bool lightingDecelSpeedFresh(const LightingDecelState &s,uint32_t now){
-  return s.hasRaw&&uint32_t(now-s.rawMs)<=200u;
-}
+static inline void lightingDecelBreakConfirmation(LightingDecelState &s){s.confirming=false;s.pending=false;s.quiet=false;}
 static inline bool lightingDecelFresh(const LightingDecelState &s,uint32_t now){
-  return lightingDecelSpeedFresh(s,now)&&s.hasRate&&uint32_t(now-s.accelMs)<=LIGHTING_ACCEL_MAX_AGE_MS;
-}
-// openDBC Tesla DI_speed checksum is byte 0, additive CAN ID and
-// payload excluding that byte. Physical Model Y variant acceptance is pending.
-static inline uint8_t lightingSpeedChecksumPure(const uint8_t *data){
-  uint16_t sum=0x02u+0x57u;
-  for(uint8_t i=1;i<8;++i)sum+=data[i];
-  return uint8_t(sum);
-}
-static inline void lightingDecelSpeedPure(LightingDecelState &s,
-    const uint8_t *data,uint8_t dlc,uint32_t now,uint8_t window100ms){
-  ++s.diag.speedRx;
-  uint16_t raw=0;
-  const auto invalid=!data||dlc!=8u?LightingDecelReject::SpeedLength:
-    data[0]!=lightingSpeedChecksumPure(data)?LightingDecelReject::SpeedChecksum:
-    !nagDecodePartySpeedRawPure(data,dlc,raw)?LightingDecelReject::SpeedUnavailable:LightingDecelReject::Count;
-  if(invalid!=LightingDecelReject::Count){
-    lightingDecelReject(s,invalid,now);lightingDecelClearSamples(s);return;
-  }
-  const int32_t speed=nagPartySpeedKphX100Pure(raw);
-  // DI_vehicleSpeed permits -40..285 km/h. Reverse motion still
-  // breaks confirmation and cannot provide a forward speed baseline.
-  if(speed<0||speed>28500){
-    lightingDecelReject(s,speed<0?LightingDecelReject::SpeedNegative:LightingDecelReject::SpeedRange,now,raw);
-    lightingDecelClearSamples(s);return;
-  }
-  const uint32_t window=uint32_t(window100ms)*100u;
-  const uint8_t counter=data[1]&15u;
-  if(s.hasRaw){
-    const uint32_t dt=now-s.rawMs;
-    const uint8_t step=uint8_t((counter+16u-s.counter)&15u);
-    if(!step&&speed==(s.coalesced?s.coalescedSpeed:s.rawSpeed)&&dt<=200u){++s.diag.speedDuplicate;return;}
-    // A queue drain can timestamp two frames in one millisecond. Track only
-    // the second counter for continuity. Never invent elapsed time, refresh
-    // freshness, or replace the starting speed.
-    if(!dt&&step==1u&&!s.coalesced){
-      ++s.diag.speedCoalesced;s.counter=counter;s.coalesced=true;s.coalescedSpeed=speed;return;
-    }
-    // Allow one missing counter per rolling window, including 15 -> 1.
-    // Only measured samples count toward the window; no interpolation.
-    if(s.gapInWindow&&uint32_t(now-s.gapMs)>=window)s.gapInWindow=false;
-    const bool isolatedGap=step==2u&&!s.gapInWindow;
-    const int32_t delta=speed-s.rawSpeed;
-    const uint32_t magnitude=uint32_t(delta<0?-delta:delta);
-    // A 20 m/s^2 plausibility ceiling, with one quantization step of tolerance.
-    if((step!=1u&&!isolatedGap)||!dt||dt>200u||
-       uint64_t(magnitude)*1000u>uint64_t(7200u)*dt+8000u){
-      const auto reason=dt>200u?LightingDecelReject::SpeedGap:
-        (step!=1u&&!isolatedGap)?LightingDecelReject::SpeedCounter:
-        !dt?LightingDecelReject::SpeedTimestamp:LightingDecelReject::SpeedPlausibility;
-      lightingDecelReject(s,reason,now,raw);lightingDecelClearSamples(s);
-    }else if(isolatedGap){
-      ++s.diag.speedGapTolerated;s.gapInWindow=true;s.gapMs=now;
-    }
-  }
-  s.coalesced=false;
-  s.comparison.speedSample(now,speed,s.hasRate&&uint32_t(now-s.accelMs)<=LIGHTING_ACCEL_MAX_AGE_MS,s.accelX100);
-  s.hasRaw=true;s.counter=counter;s.rawMs=now;s.rawSpeed=speed;
+  return s.hasRate&&uint32_t(now-s.accelMs)<=LIGHTING_ACCEL_MAX_AGE_MS;
 }
 static inline void lightingDecelAccelPure(LightingDecelState &s,
     const uint8_t *data,uint8_t dlc,uint32_t now,bool enabled,
-    uint8_t minKph,uint8_t thresholdX10,uint8_t window100ms,uint8_t cooldownSec){
+    uint8_t thresholdX10,uint8_t window100ms,uint8_t cooldownSec){
   ++s.diag.accelRx;
   int16_t accel=0;
-  const bool decoded=lightingDecodeDriveAccelPure(data,dlc,accel,&s.sampleGear);
-  s.sampleGearMs=now;
+  const bool decoded=lightingDecodeDriveAccelPure(data,dlc,accel);
   if(!decoded||accel==-2048){
-    s.comparison.breakAccel();
     if(!data||dlc!=8u)lightingDecelReject(s,LightingDecelReject::AccelLength,now);
     else if(((data[2]>>5)&7u)!=4u)++s.diag.nonDrive;
     else lightingDecelReject(s,decoded?LightingDecelReject::AccelUnavailable:LightingDecelReject::AccelChecksum,now);
@@ -306,33 +145,22 @@ static inline void lightingDecelAccelPure(LightingDecelState &s,
     const uint8_t step=uint8_t((counter+16u-s.accelCounter)&15u);
     if(!step&&accel==s.accelX100&&dt<=LIGHTING_ACCEL_MAX_AGE_MS){++s.diag.accelDuplicate;return;}
     if(step!=1u||dt>LIGHTING_ACCEL_MAX_AGE_MS){
-      s.comparison.breakAccel();
-      lightingDecelReject(s,dt>LIGHTING_ACCEL_MAX_AGE_MS?LightingDecelReject::AccelGap:LightingDecelReject::AccelCounter,now);lightingDecelBreakConfirmation(s);
-      if(!step){s.hasRate=false;return;}
+      lightingDecelReject(s,dt>LIGHTING_ACCEL_MAX_AGE_MS?LightingDecelReject::AccelGap:LightingDecelReject::AccelCounter,now);
+      lightingDecelBreakConfirmation(s);if(!step){s.hasRate=false;return;}
     }
   }
-  if(!s.comparison.tracking&&s.comparison.started&&s.comparison.startMs==now)
-    s.comparison.tracking=true; // first accel may arrive after speed in the same tick
-  s.comparison.integrate(now,s.accelX100);
   s.hasRate=true;s.accelMs=now;s.accelCounter=counter;s.accelX100=accel;
-  const int32_t decel=-int32_t(accel);
-  s.decelX10=decel/10;
-  if(!enabled||!lightingDecelSpeedFresh(s,now)){lightingDecelBreakConfirmation(s);return;}
+  const int32_t decel=-int32_t(accel);s.decelX10=decel/10;
+  if(!enabled){lightingDecelBreakConfirmation(s);return;}
   const uint32_t window=uint32_t(window100ms)*100u;
   if(decel<int32_t(thresholdX10)*5){
     if(!s.quiet){s.quiet=true;s.quietMs=now;}
     if(uint32_t(now-s.quietMs)>=window)s.latched=false;
   }else s.quiet=false;
   if(decel<int32_t(thresholdX10)*10||s.latched){s.confirming=false;return;}
-  if(!s.confirming){
-    if(s.rawSpeed<int32_t(minKph)*100)return;
-    s.confirming=true;s.startMs=now;
-  }
+  if(!s.confirming){s.confirming=true;s.startMs=now;}
   if(uint32_t(now-s.startMs)<window)return;
-  s.confirming=false;
-  // Consume the entire episode even during cooldown. Never issue a delayed
-  // event merely because the cooldown expired during an ongoing deceleration.
-  s.latched=true;
+  s.confirming=false;s.latched=true;
   if(s.triggered&&uint32_t(now-s.triggerMs)<uint32_t(cooldownSec)*1000u)return;
   s.triggered=true;s.triggerMs=now;s.pending=true;++s.events;
 }

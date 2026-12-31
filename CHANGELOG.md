@@ -1,3 +1,8 @@
+# FSD Lite 4.29 - automatic fog without speed detection
+- Remove the speed threshold, speed signal checks and speed-derived comparison from automatic fog triggering and diagnostics.
+- Keep valid D-gear acceleration, freshness, confirmation, cooldown, output arbitration and OEM template guards.
+- Low-speed or stationary deceleration can now trigger. Closed-course validation pending.
+
 # FSD Lite 4.28 - deliberate AP high-beam button gesture
 - On button-equipped vehicles, require a fresh continuous 2 s press during AP to start the AP high-beam request; release and press once to cancel.
 - Give this gesture priority over button-operated high-beam strobe during AP; retain the existing stalk gesture and AP exit behavior.

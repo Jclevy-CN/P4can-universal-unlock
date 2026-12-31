@@ -103,11 +103,6 @@ static String ffLightingConfigJson() {
   const uint32_t decelEvents=lightingAutomation.decel.events;
   const uint32_t decelRejected=lightingAutomation.decel.rejected;
   const auto decelDiag=lightingAutomation.decel.diag;
-  const auto &decel=lightingAutomation.decel;
-  const auto comparison=diagEpoch?decel.comparison:LightingDecelComparison{};
-  const bool speedFresh=diagEpoch&&lightingDecelSpeedFresh(decel,ambNow);
-  const bool accelFresh=diagEpoch&&decel.hasRate&&uint32_t(ambNow-decel.accelMs)<=LIGHTING_ACCEL_MAX_AGE_MS;
-  const uint8_t comparisonGear=diagEpoch?decel.diagnosticGear(ambNow):0u;
   const bool autoFogRunning=lightingState.strobe.fogAutomatic&&lightingState.strobe.fogEdges!=0u;
   const auto ambOwner=lightingState.ambAppliedOwner;
   const bool ambApplied=lightingState.ambApplied;
@@ -245,54 +240,12 @@ static String ffLightingConfigJson() {
   j += ",\"fogAutoDecelX10\":"; if(decelRate<0)j += "-"; j += String((unsigned)(decelRate<0?-decelRate:decelRate));
   j += ",\"fogAutoEvents\":"; j += String((unsigned long)decelEvents);
   j += ",\"fogAutoRejected\":"; j += String((unsigned long)decelRejected);
-  const auto &sample=comparison.latest;
-  const bool speedReady=speedFresh&&sample.duration&&uint32_t(ambNow-sample.endMs)<=400u;
-  const bool paired=speedReady&&accelFresh&&sample.paired;
-  const char *comparisonStatus=!speedFresh?"speed":comparisonGear&&comparisonGear!=4u?"gear":
-      !accelFresh?"accel":!paired?"collecting":"ready";
-  j += ",\"fogAutoComparison\":{\"status\":\"";j += comparisonStatus;j += "\"";
-  j += ",\"pairs\":";j += String((unsigned long)comparison.pairs);
-  auto appendPair=[&](const LightingDecelComparison::Pair &p,bool valid){
-    auto number=[&](int32_t value){
-      if(value<0)j += "-";
-      j += String((unsigned long)(value<0?-value:value));
-    };
-    j += "{\"windowMs\":";j += String((unsigned long)p.duration);
-    j += ",\"ageMs\":";j += String((unsigned long)uint32_t(ambNow-p.endMs));
-    j += ",\"speedX100\":";number(p.speed);
-    j += ",\"accelX100\":";if(valid)number(p.accel);else j += "null";
-    j += ",\"deltaX100\":";if(valid)number(p.accel-p.speed);else j += "null";
-    j += "}";
-  };
-  j += ",\"current\":";if(speedReady)appendPair(sample,paired);else j += "null";
-  j += ",\"peak\":";if(comparison.peak.paired)appendPair(comparison.peak,true);else j += "null";
-  j += "}";
   // Legacy total includes unavailable and negative samples, both excluded from abnormal().
   j += ",\"fogAutoAbnormalSamples\":"; j += String((unsigned long)decelDiag.abnormal());
   j += ",\"fogAutoUnavailableSamples\":"; j += String((unsigned long)decelDiag.unavailable());
-  j += ",\"fogAutoDiagnostic\":{\"speedRx\":"; j += String((unsigned long)decelDiag.speedRx);
-  j += ",\"accelRx\":"; j += String((unsigned long)decelDiag.accelRx);
+  j += ",\"fogAutoDiagnostic\":{\"accelRx\":"; j += String((unsigned long)decelDiag.accelRx);
   j += ",\"nonDrive\":"; j += String((unsigned long)decelDiag.nonDrive);
-  j += ",\"speedSnaDrive\":"; j += String((unsigned long)decelDiag.speedSnaDrive);
-  j += ",\"speedSnaNonDrive\":"; j += String((unsigned long)decelDiag.speedSnaNonDrive);
-  j += ",\"speedSnaUnknown\":"; j += String((unsigned long)decelDiag.speedSnaUnknown);
-  j += ",\"lastAbnormalGear\":"; j += String((unsigned)decelDiag.lastAbnormalGear);
-  j += ",\"lastNegativeGear\":"; j += String((unsigned)decelDiag.lastNegativeGear);
-  auto appendSpeedSample=[&](const char *prefix,uint16_t raw){
-    j += ",\"";j += prefix;j += "Raw\":";
-    if(raw==UINT16_MAX)j += "null";else j += String((unsigned)raw);
-    j += ",\"";j += prefix;j += "KphX100\":";
-    if(raw==UINT16_MAX){j += "null";return;}
-    const int32_t speed=nagPartySpeedKphX100Pure(raw);
-    if(speed<0)j += "-";
-    j += String((unsigned)(speed<0?-speed:speed));
-  };
-  appendSpeedSample("lastAbnormalSpeed",decelDiag.lastAbnormalSpeedRaw);
-  appendSpeedSample("lastNegative",decelDiag.lastNegativeRaw);
-  j += ",\"speedDuplicate\":"; j += String((unsigned long)decelDiag.speedDuplicate);
   j += ",\"accelDuplicate\":"; j += String((unsigned long)decelDiag.accelDuplicate);
-  j += ",\"speedGapTolerated\":"; j += String((unsigned long)decelDiag.speedGapTolerated);
-  j += ",\"speedCoalesced\":"; j += String((unsigned long)decelDiag.speedCoalesced);
   j += ",\"lastReason\":\""; j += lightingDecelReasonName(decelDiag.lastReason); j += "\"";
   j += ",\"lastAgeMs\":";
   if(decelDiag.lastReason==LightingDecelReject::Count)j += "null";
@@ -311,7 +264,6 @@ static String ffLightingConfigJson() {
   }
   j += "}";
   j += ",\"fogAuto\":"; j += ambConfig.fogAuto ? "true" : "false";
-  j += ",\"fogMinKph\":"; j += String((unsigned)ambConfig.fogMinKph);
   j += ",\"fogDecelX10\":"; j += String((unsigned)ambConfig.fogDecelX10);
   j += ",\"fogWindow\":"; j += String((unsigned)ambConfig.fogWindow);
   j += ",\"fogAutoCount\":"; j += String((unsigned)ambConfig.fogAutoCount);
@@ -345,6 +297,8 @@ static long ffLightStrictDecimal(const String &value){
   return n;
 }
 static void httpFfLightingUpdate() {
+  // Cached older pages must not appear to change a retired speed gate.
+  if(server.hasArg("fogMinKph")){server.send(400,"application/json","{\"error\":\"speed-gate-removed\"}");return;}
   const auto base=lightingConfigSnapshot();
   bool highStrobe=base.high,rearFog=base.fog,ambEnabled=base.ambient;
   uint8_t mode=base.brakeMode,ambPreset=base.preset,ambMode=base.mode,
@@ -475,7 +429,7 @@ static void httpFfLightingUpdate() {
     reqFogSec=uint8_t(n/5);
   }
   bool hasNewAmbient=false;
-  for(const char *key:{"blind","blindScope","blindColor","blindDay","blindNight","blindClearTicks","blindHoldTicks","fogAuto","fogMinKph","fogDecelX10","fogWindow","fogAutoCount","fogCooldown"})
+  for(const char *key:{"blind","blindScope","blindColor","blindDay","blindNight","blindClearTicks","blindHoldTicks","fogAuto","fogDecelX10","fogWindow","fogAutoCount","fogCooldown"})
     if(server.hasArg(key))hasNewAmbient=true;
   if (!server.hasArg("apForcedHighBeam") && !hasNewAmbient && !server.hasArg("highBeamStrobe")
       && !server.hasArg("rearFogStrobe") && !server.hasArg("dynamicBrakeMode")
@@ -520,7 +474,7 @@ static void httpFfLightingUpdate() {
     {"blindColor",&next.blindColor,1,7},{"blindDay",&next.blindDay,0,100},
     {"blindNight",&next.blindNight,0,100},{"blindScope",&next.blindScope,0,BLIND_FULL_SIDE},
     {"blindClearTicks",&next.blindClearTicks,1,10},{"blindHoldTicks",&next.blindHoldTicks,3,20},
-    {"fogMinKph",&next.fogMinKph,FOG_MIN_KPH,120},{"fogDecelX10",&next.fogDecelX10,FOG_MIN_DECEL_X10,80},
+    {"fogDecelX10",&next.fogDecelX10,FOG_MIN_DECEL_X10,80},
     {"fogWindow",&next.fogWindow,FOG_MIN_WINDOW,8},{"fogAutoCount",&next.fogAutoCount,1,LIGHTING_FOG_AUTO_MAX_COUNT},{"fogCooldown",&next.fogCooldown,1,60}};
   for(const auto &f:fields)if(server.hasArg(f.name)){
     const long n=ffLightStrictDecimal(server.arg(f.name));
