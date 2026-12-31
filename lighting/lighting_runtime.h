@@ -511,6 +511,7 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
     if(enabled&&mux1&&!ownButton&&activeProfileHighBeamInput()==HIGH_BEAM_INPUT_BUTTON&&
        !(s.strobe.vcleft.sent&&apBeamRecent(ms,s.strobe.vcleft.sentMs,199)&&!memcmp(data,s.strobe.vcleft.last,8))){
       b.button.valid=true;b.button.ms=ms;memcpy(b.button.data,data,8);
+      b.buttonObserveRaw(data[5]>>6);
       const bool pressed=(data[5]>>6)==2u;
       b.buttonInput(apInput&&!(wasArmed&&!s.strobe.high.armed),pressed,ms);
     }
@@ -845,7 +846,7 @@ static void lightingService(){
       if(age>3000u)b.bodyOwned=false;
     }
     const bool beamAllowed=lightingConfigOk&&lightingAmbientConfig.apBeam&&lightingApSupported()&&apActive;
-    if(activeProfileHighBeamInput()==HIGH_BEAM_INPUT_BUTTON)b.buttonTick(beamAllowed,now);
+    if(activeProfileHighBeamInput()==HIGH_BEAM_INPUT_BUTTON)b.buttonTick(beamAllowed,millis());
     else b.step(beamAllowed,false,now);
     const bool busy=lightingStrobeOwns249(s.strobe);
     beamOn=b.running&&!busy;

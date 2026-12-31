@@ -1,3 +1,7 @@
+# FSD Lite 4.33 - AP high-beam gesture timing diagnostics
+- Read the gesture clock under the lighting lock and ignore reordered timestamps rather than treating them as unsigned timeouts. Preserve the 2 s gesture, 250 ms freshness rule, accepted input encoding and output guards.
+- Expose raw observed button codes, gesture progress/outcome and gap/clock diagnostics. Add reordered timestamp regression coverage; vehicle validation pending.
+
 # FSD Lite 4.32 - blind timing defaults and expanded bounds
 - Default clear confirmation and bounded hold to 2000 ms for new or pre-v11 settings; retain valid saved v11 values.
 - Allow 100–5000 ms clear and 300–5000 ms hold in 100 ms steps; hold must be at least clear. Preserve the hard deadline and transport/ownership guards.

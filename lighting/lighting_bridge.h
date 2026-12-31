@@ -45,11 +45,18 @@ static inline bool ffLightStrobeOwns249() {
 
 // ── 旧诊断 JSON：字段与「更多」页保持一致，值取自作者状态 ──────
 static String ffLightingConfigJson() {
+  const bool beamApActive=lightingApActive(millis());
   portENTER_CRITICAL(&lightingSettingsMux);
   const bool configOk=lightingConfigOk;
   const bool configBaseKnown=lightingConfigBaseKnown;
   const auto saved=lightingCommittedConfig;
   const bool beamRunning=lightingState.beam.running;
+  const auto &beam=lightingState.beam;
+  const bool beamButtonReady=beam.buttonReady,beamButtonPending=beam.buttonPending,beamButtonPressed=beam.pressed;
+  const uint32_t beamButtonRx=beam.buttonRx,beamButtonGap=beam.buttonGapRejects,beamClockSkips=beam.buttonClockSkips;
+  const uint8_t beamRaw=beam.buttonRaw,beamRawSeen=beam.buttonRawSeen,beamGestureResult=beam.buttonGestureResult;
+  const uint32_t beamHoldMs=beam.buttonPending&&int32_t(millis()-beam.buttonDownMs)>=0?
+    uint32_t(millis()-beam.buttonDownMs):beam.buttonLastHoldMs;
   const bool strobe = configOk?lightingHighStrobePermission:saved.high;
   const bool fog = configOk?lightingRearFogPermission:saved.fog;
   const uint8_t brakeMode = configOk?lightingBrakeMode:saved.brakeMode;
@@ -135,6 +142,17 @@ static String ffLightingConfigJson() {
   j += ",\"apForcedHighBeam\":"; j += ambConfig.apBeam ? "true" : "false";
   j += ",\"apBeamRunning\":"; j += beamRunning ? "true" : "false";
   j += ",\"apBeamSupported\":"; j += lightingApSupported() ? "true" : "false";
+  j += ",\"apBeamApActive\":"; j += beamApActive?"true":"false";
+  j += ",\"apBeamButtonRx\":"; j += String((unsigned long)beamButtonRx);
+  j += ",\"apBeamButtonRaw\":"; j += String((unsigned)beamRaw);
+  j += ",\"apBeamButtonRawSeen\":"; j += String((unsigned)beamRawSeen);
+  j += ",\"apBeamButtonReady\":"; j += beamButtonReady?"true":"false";
+  j += ",\"apBeamButtonPending\":"; j += beamButtonPending?"true":"false";
+  j += ",\"apBeamButtonPressed\":"; j += beamButtonPressed?"true":"false";
+  j += ",\"apBeamButtonHoldMs\":"; j += String((unsigned long)beamHoldMs);
+  j += ",\"apBeamButtonGapRejects\":"; j += String((unsigned long)beamButtonGap);
+  j += ",\"apBeamButtonClockSkips\":"; j += String((unsigned long)beamClockSkips);
+  j += ",\"apBeamButtonGestureResult\":"; j += String((unsigned)beamGestureResult);
   j += ",\"highBeamStrobe\":";  j += strobe ? "true" : "false";
   j += ",\"rearFogStrobe\":";   j += fog ? "true" : "false";
   j += ",\"dynamicBrakeMode\":"; j += String((unsigned)brakeMode);

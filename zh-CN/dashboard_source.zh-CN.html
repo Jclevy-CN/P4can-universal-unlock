@@ -1356,12 +1356,24 @@ function renderAmbientSettings(s,busy){
       ' · 最近异常：'+last+ageText(last,d.lastAbnormalAgeMs)+' · 最近不可用：'+unavailable+ageText(unavailable,d.lastUnavailableAgeMs);
   }
 }
+function apBeamStatusText(s){
+  let text=!s?'控制器不可用':!s.apBeamSupported?'当前车型不支持':s.apBeamRunning?'持续请求中（非灯光反馈）':s.apForcedHighBeam?'已启用，等待辅助驾驶中手动触发':'未启用';
+  if(s?.apForcedHighBeam&&s.apBeamSupported&&s.highSource==='button'&&Number.isInteger(s.apBeamButtonRx)){
+    const results=['等待','需要先松手','信号间隔超限','不足2秒已松手','辅助驾驶状态中断','长按已识别','单击已取消'];
+    const raw=Number(s.apBeamButtonRawSeen??0);const seen=[0,1,2,3].filter(v=>raw&(1<<v)).join('/');
+    text+=' · AP '+(s.apBeamApActive?'有效':'未确认')+' · 按键RX '+s.apBeamButtonRx+' · 编码 '+(seen||'—')+' · '+
+      (s.apBeamButtonPending?'长按计时中':(results[s.apBeamButtonGestureResult]??'未知'))+
+      ' '+(Number(s.apBeamButtonHoldMs??0)/1000).toFixed(2)+'s · 超间隔 '+(s.apBeamButtonGapRejects??0)+
+      ' · 时序跳过 '+(s.apBeamButtonClockSkips??0);
+  }
+  return text;
+}
 function renderLighting(s){
   const ready=!!s, busy=lightingBusy, highReady=ready&&s.highStrobeSupported!==false;
   const hs=$("lightingHighStrobe"), rf=$("lightingRearFog"), br=$("lightingBrake");
   const ap=$("lightingAp"), apStatus=$("lightingApStatus");
   if(ap){ap.checked=!!s?.apForcedHighBeam;ap.disabled=busy||!ready||(!ap.checked&&s.apBeamSupported!==true);}
-  if(apStatus)apStatus.textContent=!ready?'控制器不可用':!s.apBeamSupported?'当前车型不支持':s.apBeamRunning?'持续请求中（非灯光反馈）':s.apForcedHighBeam?'已启用，等待辅助驾驶中手动触发':'未启用';
+  if(apStatus)apStatus.textContent=apBeamStatusText(s);
   if(hs){hs.checked=!!s?.highBeamStrobe;hs.disabled=busy||!highReady;}
   if(rf){rf.checked=!!s?.rearFogStrobe;rf.disabled=busy||!ready;}
   if(br){br.value=[1,2].includes(Number(s?.dynamicBrakeMode))?String(s.dynamicBrakeMode):"0";br.disabled=busy||!ready;}
