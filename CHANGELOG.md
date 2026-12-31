@@ -1,3 +1,9 @@
+# FSD Lite 4.31 - explicit independent blind warning states
+- Centralize warning, clear-pending, bounded signal hold, confirmed clear and expiry in separate left/right state machines. Keep shared transport checks and the configured timing values.
+- Derive live intent, hold permission, restore reason and diagnostics from one decision. Hold remains restricted to previously owned zones; stale or unconfirmed data cannot start a new effect.
+- Expose warning state separately from output ownership in diagnostics. Preserve the OEM template engine, takeover and final send guards.
+- Add offline state transition, timing boundary and independent-side regression tests. Hardware validation pending.
+
 # FSD Lite 4.30 - maintenance and OTA recovery, linked settings
 - Hold CAN TX immediately on maintenance entry, confirm physical teardown before settings quiescence, and retry only incomplete stages. Report the stop/ready/failure state separately.
 - Abort incomplete OTA requests, finalize only after the full request, reject stale success and automatically reboot the existing firmware after failed uploads when maintenance is confirmed. Otherwise retain maintenance hold and offer retry or safe reboot.

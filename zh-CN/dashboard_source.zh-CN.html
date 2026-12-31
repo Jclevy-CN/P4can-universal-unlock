@@ -1315,6 +1315,7 @@ function renderAmbientSettings(s,busy){
     const names=['无告警','一级','二级','不可用'];
     const side=v=>Number.isInteger(v)&&v>=0&&v<=3?String(v)+' '+names[v]:'—';
     const states=['未接管','告警中','短暂保持','清除确认中','待恢复','信号超时待恢复'];
+    const warningStates=['无告警','告警有效','信号异常保持','无告警确认中','确认解除','信号超时'];
     const reasons=['无','告警结束','信号超时','功能关闭','其他'];
     const faults=['无','长度异常','校验失败','计数器跳号','信号不可用'];
     bd.textContent=!s?'PARTY 左 / 右：—':
@@ -1327,7 +1328,8 @@ function renderAmbientSettings(s,busy){
       ' · 分区主动恢复 '+(s.ambientScopedRestores??'—')+' · 持续高频 '+(s.ambientFastRuns??'—')+' · '+
       (s.blindDayKnown===true?(s.blindDaytime?'白天':'夜间'):'昼夜未知，采用较低亮度')+
        (Number.isFinite(s.blindSelectedLevel)?' · 选用亮度 '+s.blindSelectedLevel+'%':'')+
-       (Array.isArray(s.blindSideState)?' · 状态 左 '+(states[s.blindSideState[0]]??'未知')+' / 右 '+(states[s.blindSideState[1]]??'未知'):'')+
+       (Array.isArray(s.blindWarningState)?' · 告警状态 左 '+(warningStates[s.blindWarningState[0]]??'未知')+' / 右 '+(warningStates[s.blindWarningState[1]]??'未知'):'')+
+       (Array.isArray(s.blindSideState)?' · 分区状态 左 '+(states[s.blindSideState[0]]??'未知')+' / 右 '+(states[s.blindSideState[1]]??'未知'):'')+
        (Array.isArray(s.blindSideRestores)?' · 恢复 左 '+s.blindSideRestores[0]+'（'+(reasons[s.blindRestoreReason?.[0]]??'未知')+'） / 右 '+s.blindSideRestores[1]+'（'+(reasons[s.blindRestoreReason?.[1]]??'未知')+'）':'')+
        (s.blindLastFault?' · 最近信号异常 '+(faults[s.blindLastFault]??'未知')+'（'+(s.blindLastFaultAgeMs/1000).toFixed(1)+'秒前）':'');
   }

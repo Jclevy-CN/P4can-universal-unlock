@@ -50,6 +50,9 @@ for(const value of ['补发超时 4','计数器跳号 3','容错 2','原车接�
 render({...base,blindAmbientSupported:true,blindSignalFresh:false,blindSideState:[2,0],blindSideRestores:[2,1],blindRestoreReason:[1,2],blindLastFault:3,blindLastFaultAgeMs:500},false);
 assert(el('lightingBlindStatus').textContent.includes('保持已接管区域'));
 for(const value of ['短暂保持','恢复 左 2（告警结束）','右 1（信号超时）','最近信号异常 计数器跳号'])assert(el('lightingBlindDiagnostic').textContent.includes(value));
+render({...base,blindAmbientSupported:true,blindWarningState:[1,5],blindSideState:[0,0]},false);
+assert(el('lightingBlindDiagnostic').textContent.includes('告警状态 左 告警有效 / 右 信号超时'));
+assert(el('lightingBlindDiagnostic').textContent.includes('分区状态 左 未接管 / 右 未接管'));
 console.log('PASS ambient settings: capability gating, removed AP controls and status rendering');
 
 for(let scope=0;scope<4;scope++){

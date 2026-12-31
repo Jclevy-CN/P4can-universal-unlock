@@ -422,17 +422,30 @@ static bool lightingApActive(uint32_t now){
   portEXIT_CRITICAL(&stateMux);
   return engaged;
 }
-// Hold only already-owned zones; unconfirmed samples cannot start an effect
-// or extend the deadline of the last confirmed warning.
-static uint8_t lightingBlindDeferredRelease(const LightingRuntime &s,uint32_t now){
+// The warning state is independent of output ownership. Apply scope and
+// ownership only at the adapter boundary: stale evidence cannot start a lamp.
+struct LightingBlindZoneRequest {uint8_t live=0,hold=0;};
+static LightingBlindZoneRequest lightingBlindZoneRequestPure(const LightingBlindObservation &src,
+    uint32_t now,uint32_t holdMs,uint8_t scope,uint8_t owned){
+  LightingBlindZoneRequest request{};
+  for(uint8_t side=0;side<2;++side){
+    const uint8_t mask=side?LIGHTING_RIGHT_SIDE:LIGHTING_LEFT_SIDE;
+    const auto decision=lightingBlindDecisionPure(src.sides[side],now,holdMs);
+    if(decision.live)request.live|=mask;
+    if(decision.hold)request.hold|=mask;
+  }
+  const uint8_t scopeMask=lightingBlindScopeMask(scope);
+  request.live&=scopeMask;request.hold&=uint8_t(scopeMask&owned);
+  return request;
+}
+static LightingBlindZoneRequest lightingBlindZoneRequest(const LightingRuntime &s,uint32_t epoch,uint32_t now){
   const auto &cfg=lightingAmbientConfig;
-  if(!lightingConfigOk||!cfg.blind||lightingAutomation.epoch!=s.epoch)return 0;
-  const auto &src=lightingAutomation.blind[P4_PARTY];
-  uint8_t mask=0;
-  const uint32_t holdMs=uint32_t(cfg.blindHoldTicks)*100u;
-  if((src.confirmedSides&1u)&&uint32_t(now-src.confirmedMs[0])<=holdMs)mask|=LIGHTING_LEFT_SIDE;
-  if((src.confirmedSides&2u)&&uint32_t(now-src.confirmedMs[1])<=holdMs)mask|=LIGHTING_RIGHT_SIDE;
-  return mask&s.ambBlindAppliedZones&lightingBlindScopeMask(cfg.blindScope);
+  if(!lightingConfigOk||!cfg.blind||lightingAutomation.epoch!=epoch||s.epoch!=epoch)return {};
+  return lightingBlindZoneRequestPure(lightingAutomation.blind[P4_PARTY],now,
+    uint32_t(cfg.blindHoldTicks)*100u,cfg.blindScope,s.ambBlindAppliedZones);
+}
+static uint8_t lightingBlindDeferredRelease(const LightingRuntime &s,uint32_t now){
+  return lightingBlindZoneRequest(s,s.epoch,now).hold;
 }
 static uint8_t lightingBlindRequestedZones(uint32_t epoch,uint32_t now);
 static uint8_t lightingBlindOemMatchingZones(const LightingRuntime &s,uint32_t now);
@@ -460,7 +473,7 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
   }
   if(lightingAutomation.epoch==epoch){
     if(id==0x2d3u&&bus==P4_CHASSIS)lightingSolarObservePure(lightingAutomation.solar,data,dlc,ms);
-    if(id==0x39bu&&bus<3u)lightingBlindObservePure(lightingAutomation.blind[bus],data,dlc,ms,uint32_t(lightingAmbientConfig.blindClearTicks)*100u);
+    if(id==0x39bu&&bus<3u)lightingBlindObservePure(lightingAutomation.blind[bus],data,dlc,ms,uint32_t(lightingAmbientConfig.blindClearTicks)*100u,uint32_t(lightingAmbientConfig.blindHoldTicks)*100u);
     if(id==0x118u&&bus==P4_CHASSIS){
       const auto &c=lightingAmbientConfig;
       lightingDecelAccelPure(lightingAutomation.decel,data,dlc,ms,lightingConfigOk&&c.fogAuto,
@@ -625,12 +638,8 @@ static uint8_t lightingScopedTurnZones(const LightingRuntime &s,uint32_t now,uin
 }
 // Live warning intent is independent of the OEM baseline and enqueued effects.
 static uint8_t lightingBlindRequestedZones(uint32_t epoch,uint32_t now){
-  const auto &config=lightingAmbientConfig;
-  if(!lightingConfigOk||!config.blind||lightingAutomation.epoch!=epoch)return 0;
-  const auto &source=lightingAutomation.blind[P4_PARTY];
-  const bool valid=lightingAmbientBlindActive(lightingAmbientBlindSnapshot(now),now,500u);
-  const uint8_t current=lightingAmbientBlindZonesPure(valid,source.left,source.right,config.blindScope);
-  return uint8_t(current|lightingBlindDeferredRelease(lightingState,now));
+  const auto request=lightingBlindZoneRequest(lightingState,epoch,now);
+  return uint8_t(request.live|request.hold);
 }
 // Live warning intent survives ordinary OEM refresh independently of queued
 // ownership. An exact matching OEM command satisfies the intent without TX.
@@ -774,6 +783,11 @@ static void lightingService(){
   // Retire expired values so a full millis() wrap cannot revive a stopped stream.
   auto &solar=lightingAutomation.solar;
   const uint32_t solarNow=millis();
+  // Retire timed-out warning episodes even when no further 39B arrives.
+  // Sample time under the same lock as RX so a newer frame is not expired.
+  if(diagnosticEpoch)for(auto &observation:lightingAutomation.blind)
+    for(auto &side:observation.sides)
+      lightingBlindSideTickPure(side,solarNow,uint32_t(lightingAmbientConfig.blindHoldTicks)*100u);
   if(solar.state<=1u&&uint32_t(solarNow-solar.ms)>LIGHTING_SOLAR_MAX_AGE_MS)solar.state=3u;
   const bool decelEvent=diagnosticEpoch&&lightingDecelConsume(lightingAutomation.decel,now);
   if(!transport){lightingResetRuntime(s,epoch);s.strobe.manualStop=(lightingHighSec==LIGHTING_SEC_MANUAL);}
@@ -1036,9 +1050,10 @@ static void lightingService(){
               const uint8_t mask=side?LIGHTING_RIGHT_SIDE:LIGHTING_LEFT_SIDE;
               if(!(s.ambZonePlan.zones&mask&s.ambBlindAppliedZones))continue;
               ++s.blindRestores[side];
+              const auto decision=lightingBlindDecisionPure(src.sides[side],completedMs,
+                uint32_t(lightingAmbientConfig.blindHoldTicks)*100u);
               s.blindRestoreReason[side]=!lightingConfigOk||!lightingAmbientConfig.blind?3u:
-                src.releaseReason[side]==1u?1u:
-                uint32_t(completedMs-src.confirmedMs[side])>uint32_t(lightingAmbientConfig.blindHoldTicks)*100u?2u:4u;
+                decision.restoreReason?decision.restoreReason:4u;
             }
           }
           lightingZoneAccept(s.ambZones,s.ambZonePlan);
