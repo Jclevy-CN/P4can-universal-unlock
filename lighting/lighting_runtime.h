@@ -69,6 +69,8 @@ struct LightingRuntime {
   uint8_t ambFastIntervals=0;
   uint8_t ambBlindPending=0;
   uint32_t ambMissed=0, ambTakeovers=0, ambRestores=0, ambFastRuns=0;
+  uint32_t blindRestores[2]={};
+  uint8_t blindRestoreReason[2]={}; // 1 clear, 2 signal expired, 3 disabled, 4 other
   // 车机自己用过的最大亮度（d4）。我们发的亮度必须落在这个已验证范围内，
   // 直接写 255 可能被当成非法值被降级成暗光。
   uint8_t ambBrightPeak=160, ambCarD4=0;
@@ -129,11 +131,11 @@ static inline LightingAmbientBlindSample lightingAmbientBlindSnapshot(uint32_t n
 // Persist speed in km/h, deceleration in tenths of m/s² and window in 100 ms ticks.
 static constexpr uint8_t FOG_MIN_KPH=10, FOG_MIN_DECEL_X10=5, FOG_DEFAULT_DECEL_X10=20, FOG_MIN_WINDOW=1;
 struct LightingConfig {
-  uint8_t version=10, apBeam=0, brakeMode=0, high=0, fog=0,
+  uint8_t version=11, apBeam=0, brakeMode=0, high=0, fog=0,
       highSec=6, fogSec=6, highTrig=0, fogTrig=1, half=70, share=50,
       ambient=0, preset=5, mode=0, hi=255, lo=0, rate=100, color2=0;
   uint8_t blind=0, blindColor=5, blindDay=100, blindNight=60;
-  uint8_t blindScope=BLIND_FRONT_AND_PANELS, reserved[7]={}; // Retain v7 offsets after retiring AP ambient settings.
+  uint8_t blindScope=BLIND_FRONT_AND_PANELS, blindClearTicks=3, blindHoldTicks=5, reserved[5]={};
   uint8_t fogAuto=0, fogMinKph=FOG_MIN_KPH, fogDecelX10=FOG_DEFAULT_DECEL_X10, fogWindow=2, fogAutoCount=5, fogCooldown=10;
 };
 static_assert(sizeof(LightingConfig)==36,"lighting record format");
@@ -147,14 +149,15 @@ static bool lightingAmbTmpPrevEnabled=false;
 static uint8_t lightingAmbTmpActive=0u;
 static uint32_t lightingAmbTmpUntil=0u;
 static bool lightingConfigValid(const LightingConfig &c){
-  return c.version==10&&c.apBeam<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
+  return c.version==11&&c.apBeam<=1&&c.brakeMode<=2&&c.high<=1&&c.fog<=1&&
     (c.highSec==0||(c.highSec>=LIGHTING_SEC_MIN&&c.highSec<=LIGHTING_SEC_MAX))&&
     c.fogSec>=LIGHTING_SEC_MIN&&c.fogSec<=LIGHTING_SEC_MAX&&c.highTrig<=LIGHTING_HIGH_TRIG_MAX&&
     c.fogTrig<=1&&c.half>=LIGHTING_HIGH_HALF_MIN_MS&&c.half<=LIGHTING_HIGH_HALF_MAX_MS&&
     c.share>=20&&c.share<=80&&c.ambient<=1&&lightingAmbientPresetValidPure(c.preset)&&
     c.mode<=1&&c.lo<=128&&c.hi>c.lo&&c.rate>=LIGHTING_AMBIENT_RATE_MIN&&
     c.rate<=LIGHTING_AMBIENT_RATE_MAX&&c.color2<=LIGHTING_AMBIENT_PRESET_COUNT&&
-    c.blind<=1&&c.blindScope<=BLIND_FULL_SIDE&&
+    c.blind<=1&&c.blindScope<=BLIND_FULL_SIDE&&c.blindClearTicks>=1&&c.blindClearTicks<=10&&
+    c.blindHoldTicks>=3&&c.blindHoldTicks<=20&&c.blindHoldTicks>=c.blindClearTicks+2u&&
     lightingAmbientPresetValidPure(c.blindColor)&&c.blindDay<=100&&c.blindNight<=100&&
     c.fogAuto<=1&&c.fogMinKph>=FOG_MIN_KPH&&c.fogMinKph<=120&&
     c.fogDecelX10>=FOG_MIN_DECEL_X10&&c.fogDecelX10<=80&&c.fogWindow>=FOG_MIN_WINDOW&&c.fogWindow<=8&&
@@ -205,6 +208,8 @@ static void lightingSettingsLoad(){
   // Earlier firmware used byte 1 for incompatible overrides. Never inherit opt-in.
   if(c.version<10u)c.apBeam=0;
   if(c.version==9u&&n==sizeof(c))c.version=10;
+  if(c.version<11u){c.blindClearTicks=3;c.blindHoldTicks=5;}
+  if(c.version==10u&&n==sizeof(c))c.version=11;
   memset(c.reserved,0,sizeof(c.reserved));
   // v1-v5 stored manual seconds; v6 stored complete cycles for both.
   // v7 restores manual seconds, keeping automatic count and saved permissions.
@@ -215,7 +220,7 @@ static void lightingSettingsLoad(){
     if(oldUnits){
       if(oldVersion==6u){const uint8_t seconds=uint8_t((c.fogSec+4u)/5u);c.fogSec=seconds<2u?2u:seconds;}
       else if(oldVersion>=3u)c.fogAutoCount=uint8_t(c.fogAutoCount*5u);
-      c.version=10;n=sizeof(c);
+      c.version=11;n=sizeof(c);
       if(lightingConfigValid(c)){if(oldVersion<4u)c.blind=0;if(oldVersion<5u)c.fogAuto=0;}
     }
   }
@@ -319,6 +324,8 @@ static bool lightingConfigSave(const LightingConfig &candidate){
     next.ambBlindPending=prior.ambBlindPending;
     next.ambMissed=prior.ambMissed;next.ambTakeovers=prior.ambTakeovers;
     next.ambRestores=prior.ambRestores;next.ambFastRuns=prior.ambFastRuns;
+    memcpy(next.blindRestores,prior.blindRestores,sizeof(next.blindRestores));
+    memcpy(next.blindRestoreReason,prior.blindRestoreReason,sizeof(next.blindRestoreReason));
     next.ambRxAnyMs=prior.ambRxAnyMs;next.ambRxIntervalMs=prior.ambRxIntervalMs;
     next.ambLastValid=prior.ambLastValid;next.ambLastMs=prior.ambLastMs;
     next.ambPrevValid=prior.ambPrevValid;
@@ -400,16 +407,16 @@ static bool lightingApActive(uint32_t now){
   portEXIT_CRITICAL(&stateMux);
   return engaged;
 }
-// Ignore one brief clear or a counter requalification gap only for zones
-// already owned. Do not extend the deadline with unconfirmed samples.
+// Hold only already-owned zones; unconfirmed samples cannot start an effect
+// or extend the deadline of the last confirmed warning.
 static uint8_t lightingBlindDeferredRelease(const LightingRuntime &s,uint32_t now){
   const auto &cfg=lightingAmbientConfig;
   if(!lightingConfigOk||!cfg.blind||lightingAutomation.epoch!=s.epoch)return 0;
   const auto &src=lightingAutomation.blind[P4_PARTY];
-  constexpr uint32_t graceMs=200u;
   uint8_t mask=0;
-  if((src.confirmedSides&1u)&&uint32_t(now-src.confirmedMs[0])<graceMs)mask|=LIGHTING_LEFT_SIDE;
-  if((src.confirmedSides&2u)&&uint32_t(now-src.confirmedMs[1])<graceMs)mask|=LIGHTING_RIGHT_SIDE;
+  const uint32_t holdMs=uint32_t(cfg.blindHoldTicks)*100u;
+  if((src.confirmedSides&1u)&&uint32_t(now-src.confirmedMs[0])<=holdMs)mask|=LIGHTING_LEFT_SIDE;
+  if((src.confirmedSides&2u)&&uint32_t(now-src.confirmedMs[1])<=holdMs)mask|=LIGHTING_RIGHT_SIDE;
   return mask&s.ambBlindAppliedZones&lightingBlindScopeMask(cfg.blindScope);
 }
 static uint8_t lightingBlindRequestedZones(uint32_t epoch,uint32_t now);
@@ -438,7 +445,7 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
   }
   if(lightingAutomation.epoch==epoch){
     if(id==0x2d3u&&bus==P4_CHASSIS)lightingSolarObservePure(lightingAutomation.solar,data,dlc,ms);
-    if(id==0x39bu&&bus<3u)lightingBlindObservePure(lightingAutomation.blind[bus],data,dlc,ms);
+    if(id==0x39bu&&bus<3u)lightingBlindObservePure(lightingAutomation.blind[bus],data,dlc,ms,uint32_t(lightingAmbientConfig.blindClearTicks)*100u);
     if(id==0x257u&&bus==P4_PARTY){
       const auto &c=lightingAmbientConfig;
       lightingDecelSpeedPure(lightingAutomation.decel,data,dlc,ms,c.fogWindow);
@@ -605,10 +612,11 @@ static uint8_t lightingScopedTurnZones(const LightingRuntime &s,uint32_t now,uin
 // Live warning intent is independent of the OEM baseline and enqueued effects.
 static uint8_t lightingBlindRequestedZones(uint32_t epoch,uint32_t now){
   const auto &config=lightingAmbientConfig;
-  if(!lightingConfigOk||!config.blind||lightingAutomation.epoch!=epoch||
-     !lightingAmbientBlindActive(lightingAmbientBlindSnapshot(now),now,500u))return 0;
+  if(!lightingConfigOk||!config.blind||lightingAutomation.epoch!=epoch)return 0;
   const auto &source=lightingAutomation.blind[P4_PARTY];
-  return lightingAmbientBlindZonesPure(true,source.left,source.right,config.blindScope);
+  const bool valid=lightingAmbientBlindActive(lightingAmbientBlindSnapshot(now),now,500u);
+  const uint8_t current=lightingAmbientBlindZonesPure(valid,source.left,source.right,config.blindScope);
+  return uint8_t(current|lightingBlindDeferredRelease(lightingState,now));
 }
 // Live warning intent survives ordinary OEM refresh independently of queued
 // ownership. An exact matching OEM command satisfies the intent without TX.
@@ -1005,7 +1013,18 @@ static void lightingService(){
         s.ambLastValid=true;s.ambLastMs=completedMs;memcpy(s.ambLast,ambOut.data,7);
         if(s.ambScopedPrepared){
           // A concurrent OEM update supersedes only the zones it touched.
-          if(s.ambZonePlan.owner==LightingAmbientOwner::None)++s.ambRestores;
+          if(s.ambZonePlan.owner==LightingAmbientOwner::None){
+            ++s.ambRestores;
+            const auto &src=lightingAutomation.blind[P4_PARTY];
+            for(uint8_t side=0;side<2;++side){
+              const uint8_t mask=side?LIGHTING_RIGHT_SIDE:LIGHTING_LEFT_SIDE;
+              if(!(s.ambZonePlan.zones&mask&s.ambBlindAppliedZones))continue;
+              ++s.blindRestores[side];
+              s.blindRestoreReason[side]=!lightingConfigOk||!lightingAmbientConfig.blind?3u:
+                src.releaseReason[side]==1u?1u:
+                uint32_t(completedMs-src.confirmedMs[side])>uint32_t(lightingAmbientConfig.blindHoldTicks)*100u?2u:4u;
+            }
+          }
           lightingZoneAccept(s.ambZones,s.ambZonePlan);
           lightingAmbientSyncZoneStatus(s);
         }else if(s.ambReleasePrepared){s.ambOverride=false;s.ambApplied=false;s.ambAppliedOwner=LightingAmbientOwner::None;}

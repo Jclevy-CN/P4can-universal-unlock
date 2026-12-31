@@ -116,6 +116,19 @@ static String ffLightingConfigJson() {
   const bool shortSlot=recentOem&&lightingState.ambFastIntervals==1u;
   const uint32_t missed=lightingState.ambMissed, takeovers=lightingState.ambTakeovers;
   const uint32_t restores=lightingState.ambRestores, fastRuns=lightingState.ambFastRuns;
+  uint32_t sideRestores[2]={lightingState.blindRestores[0],lightingState.blindRestores[1]};
+  uint8_t restoreReason[2]={lightingState.blindRestoreReason[0],lightingState.blindRestoreReason[1]};
+  uint8_t sideState[2]={};uint32_t sideAge[2]={};
+  for(uint8_t side=0;side<2;++side){
+    const uint8_t bit=uint8_t(1u<<side),mask=side?LIGHTING_RIGHT_SIDE:LIGHTING_LEFT_SIDE;
+    const uint8_t value=side?blindParty.right:blindParty.left;
+    if(!(blindEnqueuedZones&mask))continue;
+    sideAge[side]=uint32_t(ambNow-blindParty.confirmedMs[side]);
+    sideState[side]=!(blindParty.confirmedSides&bit)?4u:
+      sideAge[side]>uint32_t(ambConfig.blindHoldTicks)*100u?5u:
+      blindParty.clearCount[side]?3u:
+      blindFresh&&(value==1u||value==2u)?1u:2u;
+  }
   const uint8_t ambCarD4 = lightingState.ambCarD4, ambBrightPeak = lightingState.ambBrightPeak;
   const uint32_t ambOk = lightingAmbientTxOk, ambFail = lightingAmbientTxFail;
   portEXIT_CRITICAL(&lightingSettingsMux);
@@ -193,6 +206,12 @@ static String ffLightingConfigJson() {
   j += ",\"blindGapTolerated\":"; j += String((unsigned long)blindParty.tolerated);
   j += ",\"blindOemTakeovers\":"; j += String((unsigned long)takeovers);
   j += ",\"ambientScopedRestores\":"; j += String((unsigned long)restores);
+  j += ",\"blindSideState\":[";j += String((unsigned)sideState[0]);j += ",";j += String((unsigned)sideState[1]);j += "]";
+  j += ",\"blindSideAgeMs\":[";j += String((unsigned long)sideAge[0]);j += ",";j += String((unsigned long)sideAge[1]);j += "]";
+  j += ",\"blindSideRestores\":[";j += String((unsigned long)sideRestores[0]);j += ",";j += String((unsigned long)sideRestores[1]);j += "]";
+  j += ",\"blindRestoreReason\":[";j += String((unsigned)restoreReason[0]);j += ",";j += String((unsigned)restoreReason[1]);j += "]";
+  j += ",\"blindLastFault\":";j += String((unsigned)blindParty.lastFault);
+  j += ",\"blindLastFaultAgeMs\":";j += String((unsigned long)uint32_t(ambNow-blindParty.lastFaultMs));
   j += ",\"ambientFastRuns\":"; j += String((unsigned long)fastRuns);
   j += ",\"blindSignalFresh\":"; j += blindFresh ? "true" : "false";
   j += ",\"blindWarning\":"; j += (blindFresh&&lightingBlindWarningPure(blindParty,ambNow)) ? "true" : "false";
@@ -303,6 +322,8 @@ static String ffLightingConfigJson() {
   j += ",\"blindDay\":"; j += String((unsigned)ambConfig.blindDay);
   j += ",\"blindNight\":"; j += String((unsigned)ambConfig.blindNight);
   j += ",\"blindScope\":"; j += String((unsigned)ambConfig.blindScope);
+  j += ",\"blindClearTicks\":"; j += String((unsigned)ambConfig.blindClearTicks);
+  j += ",\"blindHoldTicks\":"; j += String((unsigned)ambConfig.blindHoldTicks);
   // 亮度诊断：车机当前 d4 / 车机用过的最大 d4。用来判断「暗」是我们写错值还是车机覆盖。
   j += ",\"ambientCarD4\":"; j += String((unsigned)ambCarD4);
   j += ",\"ambientBrightPeak\":"; j += String((unsigned)ambBrightPeak);
@@ -454,7 +475,7 @@ static void httpFfLightingUpdate() {
     reqFogSec=uint8_t(n/5);
   }
   bool hasNewAmbient=false;
-  for(const char *key:{"blind","blindScope","blindColor","blindDay","blindNight","fogAuto","fogMinKph","fogDecelX10","fogWindow","fogAutoCount","fogCooldown"})
+  for(const char *key:{"blind","blindScope","blindColor","blindDay","blindNight","blindClearTicks","blindHoldTicks","fogAuto","fogMinKph","fogDecelX10","fogWindow","fogAutoCount","fogCooldown"})
     if(server.hasArg(key))hasNewAmbient=true;
   if (!server.hasArg("apForcedHighBeam") && !hasNewAmbient && !server.hasArg("highBeamStrobe")
       && !server.hasArg("rearFogStrobe") && !server.hasArg("dynamicBrakeMode")
@@ -498,6 +519,7 @@ static void httpFfLightingUpdate() {
   AmbientField fields[]={
     {"blindColor",&next.blindColor,1,7},{"blindDay",&next.blindDay,0,100},
     {"blindNight",&next.blindNight,0,100},{"blindScope",&next.blindScope,0,BLIND_FULL_SIDE},
+    {"blindClearTicks",&next.blindClearTicks,1,10},{"blindHoldTicks",&next.blindHoldTicks,3,20},
     {"fogMinKph",&next.fogMinKph,FOG_MIN_KPH,120},{"fogDecelX10",&next.fogDecelX10,FOG_MIN_DECEL_X10,80},
     {"fogWindow",&next.fogWindow,FOG_MIN_WINDOW,8},{"fogAutoCount",&next.fogAutoCount,1,LIGHTING_FOG_AUTO_MAX_COUNT},{"fogCooldown",&next.fogCooldown,1,60}};
   for(const auto &f:fields)if(server.hasArg(f.name)){

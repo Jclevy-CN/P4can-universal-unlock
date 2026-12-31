@@ -3,7 +3,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const html=fs.readFileSync(path.join(__dirname,'../zh-CN/dashboard_source.zh-CN.html'),'utf8');
 const start=html.indexOf('const ambientSettingFields='),end=html.indexOf('function renderLighting(s)',start);
 assert(start>=0&&end>start);
-const ids=['lightingBlind','lightingBlindScope','lightingBlindColor','lightingBlindDay','lightingBlindNight','lightingBlindStatus','lightingBlindDiagnostic','lightingFogAuto','lightingFogMinKph','lightingFogDecel','lightingFogWindow','lightingFogAutoCount','lightingFogCooldown','lightingFogAutoStatus','lightingFogAutoDiagnostic','lightingFogComparison'];
+const ids=['lightingBlind','lightingBlindScope','lightingBlindColor','lightingBlindDay','lightingBlindNight','lightingBlindClearTicks','lightingBlindHoldTicks','lightingBlindStatus','lightingBlindDiagnostic','lightingFogAuto','lightingFogMinKph','lightingFogDecel','lightingFogWindow','lightingFogAutoCount','lightingFogCooldown','lightingFogAutoStatus','lightingFogAutoDiagnostic','lightingFogComparison'];
 const elements=new Map(ids.map(id=>[id,{type:['lightingBlind','lightingFogAuto'].includes(id)?'checkbox':'select-one',options:[],appendChild(o){this.options.push(o)}}]));
 for(const id of ids)assert(html.includes('id="'+id+'"'));
 const context=vm.createContext({$:id=>elements.get(id),document:{createElement:()=>({})}});
@@ -54,6 +54,9 @@ render({...base,blind:true,blindAmbientSupported:true,blindSignalFresh:true,ambi
 assert(el('lightingBlindStatus').textContent.includes('短间隔'));
 for(const value of ['补发超时 4','计数器跳号 3','容错 2','原车接管 9','分区主动恢复 7','持续高频 5'])
   assert(el('lightingBlindDiagnostic').textContent.includes(value));
+render({...base,blindAmbientSupported:true,blindSignalFresh:false,blindSideState:[2,0],blindSideRestores:[2,1],blindRestoreReason:[1,2],blindLastFault:3,blindLastFaultAgeMs:500},false);
+assert(el('lightingBlindStatus').textContent.includes('保持已接管区域'));
+for(const value of ['短暂保持','恢复 左 2（告警结束）','右 1（信号超时）','最近信号异常 计数器跳号'])assert(el('lightingBlindDiagnostic').textContent.includes(value));
 console.log('PASS ambient settings: capability gating, removed AP controls and status rendering');
 
 for(let scope=0;scope<4;scope++){

@@ -31,14 +31,19 @@ struct LightingBlindObservation {
   bool seen=false, checksumOk=false;
   uint32_t jumps=0, tolerated=0;
   uint8_t gapRecovery=0;
-  // Only delays releasing an existing effect. Never qualifies a warning.
+  // Hold state can only preserve an existing owned warning, never start one.
   uint32_t confirmedMs[2]={};
   uint8_t confirmedSides=0;
+  uint32_t clearSince[2]={};
+  uint8_t clearCount[2]={};
+  uint8_t releaseReason[2]={}; // 1: confirmed clear; 2: signal expired
+  uint8_t lastFault=0; // 1 length, 2 checksum, 3 counter, 4 unavailable
+  uint32_t lastFaultMs=0;
 };
 static inline void lightingBlindObservePure(LightingBlindObservation &s,
-    const uint8_t *data,uint8_t dlc,uint32_t now){
+    const uint8_t *data,uint8_t dlc,uint32_t now,uint32_t clearMs){
   ++s.frames;
-  if(!data||dlc!=8u){++s.rejected;s.confirmedSides=0;s.streak=0;s.checksumOk=false;return;}
+  if(!data||dlc!=8u){++s.rejected;s.lastFault=1;s.lastFaultMs=now;s.clearCount[0]=s.clearCount[1]=0;s.streak=0;s.checksumOk=false;return;}
   const uint8_t left=(data[0]>>4)&3u,right=(data[0]>>6)&3u,counter=data[6]>>4;
   const bool checksum=teslaAdditiveChecksumPure(0x39bu,data)==data[7];
   if(checksum&&s.seen&&s.checksumOk&&counter==s.counter&&
@@ -49,6 +54,9 @@ static inline void lightingBlindObservePure(LightingBlindObservation &s,
   // Require two normal steps before rearming. Never extrapolate a stale value.
   const bool jump=checksum&&s.seen&&s.checksumOk&&counter!=((s.counter+1u)&15u);
   if(jump)++s.jumps;
+  if(!checksum||jump||left==3u||right==3u){
+    s.lastFault=!checksum?2u:jump?3u:4u;s.lastFaultMs=now;
+  }
   const bool bridge=jump&&!s.gapRecovery&&s.streak>=3u&&counter==((s.counter+2u)&15u)&&
     uint32_t(now-s.ms)<=500u&&left==s.left&&right==s.right&&
     (left==1u||left==2u||right==1u||right==2u);
@@ -58,12 +66,18 @@ static inline void lightingBlindObservePure(LightingBlindObservation &s,
   s.streak=bridge?3u:checksum?(consecutive?(s.streak<3u?s.streak+1u:3u):1u):0u;
   if(!checksum)++s.rejected;
   for(unsigned i=0;i<2;++i){
-    const uint8_t value=i?right:left,previous=i?s.right:s.left;
+    const uint8_t value=i?right:left;
     const uint8_t bit=uint8_t(1u<<i);
-    if(!checksum||value==3u||(value==0u&&previous==0u)){
-      s.confirmedSides&=~bit;
-    }else if(s.streak>=3u&&value!=0u){
-      s.confirmedSides|=bit;s.confirmedMs[i]=now;
+    if(checksum&&s.streak>=3u&&(value==1u||value==2u)){
+      s.confirmedSides|=bit;s.confirmedMs[i]=now;s.clearCount[i]=0;s.releaseReason[i]=0;
+    }else if((s.confirmedSides&bit)&&checksum&&consecutive&&value==0u){
+      if(!s.clearCount[i])s.clearSince[i]=now;
+      if(s.clearCount[i]<255u)++s.clearCount[i];
+      if(s.clearCount[i]>=3u&&uint32_t(now-s.clearSince[i])>=clearMs){
+        s.confirmedSides&=~bit;s.releaseReason[i]=1u;s.clearCount[i]=0;
+      }
+    }else{
+      s.clearCount[i]=0;
     }
   }
   s.seen=true;s.checksumOk=checksum;s.ms=now;s.left=left;s.right=right;s.counter=counter;
