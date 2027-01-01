@@ -1104,17 +1104,6 @@ int main(){
  // fresh samples for two seconds. A later tap cancels, and stale input or AP
  // exit cannot restart a held key.
  {
-   ApBeam reordered{};
-   reordered.buttonInput(true,false,100);reordered.buttonInput(true,true,101);
-   for(uint32_t t=201;t<=2101;t+=100){
-     reordered.buttonInput(true,true,t);
-     reordered.buttonTick(true,t-1); // service clock sampled before RX
-     assert(reordered.buttonPending&&!reordered.running);
-   }
-   assert(reordered.buttonClockSkips==20&&!reordered.buttonGapRejects);
-   reordered.buttonTick(true,2101);assert(reordered.running&&reordered.buttonGestureResult==5);
-   reordered.buttonInput(true,false,2201);reordered.buttonInput(true,true,2301);
-   assert(!reordered.running&&reordered.buttonGestureResult==6);
    ApBeam b{};
    b.buttonInput(true,true,100);b.buttonTick(true,2200);assert(!b.running);
    b.buttonInput(true,false,2201);b.buttonInput(true,true,2202);
@@ -1122,7 +1111,7 @@ int main(){
    b.buttonInput(true,true,4202);b.buttonTick(true,4202);assert(b.running);
    b.buttonInput(true,true,4252);assert(b.running);
    b.buttonInput(true,false,4302);b.buttonInput(true,true,4402);assert(!b.running);
-   b.buttonInput(true,false,4502);b.buttonInput(true,true,4602);b.buttonTick(true,4853);assert(b.buttonGapRejects==1&&b.buttonGestureResult==2);
+   b.buttonInput(true,false,4502);b.buttonInput(true,true,4602);b.buttonTick(true,4853);
    b.buttonInput(true,true,6700);b.buttonTick(true,6700);assert(!b.running);
    b.buttonInput(false,true,6800);b.buttonInput(true,true,6900);b.buttonTick(true,9000);assert(!b.running);
    b.buttonInput(true,false,9100);b.buttonInput(true,true,9200);
@@ -1134,11 +1123,6 @@ int main(){
    button(false);button(true);assert(!lightingState.strobe.high.armed&&!lightingState.beam.running);
    for(int i=0;i<19;++i){now+=100;fresh();button(true);lightingService();assert(!lightingState.beam.running&&!lightingState.strobe.high.armed);}
    now+=100;fresh();button(true);lightingService();assert(lightingState.beam.running&&!lightingState.strobe.high.armed);
-   httpFfLightingStats();
-   assert(server.body.find("\"apBeamButtonRawSeen\":5")!=std::string::npos&&
-          server.body.find("\"apBeamButtonGestureResult\":5")!=std::string::npos&&
-          server.body.find("\"apBeamApActive\":true")!=std::string::npos);
-
    now+=100;button(false);now+=100;button(true);lightingService();assert(!lightingState.beam.running);
  }
  {

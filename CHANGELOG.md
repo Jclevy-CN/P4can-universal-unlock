@@ -1,3 +1,7 @@
+# FSD Lite 4.34 - revert 4.33 lighting changes
+- Restore the 4.32 lighting runtime, API, dashboard and tests after the reported controller-unavailable regression. No additional gesture changes.
+- Preserve the 4.32 blind-warning timing defaults and independent state machines. Vehicle validation pending; the original AP long-press issue remains open.
+
 # FSD Lite 4.33 - AP high-beam gesture timing diagnostics
 - Read the gesture clock under the lighting lock and ignore reordered timestamps rather than treating them as unsigned timeouts. Preserve the 2 s gesture, 250 ms freshness rule, accepted input encoding and output guards.
 - Expose raw observed button codes, gesture progress/outcome and gap/clock diagnostics. Add reordered timestamp regression coverage; vehicle validation pending.

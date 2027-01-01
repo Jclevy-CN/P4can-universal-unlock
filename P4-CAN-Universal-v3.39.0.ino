@@ -79,7 +79,7 @@
 #include "text_format_arduino.h"
 #include "json_writer_arduino.h"
 
-#define FW_VERSION "v3.39.0-fsd-lite.4.33"
+#define FW_VERSION "v3.39.0-fsd-lite.4.34"
 
 
 #include "diagnostics/task_metrics.h"

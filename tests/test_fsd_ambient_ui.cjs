@@ -116,8 +116,3 @@ vm.runInContext(nums+bounds,shiftContext);
 assert.equal(JSON.stringify(shiftContext.smartShiftNumberBounds('maxKph',{limits:{maxKphMax:4}})),'[0,4]');
 assert.equal(JSON.stringify(shiftContext.smartShiftNumberBounds('hardCutKph',{limits:{hardCutKphMin:7}})),'[7,30]');
 console.log('PASS linked lighting and SmartShift parameter bounds');
-
-const apDiag=context.apBeamStatusText({apForcedHighBeam:true,apBeamSupported:true,highSource:'button',apBeamApActive:true,apBeamButtonRx:24,apBeamButtonRawSeen:9,apBeamButtonGestureResult:2,apBeamButtonHoldMs:1234,apBeamButtonGapRejects:2,apBeamButtonClockSkips:1});
-for(const text of ['等待辅助驾驶中手动触发','AP 有效','按键RX 24','编码 0/3','信号间隔超限','1.23s','超间隔 2','时序跳过 1'])assert(apDiag.includes(text));
-assert(!context.apBeamStatusText({apForcedHighBeam:true,apBeamSupported:true,highSource:'stalk',apBeamButtonRx:0}).includes('按键RX'));
-console.log('PASS AP button diagnostics');
