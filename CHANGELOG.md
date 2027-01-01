@@ -1,3 +1,9 @@
+# FSD Lite 4.35 - 4.30 baseline with wider blind timing settings
+- Restore the 4.30 runtime and dashboard baseline, without 4.31+ blind state-machine or AP gesture changes.
+- Default new and pre-v11 blind timing settings to 2000 ms each; preserve valid saved v11 timing values.
+- Allow clear confirmation 100-5000 ms and bounded warning hold 300-5000 ms in 100 ms steps. Hold must be at least clear; equality is allowed. Preserve original signal validation, ownership and release logic.
+- Synchronize API bounds, dashboard choices and offline tests. Hardware validation pending.
+
 # FSD Lite 4.34 - revert 4.33 lighting changes
 - Restore the 4.32 lighting runtime, API, dashboard and tests after the reported controller-unavailable regression. No additional gesture changes.
 - Preserve the 4.32 blind-warning timing defaults and independent state machines. Vehicle validation pending; the original AP long-press issue remains open.

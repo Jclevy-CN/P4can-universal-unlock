@@ -298,7 +298,8 @@ int main(){
  now+=20;fresh();gear118Raw=4;body();pedal(false,false);lightingService();assert(!lightingState.brakeDecision.requested);
 
  // Missing records use the new night default. Existing explicit brightness stays unchanged.
- reset();lightingSettingsLoad();assert(lightingConfigSnapshot().blindNight==60&&lightingConfigSnapshot().blindClearTicks==20&&lightingConfigSnapshot().blindHoldTicks==20);
+ reset();lightingSettingsLoad();assert(lightingConfigSnapshot().blindNight==60);
+ assert(lightingConfigSnapshot().blindClearTicks==20&&lightingConfigSnapshot().blindHoldTicks==20);
  LightingConfig oldNight;oldNight.blindNight=40;
  assert(lightingConfigSave(oldNight));lightingSettingsLoad();
  assert(lightingConfigSnapshot().blindNight==40);
@@ -307,30 +308,53 @@ int main(){
  assert(configtxn::save("features",lightingConfigKeys,reinterpret_cast<const uint8_t*>(&v10),sizeof(v10)));
  lightingSettingsLoad();assert(lightingConfigOk&&lightingAmbientConfig.blind&&lightingAmbientConfig.version==11);
  assert(lightingAmbientConfig.blindClearTicks==20&&lightingAmbientConfig.blindHoldTicks==20);
- // Allow equal limits including default and maximum; retain atomic save.
- server.args={{"blindClearTicks","6"},{"blindHoldTicks","8"}};httpFfLightingUpdate();assert(server.status==200);
+ server.args={{"blindClearTicks","6"}};httpFfLightingUpdate();assert(server.status==200);
+ server.args={{"blindHoldTicks","8"}};httpFfLightingUpdate();assert(server.status==200);
  lightingSettingsLoad();assert(lightingAmbientConfig.blindClearTicks==6&&lightingAmbientConfig.blindHoldTicks==8);
  server.args={{"blindHoldTicks","5"}};httpFfLightingUpdate();assert(server.status==400&&lightingAmbientConfig.blindHoldTicks==8);
  assert(server.body.find("invalid-blind-timing")!=String::npos);
  server.args={{"ambientHi","80"},{"ambientLo","79"}};httpFfLightingUpdate();assert(server.status==200);
  assert(server.body.find("\"ambientHiMin\":80")!=String::npos&&server.body.find("\"ambientLoMax\":79")!=String::npos);
  assert(server.body.find("\"blindClearMax\":8")!=String::npos&&server.body.find("\"blindHoldMin\":6")!=String::npos);
- assert(server.body.find("\"blindClearMin\":1")!=String::npos&&server.body.find("\"blindHoldMax\":50")!=String::npos);
  server.args={{"ambientLo","80"}};httpFfLightingUpdate();assert(server.status==400&&server.body.find("invalid-ambient-brightness")!=String::npos);
  assert(lightingConfigSnapshot().lo==79);
  server.args={{"blindClearTicks","20"},{"blindHoldTicks","20"}};httpFfLightingUpdate();assert(server.status==200);
+ lightingSettingsLoad();assert(lightingAmbientConfig.blindClearTicks==20&&lightingAmbientConfig.blindHoldTicks==20);
  server.args={{"blindClearTicks","50"},{"blindHoldTicks","50"}};httpFfLightingUpdate();assert(server.status==200);
- lightingSettingsLoad();assert(lightingConfigSnapshot().blindClearTicks==50&&lightingConfigSnapshot().blindHoldTicks==50);
- server.args={{"blindHoldTicks","51"}};httpFfLightingUpdate();assert(server.status==400&&lightingConfigSnapshot().blindHoldTicks==50);
- server.args={{"blindClearTicks","0"},{"blindHoldTicks","3"}};httpFfLightingUpdate();assert(server.status==400&&lightingConfigSnapshot().blindClearTicks==50);
+ lightingSettingsLoad();assert(lightingAmbientConfig.blindClearTicks==50&&lightingAmbientConfig.blindHoldTicks==50);
+ server.args={{"blindClearTicks","51"},{"blindHoldTicks","51"}};httpFfLightingUpdate();assert(server.status==400);
+ assert(lightingAmbientConfig.blindClearTicks==50&&lightingAmbientConfig.blindHoldTicks==50);
  server.args={{"blindClearTicks","1"},{"blindHoldTicks","3"}};httpFfLightingUpdate();assert(server.status==200);
+ assert(server.body.find("\"blindHoldMin\":3")!=String::npos);
+ server.args={{"blindClearTicks","0"}};httpFfLightingUpdate();assert(server.status==400);
  server.args={{"blindHoldTicks","2"}};httpFfLightingUpdate();assert(server.status==400);
- // Both timers are valid at equality; the hard window still wins if clear starts later.
- LightingBlindSide equalTiming{};
- lightingBlindSideStepPure(equalTiming,LightingBlindEvidence::Warning,100,2000,2000);
- for(uint32_t t=200;t<=2100;t+=100)lightingBlindSideStepPure(equalTiming,LightingBlindEvidence::Clear,t,2000,2000);
- assert(lightingBlindDecisionPure(equalTiming,2100,2000).hold);
- assert(lightingBlindDecisionPure(equalTiming,2101,2000).state==LightingBlindState::Expired);
+ // Upgrade must preserve a valid v11 timing pair, even the old defaults.
+ reset();LightingConfig previousTiming;previousTiming.blindClearTicks=3;previousTiming.blindHoldTicks=5;
+ assert(lightingConfigSave(previousTiming));lightingSettingsLoad();
+ assert(lightingAmbientConfig.blindClearTicks==3&&lightingAmbientConfig.blindHoldTicks==5);
+ // Default hold is inclusive at 2000 ms and cannot acquire new zones.
+ reset();LightingConfig defaultTiming;defaultTiming.blind=1;assert(lightingConfigSave(defaultTiming));
+ lightingState.epoch=3;lightingAutomation.epoch=3;lightingState.ambBlindAppliedZones=0x11;
+ auto &defaultObs=lightingAutomation.blind[P4_PARTY];defaultObs.confirmedSides=1;defaultObs.confirmedMs[0]=100;
+ assert(lightingBlindDeferredRelease(lightingState,2100)==0x11);
+ assert(lightingBlindDeferredRelease(lightingState,2101)==0);
+ lightingState.ambBlindAppliedZones=0;
+ assert(lightingBlindDeferredRelease(lightingState,2000)==0);
+ // Continuous valid clear must span 2000 ms; a fresh confirmed warning
+ // renews the window and resets the clear confirmation.
+ reset();assert(lightingConfigSave(defaultTiming));uint8_t timingCounter=0;
+ for(int i=0;i<3;++i){now+=100;blindFrame(1,0,timingCounter++&15);}
+ auto &timingObs=lightingAutomation.blind[P4_PARTY];
+ assert(timingObs.confirmedSides==1&&timingObs.confirmedMs[0]==now);
+ for(int i=0;i<10;++i){now+=100;blindFrame(0,0,timingCounter++&15);}
+ assert(timingObs.confirmedSides==1);
+ now+=100;blindFrame(1,0,timingCounter++&15);
+ assert(timingObs.confirmedMs[0]==now&&timingObs.clearCount[0]==0);
+ for(int i=0;i<20;++i){now+=100;blindFrame(0,0,timingCounter++&15);}
+ assert(timingObs.confirmedSides==1);
+ now+=100;blindFrame(0,0,timingCounter++&15);
+ assert(timingObs.confirmedSides==0&&timingObs.releaseReason[0]==1);
+
  // Canonical v1 migration keeps existing settings; all new permissions OFF.
  reset();
  LightingConfig legacy;legacy.version=1;legacy.fogSec=6;legacy.ambient=1;legacy.preset=4;
@@ -563,59 +587,6 @@ int main(){
  now+=100;k+=2;blindFrame(1,0,k++);ambientScopedCar(0x01);now+=5;lightingService();
  assert(lightingState.ambBlindAppliedZones==0x10);
  reset();assert(lightingConfigSave(integrated));k=0;
- // Explicit state machine: use the real test settings (1000/2000 ms).
- // No dependence on ownership; unknown or duplicate input never renews.
- {
-   using State=LightingBlindState;using Evidence=LightingBlindEvidence;
-   LightingBlindObservation obs{};
-   auto frame=[&](uint32_t t,uint8_t l,uint8_t r,uint8_t counter,bool good=true){
-     uint8_t d[8]={};d[0]=uint8_t((l<<4)|(r<<6));d[6]=uint8_t(counter<<4);
-     d[7]=teslaAdditiveChecksumPure(0x39bu,d);if(!good)d[7]^=1u;
-     lightingBlindObservePure(obs,d,8,t,1000,2000);
-   };
-   auto view=[&](uint8_t side,uint32_t t){return lightingBlindDecisionPure(obs.sides[side],t,2000);};
-   frame(100,1,1,0);frame(200,1,1,1);
-   assert(view(0,200).state==State::Idle&&view(1,200).state==State::Idle);
-   frame(300,1,1,2);
-   assert(view(0,300).state==State::Active&&view(1,300).state==State::Active);
-   auto noOwner=lightingBlindZoneRequestPure(obs,300,2000,BLIND_FRONT_AND_PANELS,0);
-   assert(noOwner.live==0x33&&!noOwner.hold);
-   frame(400,0,1,3);frame(700,0,1,4);
-   assert(view(0,700).state==State::ClearPending&&view(1,700).state==State::Active);
-   frame(800,0,1,4); // duplicate must not refresh either timer
-   assert(obs.sides[1].lastWarningMs==700&&obs.sides[0].lastClearMs==700);
-   frame(900,0,1,5,false);
-   assert(view(0,900).state==State::SignalHold&&view(1,900).state==State::SignalHold);
-   auto held=lightingBlindZoneRequestPure(obs,900,2000,BLIND_FRONT_AND_PANELS,0x10);
-   assert(!held.live&&held.hold==0x10);
-   assert(!lightingBlindZoneRequestPure(obs,900,2000,BLIND_FRONT_AND_PANELS,0).hold);
-   frame(1000,1,1,6);frame(1100,1,1,7);
-   assert(view(0,1100).state==State::SignalHold&&obs.sides[0].lastWarningMs==300);
-   frame(1200,1,1,8);
-   assert(view(0,1200).state==State::Active&&obs.sides[0].lastWarningMs==1200);
-   frame(1300,0,1,9);frame(1600,0,1,10);frame(1900,0,1,11);frame(2200,0,1,12);
-   assert(view(0,2200).state==State::ClearPending);
-   frame(2300,0,1,13);
-   assert(view(0,2300).state==State::Cleared&&view(0,2300).restoreReason==1);
-   assert(view(1,2300).state==State::Active);
-   assert(view(1,2800).live&&view(1,2801).state==State::SignalHold);
-   assert(view(1,4300).hold&&view(1,4301).state==State::Expired&&view(1,4301).restoreReason==2);
-   frame(4400,0,0,14);assert(view(1,4400).state==State::Expired);
-   // Unsigned time arithmetic also works across millis() wrap.
-   LightingBlindSide wrap{};
-   lightingBlindSideStepPure(wrap,Evidence::Warning,0xfffffff0u,1000,2000);
-   assert(lightingBlindDecisionPure(wrap,0xfffffff0u+500u,2000).live);
-   assert(lightingBlindDecisionPure(wrap,0xfffffff0u+2000u,2000).hold);
-   assert(lightingBlindDecisionPure(wrap,0xfffffff0u+2001u,2000).state==State::Expired);
-   lightingBlindSideTickPure(wrap,0xfffffff0u+2001u,2000);
-   assert(lightingBlindDecisionPure(wrap,0xfffffff0u+20u,2000).state==State::Expired);
-   // Stale clear evidence cannot be counted after a gap.
-   lightingBlindSideStepPure(wrap,Evidence::Warning,10000,1000,2000);
-   lightingBlindSideStepPure(wrap,Evidence::Clear,10100,1000,2000);
-   lightingBlindSideStepPure(wrap,Evidence::Clear,10400,1000,2000);
-   lightingBlindSideStepPure(wrap,Evidence::Clear,11200,1000,2000);
-   assert(wrap.state==State::ClearPending&&wrap.clearCount==1&&wrap.clearSince==11200);
- }
  // Solar position selects only the blind brightness, never the warning itself.
  {
    LightingSolarObservation sample;
@@ -760,8 +731,6 @@ int main(){
    assert(!lightingState.ambBlindPending);
    httpFfLightingStats();
    assert(server.body.find("\"blindIntentZones\":16")!=std::string::npos);
-   assert(server.body.find("\"blindWarningState\":[1,0]")!=std::string::npos&&
-          server.body.find("\"blindSideState\":[0,0]")!=std::string::npos);
    assert(server.body.find("\"blindOemMatchingZones\":16")!=std::string::npos);
    now+=295;blindFrame(0,0,k++&15);ambientScopedCar(bit);now+=5;lightingService();
    assert(sent.empty()&&!lightingBlindRequestedZones(3,now)&&!lightingBlindOemMatchingZones(lightingState,now));
@@ -842,7 +811,7 @@ int main(){
   }
  // Night, panels + front doors. No active restore on one clear, even
  // when a full OEM frame arrives. Reapply only on verified warning.
- reset();LightingConfig night;night.blind=1;night.blindScope=BLIND_FRONT_AND_PANELS;
+ reset();LightingConfig night;night.blindClearTicks=3;night.blindHoldTicks=5;night.blind=1;night.blindScope=BLIND_FRONT_AND_PANELS;
  assert(lightingConfigSave(night));k=0;
  uint8_t dark[8]={};lightingObserve(P4_CHASSIS,0x2d3,8,dark,canTxBarrierState.epoch,now);
  scopedTick(1,0);scopedTick(1,0);scopedTick(1,0);n=sent.size();
@@ -867,7 +836,7 @@ int main(){
    scopedTick(0,0,right);assert(lightingAmbientZonesPure(sent.back().data)==(left|right)&&sent.back().data[4]==80);
    assert(!lightingState.ambBlindAppliedZones);
  }
- reset();LightingConfig partial;partial.blind=1;assert(lightingConfigSave(partial));k=0;
+ reset();LightingConfig partial;partial.blindClearTicks=3;partial.blindHoldTicks=5;partial.blind=1;assert(lightingConfigSave(partial));k=0;
  scopedTick(1,0,0x10);scopedTick(1,0,0x10);scopedTick(1,0,0x10);
  assert(lightingState.ambBlindAppliedZones==0x10);
  scopedTick(1,0,1);assert(lightingState.ambBlindAppliedZones==0x11);

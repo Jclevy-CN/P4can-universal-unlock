@@ -13,8 +13,6 @@ const base={configOk:true,blindDecoderSupported:true,blindAmbientSupported:false
 render(base,false);
 assert.equal(String(el('lightingFogAutoCount').value),'5');
 assert.equal(String(el('lightingBlindNight').value),'60');
-assert.equal(String(el('lightingBlindClearTicks').value),'20');
-assert.equal(String(el('lightingBlindHoldTicks').value),'20');
 render({...base,blindNight:40},false);
 assert.equal(String(el('lightingBlindNight').value),'40');
 render(base,false);
@@ -52,9 +50,6 @@ for(const value of ['补发超时 4','计数器跳号 3','容错 2','原车接�
 render({...base,blindAmbientSupported:true,blindSignalFresh:false,blindSideState:[2,0],blindSideRestores:[2,1],blindRestoreReason:[1,2],blindLastFault:3,blindLastFaultAgeMs:500},false);
 assert(el('lightingBlindStatus').textContent.includes('保持已接管区域'));
 for(const value of ['短暂保持','恢复 左 2（告警结束）','右 1（信号超时）','最近信号异常 计数器跳号'])assert(el('lightingBlindDiagnostic').textContent.includes(value));
-render({...base,blindAmbientSupported:true,blindWarningState:[1,5],blindSideState:[0,0]},false);
-assert(el('lightingBlindDiagnostic').textContent.includes('告警状态 左 告警有效 / 右 信号超时'));
-assert(el('lightingBlindDiagnostic').textContent.includes('分区状态 左 未接管 / 右 未接管'));
 console.log('PASS ambient settings: capability gating, removed AP controls and status rendering');
 
 for(let scope=0;scope<4;scope++){
@@ -93,20 +88,14 @@ assert.equal(el('lightingBlindClearTicks').options[5].disabled,false);
 assert.equal(el('lightingBlindClearTicks').options[6].disabled,true);
 assert.equal(el('lightingBlindHoldTicks').options[4].disabled,true);
 assert.equal(el('lightingBlindHoldTicks').options[5].disabled,false);
-render({...base,blindClearTicks:20,blindHoldTicks:20},false);
+assert.equal(JSON.stringify(context.ambientLinkedBounds('blindClearTicks',{})),'[1,20]');
+assert.equal(JSON.stringify(context.ambientLinkedBounds('blindHoldTicks',{})),'[20,50]');
+assert.equal(JSON.stringify(context.ambientLinkedBounds('blindHoldTicks',{blindClearTicks:1})),'[3,50]');
+render({...base,blindClearTicks:20,blindHoldTicks:20,limits:{blindClearMax:20,blindHoldMin:20}},false);
 assert.equal(el('lightingBlindClearTicks').options[19].disabled,false);
 assert.equal(el('lightingBlindClearTicks').options[20].disabled,true);
-assert.equal(el('lightingBlindHoldTicks').options[16].disabled,true);
 assert.equal(el('lightingBlindHoldTicks').options[17].disabled,false);
-render({...base,blindClearTicks:50,blindHoldTicks:50,limits:{blindClearMin:1,blindClearMax:50,blindHoldMin:50,blindHoldMax:50}},false);
-assert.equal(el('lightingBlindClearTicks').options[49].disabled,false);
-assert.equal(el('lightingBlindHoldTicks').options[47].disabled,false);
-for(const id of ['lightingBlindClearTicks','lightingBlindHoldTicks']){
- const opts=html.split('id="'+id+'"')[1].split('</select>')[0];
- assert(opts.includes('<option value="20" selected>2000 毫秒</option>'));
- assert(opts.includes('<option value="50">5000 毫秒</option>'));
-}
-
+assert.equal(el('lightingBlindHoldTicks').options[16].disabled,true);
 assert.equal(JSON.stringify(context.ambientLinkedBounds('ambientHi',{limits:{ambientHiMin:81}})),'[81,255]');
 assert.equal(JSON.stringify(context.ambientLinkedBounds('ambientLo',{limits:{ambientLoMax:99}})),'[0,99]');
 const shiftContext=vm.createContext({});

@@ -21,71 +21,6 @@ static inline bool lightingSolarKnownPure(const LightingSolarObservation &s,uint
   return s.frames&&s.state<=1u&&uint32_t(now-s.ms)<=LIGHTING_SOLAR_MAX_AGE_MS;
 }
 
-// Explicit per-side warning state; no lamp ownership or output dependency.
-// IDs 0..5 also match the existing per-side diagnostic state codes.
-enum class LightingBlindState : uint8_t {
-  Idle=0, Active=1, SignalHold=2, ClearPending=3, Cleared=4, Expired=5
-};
-static constexpr uint32_t LIGHTING_BLIND_FRESH_MS=500u;
-struct LightingBlindSide {
-  LightingBlindState state=LightingBlindState::Idle;
-  uint32_t lastWarningMs=0, lastClearMs=0, clearSince=0;
-  uint8_t clearCount=0;
-};
-struct LightingBlindDecision {
-  LightingBlindState state=LightingBlindState::Idle;
-  bool live=false, hold=false; // hold permission never grants new ownership
-  uint32_t ageMs=0;
-  uint8_t restoreReason=0; // 1 confirmed clear, 2 signal expired
-};
-// Project time-driven transitions without needing a new CAN frame. All
-// consumers (planner, send recheck and diagnostics) use this same decision.
-static inline LightingBlindDecision lightingBlindDecisionPure(
-    const LightingBlindSide &s,uint32_t now,uint32_t holdMs){
-  LightingBlindDecision d{};
-  d.state=s.state;
-  if(s.state==LightingBlindState::Idle)return d;
-  d.ageMs=uint32_t(now-s.lastWarningMs);
-  if(s.state==LightingBlindState::Cleared){d.restoreReason=1;return d;}
-  if(s.state==LightingBlindState::Expired){d.restoreReason=2;return d;}
-  // Live acquisition retains the previous fresh, confirmed warning gate.
-  d.live=s.state==LightingBlindState::Active&&s.lastWarningMs!=0u&&
-    d.ageMs<=LIGHTING_BLIND_FRESH_MS;
-  d.hold=d.ageMs<=holdMs;
-  if(d.live)return d;
-  if(!d.hold){d.state=LightingBlindState::Expired;d.restoreReason=2;return d;}
-  if(s.state!=LightingBlindState::ClearPending||
-     uint32_t(now-s.lastClearMs)>LIGHTING_BLIND_FRESH_MS)
-    d.state=LightingBlindState::SignalHold;
-  return d;
-}
-static inline void lightingBlindSideTickPure(LightingBlindSide &s,uint32_t now,uint32_t holdMs){
-  s.state=lightingBlindDecisionPure(s,now,holdMs).state;
-  if(s.state!=LightingBlindState::ClearPending)s.clearCount=0;
-}
-enum class LightingBlindEvidence : uint8_t { Warning, Clear, Unknown };
-static inline void lightingBlindSideStepPure(LightingBlindSide &s,
-    LightingBlindEvidence evidence,uint32_t now,uint32_t clearMs,uint32_t holdMs){
-  // Materialize elapsed transitions before consuming new evidence. Unknown
-  // input or a duplicate cannot renew the last confirmed warning deadline.
-  lightingBlindSideTickPure(s,now,holdMs);
-  if(evidence==LightingBlindEvidence::Warning){
-    s.state=LightingBlindState::Active;s.lastWarningMs=now;s.clearCount=0;return;
-  }
-  if(s.state==LightingBlindState::Idle||s.state==LightingBlindState::Cleared||
-     s.state==LightingBlindState::Expired)return;
-  if(evidence==LightingBlindEvidence::Clear){
-    if(s.state!=LightingBlindState::ClearPending||!s.clearCount)s.clearSince=now;
-    s.state=LightingBlindState::ClearPending;s.lastClearMs=now;
-    if(s.clearCount<255u)++s.clearCount;
-    if(s.clearCount>=3u&&uint32_t(now-s.clearSince)>=clearMs){
-      s.state=LightingBlindState::Cleared;s.clearCount=0;
-    }
-  }else{
-    s.state=LightingBlindState::SignalHold;s.clearCount=0;
-  }
-}
-
 // Source-specific read-only observation. DBC: opendbc/tesla_model3_party.dbc
 // DAS_status (923), 8 bytes, little-endian, counter bits 52..55.
 // The checksum candidate is the project's existing additive DAS convention.
@@ -96,24 +31,25 @@ struct LightingBlindObservation {
   bool seen=false, checksumOk=false;
   uint32_t jumps=0, tolerated=0;
   uint8_t gapRecovery=0;
-  LightingBlindSide sides[2]={};
+  // Hold state can only preserve an existing owned warning, never start one.
+  uint32_t confirmedMs[2]={};
+  uint8_t confirmedSides=0;
+  uint32_t clearSince[2]={};
+  uint8_t clearCount[2]={};
+  uint8_t releaseReason[2]={}; // 1: confirmed clear; 2: signal expired
   uint8_t lastFault=0; // 1 length, 2 checksum, 3 counter, 4 unavailable
   uint32_t lastFaultMs=0;
 };
 static inline void lightingBlindObservePure(LightingBlindObservation &s,
-    const uint8_t *data,uint8_t dlc,uint32_t now,uint32_t clearMs,uint32_t holdMs){
+    const uint8_t *data,uint8_t dlc,uint32_t now,uint32_t clearMs){
   ++s.frames;
-  if(!data||dlc!=8u){
-    ++s.rejected;s.lastFault=1;s.lastFaultMs=now;s.streak=0;s.checksumOk=false;
-    for(auto &side:s.sides)lightingBlindSideStepPure(side,LightingBlindEvidence::Unknown,now,clearMs,holdMs);
-    return;
-  }
+  if(!data||dlc!=8u){++s.rejected;s.lastFault=1;s.lastFaultMs=now;s.clearCount[0]=s.clearCount[1]=0;s.streak=0;s.checksumOk=false;return;}
   const uint8_t left=(data[0]>>4)&3u,right=(data[0]>>6)&3u,counter=data[6]>>4;
   const bool checksum=teslaAdditiveChecksumPure(0x39bu,data)==data[7];
   if(checksum&&s.seen&&s.checksumOk&&counter==s.counter&&
-     left==s.left&&right==s.right&&uint32_t(now-s.ms)<=LIGHTING_BLIND_FRESH_MS)return; // duplicate, not freshness
+     left==s.left&&right==s.right&&uint32_t(now-s.ms)<=500u)return; // duplicate, not freshness
   const bool consecutive=checksum&&s.seen&&s.checksumOk&&
-    uint32_t(now-s.ms)<=LIGHTING_BLIND_FRESH_MS&&counter==((s.counter+1u)&15u);
+    uint32_t(now-s.ms)<=500u&&counter==((s.counter+1u)&15u);
   // Allow one missing counter only while the same confirmed warning persists.
   // Require two normal steps before rearming. Never extrapolate a stale value.
   const bool jump=checksum&&s.seen&&s.checksumOk&&counter!=((s.counter+1u)&15u);
@@ -122,7 +58,7 @@ static inline void lightingBlindObservePure(LightingBlindObservation &s,
     s.lastFault=!checksum?2u:jump?3u:4u;s.lastFaultMs=now;
   }
   const bool bridge=jump&&!s.gapRecovery&&s.streak>=3u&&counter==((s.counter+2u)&15u)&&
-    uint32_t(now-s.ms)<=LIGHTING_BLIND_FRESH_MS&&left==s.left&&right==s.right&&
+    uint32_t(now-s.ms)<=500u&&left==s.left&&right==s.right&&
     (left==1u||left==2u||right==1u||right==2u);
   if(bridge){++s.tolerated;s.gapRecovery=2;}
   else if(!consecutive)s.gapRecovery=0;
@@ -131,14 +67,23 @@ static inline void lightingBlindObservePure(LightingBlindObservation &s,
   if(!checksum)++s.rejected;
   for(unsigned i=0;i<2;++i){
     const uint8_t value=i?right:left;
-    const auto evidence=checksum&&s.streak>=3u&&(value==1u||value==2u)?LightingBlindEvidence::Warning:
-      checksum&&consecutive&&value==0u?LightingBlindEvidence::Clear:LightingBlindEvidence::Unknown;
-    lightingBlindSideStepPure(s.sides[i],evidence,now,clearMs,holdMs);
+    const uint8_t bit=uint8_t(1u<<i);
+    if(checksum&&s.streak>=3u&&(value==1u||value==2u)){
+      s.confirmedSides|=bit;s.confirmedMs[i]=now;s.clearCount[i]=0;s.releaseReason[i]=0;
+    }else if((s.confirmedSides&bit)&&checksum&&consecutive&&value==0u){
+      if(!s.clearCount[i])s.clearSince[i]=now;
+      if(s.clearCount[i]<255u)++s.clearCount[i];
+      if(s.clearCount[i]>=3u&&uint32_t(now-s.clearSince[i])>=clearMs){
+        s.confirmedSides&=~bit;s.releaseReason[i]=1u;s.clearCount[i]=0;
+      }
+    }else{
+      s.clearCount[i]=0;
+    }
   }
   s.seen=true;s.checksumOk=checksum;s.ms=now;s.left=left;s.right=right;s.counter=counter;
 }
 static inline bool lightingBlindFreshPure(const LightingBlindObservation &s,uint32_t now){
-  return s.seen&&s.checksumOk&&s.streak>=3u&&uint32_t(now-s.ms)<=LIGHTING_BLIND_FRESH_MS&&
+  return s.seen&&s.checksumOk&&s.streak>=3u&&uint32_t(now-s.ms)<=500u&&
     (s.left!=3u||s.right!=3u);
 }
 static inline bool lightingBlindWarningPure(const LightingBlindObservation &s,uint32_t now){

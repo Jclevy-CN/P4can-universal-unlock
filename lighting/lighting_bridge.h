@@ -87,8 +87,7 @@ static String ffLightingConfigJson() {
   const auto sunlight=lightingAmbientBlindSnapshot(ambNow);
   const auto solar=lightingAutomation.solar;
   const auto blindLevel=lightingAmbientBlindLevel(sunlight,ambConfig.blindDay,ambConfig.blindNight);
-  const uint8_t blindWarningZones=diagEpoch?lightingBlindZoneRequestPure(blindParty,ambNow,
-    uint32_t(ambConfig.blindHoldTicks)*100u,ambConfig.blindScope,0).live:0;
+  const uint8_t blindWarningZones=lightingAmbientBlindZonesPure(blindFresh,blindParty.left,blindParty.right,ambConfig.blindScope);
   const uint8_t blindEnqueuedZones=lightingState.ambBlindAppliedZones;
   const uint8_t blindIntentZones=lightingBlindAmbientSupported()?lightingBlindRequestedZones(lightingState.epoch,ambNow):0;
   const uint8_t blindOemMatchingZones=lightingBlindOemMatchingZones(lightingState,ambNow);
@@ -114,16 +113,16 @@ static String ffLightingConfigJson() {
   const uint32_t restores=lightingState.ambRestores, fastRuns=lightingState.ambFastRuns;
   uint32_t sideRestores[2]={lightingState.blindRestores[0],lightingState.blindRestores[1]};
   uint8_t restoreReason[2]={lightingState.blindRestoreReason[0],lightingState.blindRestoreReason[1]};
-  uint8_t sideState[2]={}, warningState[2]={};uint32_t sideAge[2]={},warningAge[2]={};
+  uint8_t sideState[2]={};uint32_t sideAge[2]={};
   for(uint8_t side=0;side<2;++side){
-    const uint8_t mask=side?LIGHTING_RIGHT_SIDE:LIGHTING_LEFT_SIDE;
-    if(!diagEpoch)continue;
-    const auto decision=lightingBlindDecisionPure(blindParty.sides[side],ambNow,
-      uint32_t(ambConfig.blindHoldTicks)*100u);
-    warningState[side]=uint8_t(decision.state);warningAge[side]=decision.ageMs;
-    // Preserve legacy ownership-oriented UI state while exposing independent
-    // warning phases even when no zone has been acquired.
-    if(blindEnqueuedZones&mask){sideState[side]=warningState[side]?warningState[side]:4u;sideAge[side]=warningAge[side];}
+    const uint8_t bit=uint8_t(1u<<side),mask=side?LIGHTING_RIGHT_SIDE:LIGHTING_LEFT_SIDE;
+    const uint8_t value=side?blindParty.right:blindParty.left;
+    if(!(blindEnqueuedZones&mask))continue;
+    sideAge[side]=uint32_t(ambNow-blindParty.confirmedMs[side]);
+    sideState[side]=!(blindParty.confirmedSides&bit)?4u:
+      sideAge[side]>uint32_t(ambConfig.blindHoldTicks)*100u?5u:
+      blindParty.clearCount[side]?3u:
+      blindFresh&&(value==1u||value==2u)?1u:2u;
   }
   const uint8_t ambCarD4 = lightingState.ambCarD4, ambBrightPeak = lightingState.ambBrightPeak;
   const uint32_t ambOk = lightingAmbientTxOk, ambFail = lightingAmbientTxFail;
@@ -203,9 +202,7 @@ static String ffLightingConfigJson() {
   j += ",\"blindOemTakeovers\":"; j += String((unsigned long)takeovers);
   j += ",\"ambientScopedRestores\":"; j += String((unsigned long)restores);
   j += ",\"blindSideState\":[";j += String((unsigned)sideState[0]);j += ",";j += String((unsigned)sideState[1]);j += "]";
-  j += ",\"blindWarningState\":[";j += String((unsigned)warningState[0]);j += ",";j += String((unsigned)warningState[1]);j += "]";
   j += ",\"blindSideAgeMs\":[";j += String((unsigned long)sideAge[0]);j += ",";j += String((unsigned long)sideAge[1]);j += "]";
-  j += ",\"blindWarningAgeMs\":[";j += String((unsigned long)warningAge[0]);j += ",";j += String((unsigned long)warningAge[1]);j += "]";
   j += ",\"blindSideRestores\":[";j += String((unsigned long)sideRestores[0]);j += ",";j += String((unsigned long)sideRestores[1]);j += "]";
   j += ",\"blindRestoreReason\":[";j += String((unsigned)restoreReason[0]);j += ",";j += String((unsigned)restoreReason[1]);j += "]";
   j += ",\"blindLastFault\":";j += String((unsigned)blindParty.lastFault);
@@ -283,10 +280,8 @@ static String ffLightingConfigJson() {
   // and constants used by the firmware validator. Multi-field API writes
   // still validate their final candidate atomically.
   j += ",\"limits\":{";
-  j += "\"blindClearMin\":"; j += String((unsigned)BLIND_CLEAR_MIN);
   j += "\"blindClearMax\":"; j += String((unsigned)(ambConfig.blindHoldTicks<BLIND_CLEAR_MAX?ambConfig.blindHoldTicks:BLIND_CLEAR_MAX));
-  j += ",\"blindHoldMin\":"; j += String((unsigned)((ambConfig.blindClearTicks>BLIND_HOLD_MIN?ambConfig.blindClearTicks:BLIND_HOLD_MIN)));
-  j += ",\"blindHoldMax\":"; j += String((unsigned)BLIND_HOLD_MAX);
+  j += ",\"blindHoldMin\":"; j += String((unsigned)(ambConfig.blindClearTicks>BLIND_HOLD_MIN?ambConfig.blindClearTicks:BLIND_HOLD_MIN));
   j += ",\"ambientHiMin\":"; j += String((unsigned)(ambLo+1u>AMBIENT_HI_MIN?ambLo+1u:AMBIENT_HI_MIN));
   j += ",\"ambientLoMax\":"; j += String((unsigned)(ambHi-1u<AMBIENT_LO_MAX?ambHi-1u:AMBIENT_LO_MAX));
   j += "}";
