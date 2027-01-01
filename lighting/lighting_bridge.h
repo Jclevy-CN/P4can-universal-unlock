@@ -1,4 +1,5 @@
 #pragma once
+#include <stdio.h>
 #include "lighting_runtime.h"
 
 // ── 旧布尔解析（与 httpBoolArg 语义一致，严格别名）─────────────
@@ -295,6 +296,20 @@ static String ffLightingConfigJson() {
 }
 
 // ── HTTP：保留旧处理函数名，逻辑对齐作者 lighting_web.h ─────────
+// Read-only isolated endpoint. No stateMux nesting, no change to the
+// shared lighting status response or its frontend polling.
+static void httpApBeamGestureDiagnostic(){
+  portENTER_CRITICAL(&lightingSettingsMux);
+  const auto &b=lightingState.beam;
+  const unsigned running=b.running,phase=unsigned(b.buttonPhase),exit=unsigned(b.lastExit);
+  const unsigned long unknown=b.buttonUnknown,reordered=b.buttonReordered,echo=b.buttonEchoes,interrupted=b.buttonInterrupted;
+  portEXIT_CRITICAL(&lightingSettingsMux);
+  char json[196];
+  snprintf(json,sizeof(json),
+    "{\"running\":%u,\"phase\":%u,\"lastExit\":%u,\"unknown\":%lu,\"reordered\":%lu,\"echo\":%lu,\"interrupted\":%lu}",
+    running,phase,exit,unknown,reordered,echo,interrupted);
+  server.send(200,"application/json",json);
+}
 static void httpFfLightingStats() {
   server.send(200, "application/json", "{\"ok\":true," +
               ffLightingConfigJson().substring(1));

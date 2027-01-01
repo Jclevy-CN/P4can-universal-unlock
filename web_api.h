@@ -6740,6 +6740,7 @@ static void webTask(void *arg) {
 
   if (!vehicleProfileSetupMode && !vehicleProfileNvsError) {
     server.on("/api/lighting/stats",HTTP_GET,httpFfLightingStats);
+    server.on("/api/lighting/ap-beam-diagnostic",HTTP_GET,httpApBeamGestureDiagnostic);
     server.on("/api/lighting/update",HTTP_POST,httpFfLightingUpdate);
     server.on("/api/door-hazard/stats",HTTP_GET,httpDoorHazardStats);
     server.on("/api/door-hazard/update",HTTP_POST,httpDoorHazardUpdate);

@@ -1,3 +1,8 @@
+# FSD Lite 4.36 - AP button gesture hardening
+- Fix reordered RX/service gesture timestamps; keep the 2000 ms press and 250 ms freshness bounds. Unknown button codes cannot masquerade as release.
+- Require stable release before a subsequent press cancels; stage exact one-shot echo matching before enqueue. Preserve AP, transport, OEM arbitration and output checks.
+- Add isolated read-only /api/lighting/ap-beam-diagnostic (phase 0-4; lastExit 0 none, 1 manual, 2 gate, 3 reset, 4 settings). Keep shared lighting API and dashboard unchanged. Hardware validation pending.
+
 # FSD Lite 4.35 - 4.30 baseline with wider blind timing settings
 - Restore the 4.30 runtime and dashboard baseline, without 4.31+ blind state-machine or AP gesture changes.
 - Default new and pre-v11 blind timing settings to 2000 ms each; preserve valid saved v11 timing values.

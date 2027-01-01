@@ -23,9 +23,11 @@ struct CanFrame{uint32_t can_id=0;uint8_t can_dlc=0,bus=0,data[8]={};};
 std::vector<CanFrame> sent;bool txSuccess=true;
 int ambientError=ESP_OK;
 void (*onAmbientSend)()=nullptr;
+void (*onButtonSend)(const CanFrame*)=nullptr;
 int p4CanSendFrame(const CanFrame*f){
  assert(held);
  sent.push_back(*f);
+ if(f->can_id==0x3c2&&onButtonSend)onButtonSend(f);
  if(f->can_id==0x679){
    if(onAmbientSend)onAmbientSend();
    if(ambientError!=ESP_OK)return ambientError;
@@ -1074,25 +1076,55 @@ int main(){
  // exit cannot restart a held key.
  {
    ApBeam b{};
-   b.buttonInput(true,true,100);b.buttonTick(true,2200);assert(!b.running);
-   b.buttonInput(true,false,2201);b.buttonInput(true,true,2202);
-   for(uint32_t t=2302;t<4202;t+=100){b.buttonInput(true,true,t);b.buttonTick(true,t);assert(!b.running);}
-   b.buttonInput(true,true,4202);b.buttonTick(true,4202);assert(b.running);
-   b.buttonInput(true,true,4252);assert(b.running);
-   b.buttonInput(true,false,4302);b.buttonInput(true,true,4402);assert(!b.running);
-   b.buttonInput(true,false,4502);b.buttonInput(true,true,4602);b.buttonTick(true,4853);
-   b.buttonInput(true,true,6700);b.buttonTick(true,6700);assert(!b.running);
-   b.buttonInput(false,true,6800);b.buttonInput(true,true,6900);b.buttonTick(true,9000);assert(!b.running);
-   b.buttonInput(true,false,9100);b.buttonInput(true,true,9200);
-   b.buttonInput(true,true,11200);b.buttonTick(true,11200);assert(!b.running);
+   b.buttonInput(true,2,100);b.buttonTick(true,2200);assert(!b.running);
+   b.buttonInput(true,0,2201);b.buttonInput(true,2,2202);
+   for(uint32_t t=2302;t<4202;t+=100){b.buttonInput(true,2,t);b.buttonTick(true,t);assert(!b.running);}
+   b.buttonInput(true,2,4202);b.buttonTick(true,4202);assert(b.running);
+   b.buttonInput(true,2,4252);assert(b.running);
+   b.buttonInput(true,0,4302);b.buttonInput(true,2,4402);assert(b.running); // transient release must not cancel
+   b.buttonInput(true,1,4452);b.buttonInput(true,3,4502);assert(b.running&&b.buttonUnknown==2);
+   b.buttonInput(true,0,4552);b.buttonInput(true,0,4552); // duplicate cannot confirm
+   b.buttonInput(true,2,4602);assert(b.running);
+   b.buttonInput(true,0,4652);b.buttonInput(true,0,4752);
+   b.buttonInput(true,2,4852);assert(!b.running&&b.lastExit==ApBeamExit::Manual);
+   b.buttonInput(true,0,4902);b.buttonInput(true,2,5002);b.buttonTick(true,5253);
+   b.buttonInput(true,2,6700);assert(!b.running);
+
+   b.buttonInput(false,2,6800);b.buttonInput(true,2,6900);b.buttonTick(true,9000);assert(!b.running);
+   b.buttonInput(true,0,9100);b.buttonInput(true,2,9200);
+   b.buttonInput(true,2,11200);b.buttonTick(true,11200);assert(!b.running);
  }
+ {
+   ApBeam b{};
+   const uint32_t t=0xfffffff0u;
+   b.buttonInput(true,0,t);b.buttonInput(true,2,t+1);
+   for(uint32_t i=100;i<=2000;i+=100){
+     b.buttonInput(true,2,t+1+i);
+     b.buttonTick(true,t+i); // service sample predates RX by 1ms
+     b.buttonInput(true,0,t+i); // reordered release cannot change state
+     assert(!b.running);
+   }
+   b.buttonTick(true,t+2001);assert(b.running&&b.buttonReordered==20);
+   b.buttonInput(true,0,t+2101);b.buttonInput(true,0,t+2201);
+   assert(b.buttonPhase==ApBeamButtonPhase::CancelReady);
+   uint8_t echo[8]={1,0,0,0,0,0x80,0,0};
+   b.stageButtonEcho(echo,t+2251);
+   assert(!b.takeButtonEcho(echo,t+2250));
+   assert(b.takeButtonEcho(echo,t+2252)); // RX before send completion
+   assert(!b.takeButtonEcho(echo,t+2253)); // real identical frame remains eligible
+   b.buttonInput(true,2,t+2253);assert(!b.running);
+   b.buttonInput(true,0,t+2301);b.buttonInput(true,2,t+2302);
+   b.buttonInput(true,3,t+2402);b.buttonInput(true,2,t+2502);
+   b.buttonTick(true,t+4502);assert(!b.running);
+ }
+
  {
    reset();testVehicleProfile=VEHICLE_MODEL_Y_JUNIPER;apSample(3);
    LightingConfig cfg;cfg.apBeam=1;cfg.high=1;cfg.highTrig=1;assert(lightingConfigSave(cfg));
    button(false);button(true);assert(!lightingState.strobe.high.armed&&!lightingState.beam.running);
    for(int i=0;i<19;++i){now+=100;fresh();button(true);lightingService();assert(!lightingState.beam.running&&!lightingState.strobe.high.armed);}
    now+=100;fresh();button(true);lightingService();assert(lightingState.beam.running&&!lightingState.strobe.high.armed);
-   now+=100;button(false);now+=100;button(true);lightingService();assert(!lightingState.beam.running);
+   now+=100;button(false);now+=100;button(false);now+=100;button(true);lightingService();assert(!lightingState.beam.running);
  }
  {
    reset();testVehicleProfile=VEHICLE_MODEL_Y_JUNIPER;apSample(3);
@@ -1139,6 +1171,22 @@ int main(){
  rawStalk(2,1);rawStalk(0,2);now+=899;rawStalk(2,3);assert(lightingState.beam.running);
  rawStalk(0,4);++now;rawStalk(2,5);assert(!lightingState.beam.running);
 
+ // Echo received during enqueue must not become a gesture or template.
+ {
+   reset();testVehicleProfile=VEHICLE_MODEL_Y_JUNIPER;apSample(3);
+   LightingConfig cfg;cfg.apBeam=1;assert(lightingConfigSave(cfg));
+   onButtonSend=[](const CanFrame *f){lightingObserve(P4_BODY,0x3c2,8,f->data,3,now);};
+   longBeamButton(false);
+   assert(lightingState.beam.buttonEchoes==1&&lightingState.beam.running);
+   now+=100;fresh();button(false);lightingService();
+   now+=100;fresh();button(false);lightingService();
+   assert(lightingState.beam.buttonPhase==ApBeamButtonPhase::CancelReady);
+   now+=100;fresh();button(true);lightingService();
+   assert(!lightingState.beam.running&&lightingState.beam.lastExit==ApBeamExit::Manual);
+   httpApBeamGestureDiagnostic();
+   assert(server.status==200&&server.body.find("\"lastExit\":1")!=String::npos);
+   onButtonSend=nullptr;
+ }
  // Two output paths share one activation. Explicit disable releases both once.
  reset();testVehicleProfile=VEHICLE_MODEL_3_HIGHLAND;apSample(3);
  LightingConfig apCfg;apCfg.apBeam=1;assert(lightingConfigSave(apCfg));

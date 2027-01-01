@@ -80,8 +80,10 @@ struct LightingRuntime {
 // an ESP32-P4 GCC internal compiler error at the transport-reset site while
 // preserving the type's default member initializers.
 static __attribute__((noinline)) void lightingResetRuntime(LightingRuntime &state,uint32_t epoch){
+  const ApBeamExit beamExit=state.beam.running?ApBeamExit::Reset:state.beam.lastExit;
   state.~LightingRuntime();
   new (&state) LightingRuntime{};
+  state.beam.lastExit=beamExit;
   state.epoch=epoch;
 }
 static portMUX_TYPE lightingSettingsMux=portMUX_INITIALIZER_UNLOCKED;
@@ -312,7 +314,7 @@ static bool lightingConfigSave(const LightingConfig &candidate){
     next.epoch=prior.epoch;
     next.beam=prior.beam;
     const uint32_t savedAt=millis();
-    next.beam.step(false,false,savedAt);
+    next.beam.stop(ApBeamExit::Settings);
     if(!ok)next.beamFaultMs=prior.beamFaultMs?prior.beamFaultMs:savedAt;
     if(next.beam.bodyOwned&&prior.body.valid&&prior.body.ms&&uint32_t(savedAt-prior.body.ms)<=3000u){
       next.body=prior.body;next.lastBodyAttempt=prior.lastBodyAttempt;
@@ -482,17 +484,16 @@ static void lightingObserve(uint8_t bus,uint32_t id,uint8_t dlc,const uint8_t *d
     if(id==0x3f5u&&dlc>=6){b.mirrorMs=ms;b.mirrorLit=(data[4]&0x30u)!=0;}
     if(id==0x3f6u&&dlc>=1){b.lampMs=ms;b.lamp=(data[0]>>4)&3u;}
     const bool mux1=id==0x3c2u&&dlc==8&&(data[0]&3u)==1u;
-    const bool ownButton=mux1&&b.button.sent&&!b.buttonEchoUsed&&
-      uint32_t(ms-b.button.sentMs)<=12u&&!memcmp(b.button.last,data,8);
-    if(ownButton)b.buttonEchoUsed=true;
+    const bool ownButton=mux1&&b.takeButtonEcho(data,ms);
     const bool wasArmed=s.strobe.high.armed;
     if(!ownButton)lightingStrobeObserveFog(s.strobe,id,dlc,data,ms,
       enabled&&apInput&&activeProfileHighBeamInput()==HIGH_BEAM_INPUT_BUTTON);
     if(enabled&&mux1&&!ownButton&&activeProfileHighBeamInput()==HIGH_BEAM_INPUT_BUTTON&&
        !(s.strobe.vcleft.sent&&apBeamRecent(ms,s.strobe.vcleft.sentMs,199)&&!memcmp(data,s.strobe.vcleft.last,8))){
-      b.button.valid=true;b.button.ms=ms;memcpy(b.button.data,data,8);
-      const bool pressed=(data[5]>>6)==2u;
-      b.buttonInput(apInput&&!(wasArmed&&!s.strobe.high.armed),pressed,ms);
+      if(!b.button.valid||int32_t(ms-b.button.ms)>=0){
+        b.button.valid=true;b.button.ms=ms;memcpy(b.button.data,data,8);
+      }
+      b.buttonInput(apInput&&!(wasArmed&&!s.strobe.high.armed),data[5]>>6,ms);
     }
     // 转向灯两组灯：抓包无法证明哪个 ID 对应哪一侧，两个相位都独立喂。
     if(id==0x3e2u&&dlc>=1u)lightingAmbientPhaseObservePure(s.ambPhase2,(data[0]&0x10u)!=0u,ms);
@@ -824,7 +825,7 @@ static void lightingService(){
       if(age>3000u)b.bodyOwned=false;
     }
     const bool beamAllowed=lightingConfigOk&&lightingAmbientConfig.apBeam&&lightingApSupported()&&apActive;
-    if(activeProfileHighBeamInput()==HIGH_BEAM_INPUT_BUTTON)b.buttonTick(beamAllowed,now);
+    if(activeProfileHighBeamInput()==HIGH_BEAM_INPUT_BUTTON)b.buttonTick(beamAllowed,millis());
     else b.step(beamAllowed,false,now);
     const bool busy=lightingStrobeOwns249(s.strobe);
     beamOn=b.running&&!busy;
@@ -960,6 +961,16 @@ static void lightingService(){
       (button?(apOn==(b.running&&!currentLit)):(b.running&&b.train.left));
     portEXIT_CRITICAL(&lightingSettingsMux);
     if(apSend&&button)apSend=bodySwitchAdmit(bodySwitchArbiter,epoch,check,1u,false,1u);
+    if(apSend&&button){
+      portENTER_CRITICAL(&lightingSettingsMux);
+      const uint32_t echoNow=millis();
+      bool litNow=false;b.report(echoNow,litNow);
+      apSend=s.epoch==epoch&&b.button.valid&&b.button.ms==apSource&&
+        apBeamRecent(echoNow,b.button.ms,1500)&&!lightingStrobeOwns249(s.strobe)&&
+        apOn==(b.running&&!litNow);
+      if(apSend)b.stageButtonEcho(apOut.data,echoNow);
+      portEXIT_CRITICAL(&lightingSettingsMux);
+    }
     if(apSend){
       const bool ok=p4CanSendFrame(&apOut)==ESP_OK;
       portENTER_CRITICAL(&lightingSettingsMux);
@@ -967,9 +978,9 @@ static void lightingService(){
         ++lightingTxOk;
         auto &target=button?b.button:s.stalk;
         target.sent=true;target.sentMs=now;memcpy(target.last,apOut.data,apOut.can_dlc);
-        if(button){b.buttonOwned=apOn;b.buttonEchoUsed=false;}
+        if(button)b.buttonOwned=apOn;
         else{target.counter=apOut.data[1]&15u;b.record(apOut.data,now);}
-      }else ++lightingTxFail;
+      }else {++lightingTxFail;if(button)b.buttonEchoArmed=false;}
       portEXIT_CRITICAL(&lightingSettingsMux);
     }
   }

@@ -27,11 +27,20 @@ struct ApBeamTrain {
     return true;
   }
 };
+enum class ApBeamButtonPhase : uint8_t { WaitRelease, Ready, Holding, WaitCancelRelease, CancelReady };
+enum class ApBeamExit : uint8_t { None, Manual, GateClosed, Reset, Settings };
+static constexpr uint32_t AP_BEAM_BUTTON_FRESH_MS=250u;
+static constexpr uint32_t AP_BEAM_BUTTON_HOLD_MS=2000u;
+static constexpr uint32_t AP_BEAM_CANCEL_RELEASE_MS=60u;
 struct ApBeam {
   ApBeamTrain train;
   bool running=false,pressed=false,bodyOwned=false,buttonOwned=false;
-  bool buttonReady=false,buttonPending=false,buttonEchoUsed=false;
-  uint32_t buttonDownMs=0,buttonSampleMs=0;
+  ApBeamButtonPhase buttonPhase=ApBeamButtonPhase::WaitRelease;
+  ApBeamExit lastExit=ApBeamExit::None;
+  bool buttonSampleSeen=false,buttonReleaseSeen=false,buttonEchoArmed=false;
+  uint32_t buttonDownMs=0,buttonSampleMs=0,buttonReleaseMs=0,buttonEchoMs=0;
+  uint8_t buttonEchoData[8]={};
+  uint32_t buttonUnknown=0,buttonReordered=0,buttonEchoes=0,buttonInterrupted=0;
   uint32_t edge=0,push=0,mirrorMs=0,lampMs=0,attempt=0;
   uint8_t lamp=3;
   bool mirrorLit=false;
@@ -39,36 +48,86 @@ struct ApBeam {
   uint32_t echoMs[6]={};
   LightingTemplate button;
 
+  void stop(ApBeamExit reason){
+    if(running)lastExit=reason;
+    running=false;edge=0;train={};
+    buttonPhase=ApBeamButtonPhase::WaitRelease;
+    buttonSampleSeen=buttonReleaseSeen=false;
+  }
   void step(bool allowed,bool rising,uint32_t now){
-    if(!allowed){running=false;edge=0;train={};buttonReady=false;buttonPending=false;return;}
+    if(!allowed){stop(ApBeamExit::GateClosed);return;}
     if(rising&&!apBeamRecent(now,edge,899)){
       edge=now?now:1;running=!running;
-      if(!running)train={};
+      if(!running){train={};lastExit=ApBeamExit::Manual;}
     }
   }
-  // Button-only gesture: a fresh release must precede each deliberate press.
-  // Tick cannot turn a stale, missing or synthetic press into a long hold.
-  void buttonInput(bool allowed,bool down,uint32_t now){
-    if(!allowed){step(false,false,now);pressed=down;return;}
-    if(!down){pressed=false;buttonReady=true;buttonPending=false;buttonSampleMs=now;return;}
-    if(pressed&&buttonPending&&uint32_t(now-buttonSampleMs)>250u){
-      buttonPending=false;buttonReady=false;
+  // A real release precedes activation; after activation two separated
+  // release samples are required before a second press can cancel.
+  // Codes 1 and 3 are unknown for this gesture, not release evidence.
+  void buttonInput(bool allowed,uint8_t raw,uint32_t now){
+    if(!allowed){stop(ApBeamExit::GateClosed);pressed=raw==2u;return;}
+    if(buttonSampleSeen&&int32_t(now-buttonSampleMs)<0){++buttonReordered;return;}
+    const bool gap=buttonSampleSeen&&uint32_t(now-buttonSampleMs)>AP_BEAM_BUTTON_FRESH_MS;
+    buttonSampleSeen=true;buttonSampleMs=now;
+    if(gap){
+      if(buttonPhase==ApBeamButtonPhase::Holding){++buttonInterrupted;buttonPhase=ApBeamButtonPhase::WaitRelease;}
+      if(buttonPhase==ApBeamButtonPhase::Ready)buttonPhase=ApBeamButtonPhase::WaitRelease;
+      buttonReleaseSeen=false;
     }
-    if(!pressed&&buttonReady){
-      buttonReady=false;
-      if(running){running=false;train={};buttonPending=false;}
-      else{buttonPending=true;buttonDownMs=now;}
+    if(raw!=0u&&raw!=2u){
+      ++buttonUnknown;
+      if(buttonPhase==ApBeamButtonPhase::Holding)++buttonInterrupted;
+      if(!running)buttonPhase=ApBeamButtonPhase::WaitRelease;
+      buttonReleaseSeen=false;return;
     }
-    pressed=true;buttonSampleMs=now;
+    pressed=raw==2u;
+    if(!pressed){
+      if(running){
+        if(buttonPhase==ApBeamButtonPhase::WaitCancelRelease){
+          if(!buttonReleaseSeen){buttonReleaseSeen=true;buttonReleaseMs=now;}
+          else if(uint32_t(now-buttonReleaseMs)>=AP_BEAM_CANCEL_RELEASE_MS)
+            buttonPhase=ApBeamButtonPhase::CancelReady;
+        }
+      }else{
+        if(buttonPhase==ApBeamButtonPhase::Holding)++buttonInterrupted;
+        buttonPhase=ApBeamButtonPhase::Ready;
+      }
+      return;
+    }
+    buttonReleaseSeen=false;
+    if(buttonPhase==ApBeamButtonPhase::CancelReady&&running){
+      // Cancel on the next genuine down sample; no extra long press.
+      stop(ApBeamExit::Manual);
+      return;
+    }
+    if(buttonPhase==ApBeamButtonPhase::Ready&&!running){
+      buttonPhase=ApBeamButtonPhase::Holding;buttonDownMs=now;
+    }
   }
   void buttonTick(bool allowed,uint32_t now){
-    if(!allowed){step(false,false,now);return;}
-    if(buttonPending&&(!pressed||uint32_t(now-buttonSampleMs)>250u)){
-      buttonPending=false;buttonReady=false;
+    if(!allowed){stop(ApBeamExit::GateClosed);return;}
+    if(buttonPhase!=ApBeamButtonPhase::Holding)return;
+    // RX may have updated the sample after the service clock was read.
+    // Neither time regression nor a duplicate can advance a gesture.
+    if(int32_t(now-buttonSampleMs)<0)return;
+    if(!pressed||uint32_t(now-buttonSampleMs)>AP_BEAM_BUTTON_FRESH_MS){
+      ++buttonInterrupted;buttonPhase=ApBeamButtonPhase::WaitRelease;return;
     }
-    if(buttonPending&&uint32_t(now-buttonDownMs)>=2000u){
-      running=true;buttonPending=false;
+    if(int32_t(now-buttonDownMs)>=int32_t(AP_BEAM_BUTTON_HOLD_MS)){
+      running=true;buttonPhase=ApBeamButtonPhase::WaitCancelRelease;
+      buttonReleaseSeen=false;
     }
+  }
+  // Stage the echo before handing the frame to the driver. RX may run
+  // on the other core before the send call returns. Consume only one
+  // exact match: a real next frame may have identical bytes.
+  void stageButtonEcho(const uint8_t *data,uint32_t now){
+    memcpy(buttonEchoData,data,8);buttonEchoMs=now;buttonEchoArmed=true;
+  }
+  bool takeButtonEcho(const uint8_t *data,uint32_t now){
+    const int32_t age=int32_t(now-buttonEchoMs);
+    if(!buttonEchoArmed||age<0||age>12||memcmp(buttonEchoData,data,8))return false;
+    buttonEchoArmed=false;++buttonEchoes;return true;
   }
   bool report(uint32_t now,bool &lit)const{
     const bool direct=lamp!=3&&apBeamRecent(now,lampMs,600);
